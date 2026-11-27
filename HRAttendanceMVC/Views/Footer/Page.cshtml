@@ -2422,7 +2422,7 @@
         var nextHoliday = holidaysList.Where(h => h.EventDate.Date >= DateTime.Today).OrderBy(h => h.EventDate).FirstOrDefault();
         var totalEvents = companyEventsList.Count + holidaysList.Count;
         var totalMilestones = celebrationsList.Count + activeEmployeesList.Count;
-        bool isHr = User.IsInRole("HR");
+        bool isHr = User.IsInRole("HR") || User.IsInRole("Admin") || User.IsInRole("SuperAdmin");
 
         <!-- =========================================================
              ENGAGE PAGE - DYNAMIC ACTIVITIES, NEWS & EVENTS
@@ -3614,7 +3614,7 @@
                                 A comprehensive strategic guide for HR leaders and organizations to design fair leave policies, streamline self-service time-off requests, eliminate employee disputes, and sync leave records seamlessly with monthly payroll.
                             </p>
                             <div class="guide-hero-actions">
-                                @if (User.IsInRole("HR"))
+                                @if (User.IsInRole("SuperAdmin") || User.IsInRole("Admin") || User.IsInRole("HR"))
                                 {
                                     <a asp-controller="LeaveType" asp-action="Index" class="btn-guide-primary">
                                         <i class="bi bi-sliders"></i> Configure Leave Policies
@@ -3906,7 +3906,7 @@
                             <p>Take control of employee time-off, automate approval workflows, and synchronize records directly with monthly payroll.</p>
                         </div>
                         <div class="guide-cta-actions">
-                            @if (User.IsInRole("HR"))
+                            @if (User.IsInRole("SuperAdmin") || User.IsInRole("Admin") || User.IsInRole("HR"))
                             {
                                 <a asp-controller="LeaveType" asp-action="Create" class="btn-guide-primary">
                                     <i class="bi bi-plus-circle-fill"></i> Create New Leave Type

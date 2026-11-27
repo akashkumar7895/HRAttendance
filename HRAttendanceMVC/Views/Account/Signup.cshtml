@@ -210,12 +210,12 @@
                 <div class="my-auto pe-lg-5">
 
                     <h1 class="display-5 fw-bold mb-3">
-                        Join Our HR Portal!
+                        Join Our Portal!
                     </h1>
 
                     <p class="fs-5 opacity-75 mb-4">
-                        Create an HR account to manage workforce data,
-                        leave approvals, and employee records efficiently.
+                        Create your Employee account to track daily attendance,
+                        submit leave requests, and access your workplace portal.
                     </p>
 
                     <!-- Feature 1 -->
@@ -407,7 +407,7 @@
                                        type="password"
                                        id="passwordInput"
                                        class="form-control border-start-0 border-end-0 ps-0"
-                                       placeholder="••••••••"
+                                       placeholder="Min 8 chars (A-Z, a-z, 0-9)"
                                        required />
 
                                 <button type="button"
@@ -425,120 +425,35 @@
 
                         </div>
 
-                        <!-- ROLE INFORMATION -->
-                        @* <div class="mb-3"> *@
+                        @{
+                            bool allowEmpSignup = ViewBag.AllowPublicEmployeeSignup is bool e ? e : true;
+                        }
 
-                        @*     <label class="form-label fw-semibold text-secondary"> *@
-                        @*         Account Role *@
-                        @*     </label> *@
-
-                        @*     <div class="hr-role-box"> *@
-
-                        @*         <div class="d-flex align-items-center"> *@
-
-                        @*             <i class="bi bi-person-badge-fill text-secondary me-2"></i> *@
-
-                        @*             <strong>HR</strong> *@
-
-                        @*         </div> *@
-
-                        @*         <small class="text-muted"> *@
-                        @*             Public registration creates HR accounts only. *@
-                        @*         </small> *@
-
-                        @*     </div> *@
-
-                        @* </div> *@
-
-                        <!-- ACCOUNT ROLE -->
-                        <div class="mb-3">
-
-                            <label class="form-label fw-semibold text-secondary">
-                                Account Role
-                            </label>
-
-                            <div class="row g-2">
-
-                                <!-- HR ROLE -->
-                                <div class="col-6">
-
-                                    <input type="radio"
-                                           class="btn-check"
-                                           asp-for="Role"
-                                           value="HR"
-                                           id="roleHR"
-                                           autocomplete="off"
-                                           checked />
-
-                                    <label class="role-option w-100"
-                                           for="roleHR">
-
-                                        <i class="bi bi-person-badge-fill"></i>
-
-                                        <div>
-                                            <strong>HR</strong>
-
-                                            <small>
-                                                Manage employees & HR
-                                            </small>
-                                        </div>
-
-                                    </label>
-
-                                </div>
-
-
-                                <!-- EMPLOYEE ROLE -->
-                                <div class="col-6">
-
-                                    <input type="radio"
-                                           class="btn-check"
-                                           asp-for="Role"
-                                           value="Employee"
-                                           id="roleEmployee"
-                                           autocomplete="off" />
-
-                                    <label class="role-option w-100"
-                                           for="roleEmployee">
-
-                                        <i class="bi bi-person-fill"></i>
-
-                                        <div>
-                                            <strong>Employee</strong>
-
-                                            <small>
-                                                Employee self-service
-                                            </small>
-                                        </div>
-
-                                    </label>
-
-                                </div>
-
+                        @if (!allowEmpSignup)
+                        {
+                            <div class="alert alert-warning small">
+                                <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                                Public registration is currently disabled by the Super Admin.
                             </div>
+                        }
 
-                            <span asp-validation-for="Role"
-                                  class="text-danger small">
-                            </span>
-
-                        </div>
-
-                        <!-- ADMIN INFORMATION -->
+                        <!-- ROLE INFORMATION -->
                         <div class="alert alert-info small">
 
-                            <i class="bi bi-info-circle-fill me-2"></i>
+                            <i class="bi bi-shield-lock-fill me-2"></i>
 
                             <strong>Note:</strong>
 
-                            Only one Admin account is allowed
-                            in the system. Admin accounts cannot
-                            be created through public signup.
+                            Public signup creates an <strong>Employee</strong> account.
+                            Super Admin, Admin, and HR accounts are created and managed
+                            by the Super Admin.
 
                         </div>
 
                         <!-- REGISTER -->
                         <button type="submit"
-                                class="btn btn-purple text-white w-100 fw-bold py-2 mt-2 shadow-sm">
+                                class="btn btn-purple text-white w-100 fw-bold py-2 mt-2 shadow-sm"
+                                disabled="@(!allowEmpSignup ? "disabled" : null)">
 
                             <i class="bi bi-person-plus-fill me-1"></i>
 

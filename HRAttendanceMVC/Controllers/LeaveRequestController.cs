@@ -1,5 +1,7 @@
 using HRAttendanceMVC.Domain.Enities;
+using HRAttendanceMVC.Domain.Helpers;
 using HRAttendanceMVC.Application.Interfaces;
+using HRAttendanceMVC.Helpers;
 using HRAttendanceMVC.Infrastructure.Data;        
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -8,41 +10,49 @@ using System.Security.Claims;
 
 namespace HRAttendanceMVC.Controllers;
 
-[Authorize(Roles = "HR,Employee")]
+[Authorize(Roles = "SuperAdmin,Admin,HR,Employee")]
+[RequirePermission(PermissionConstants.LeaveRequests)]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class LeaveRequestController : Controller
 {
     private readonly ILeaveRequestService _leaveRequestService;
     private readonly IEmployeeService _employeeService;
     private readonly ILeaveTypeService _leaveTypeService;
+    private readonly IAuditLogService _auditLogService;
     private readonly AppDbContext _db;              
 
     public LeaveRequestController(
         ILeaveRequestService leaveRequestService,
         IEmployeeService employeeService,
         ILeaveTypeService leaveTypeService,
+        IAuditLogService auditLogService,
         AppDbContext db)                            
     {
         _leaveRequestService = leaveRequestService;
         _employeeService = employeeService;
         _leaveTypeService = leaveTypeService;
+        _auditLogService = auditLogService;
         _db = db;                                   
     }
 
     // ---------- helpers ----------
     private bool IsEmployeeRole => User.IsInRole("Employee");
+    private bool IsSuperAdmin => User.IsInRole("SuperAdmin");
     private int CurrentHrUserId => int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
+    private int? EffectiveHrScopeId => (!IsSuperAdmin && !IsEmployeeRole && CurrentHrUserId > 0) ? CurrentHrUserId : null;
 
     private async Task<int?> GetMyEmployeeIdAsync()
     {
-        var email = User.FindFirst(ClaimTypes.Email)?.Value ?? "";
-        var emp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Email == email);
+        var email = (User.FindFirst(ClaimTypes.Email)?.Value ?? "").Trim().ToLower();
+        if (string.IsNullOrWhiteSpace(email)) return null;
+        var emp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Email.ToLower() == email);
         return emp?.Id;
     }
     // ----------------------------------
 
     public async Task<IActionResult> Index()
     {
-        var data = await _leaveRequestService.GetAllLeaveRequestsAsync(CurrentHrUserId > 0 ? CurrentHrUserId : null);
+        var data = await _leaveRequestService.GetAllLeaveRequestsAsync(EffectiveHrScopeId);
 
         if (IsEmployeeRole)
         {
@@ -53,7 +63,7 @@ public class LeaveRequestController : Controller
             return View(mine);
         }
 
-        if (CurrentHrUserId > 0)
+        if (!IsSuperAdmin && CurrentHrUserId > 0)
         {
             data = data.Where(x => x.Employee != null && x.Employee.HrUserId == CurrentHrUserId).ToList();
         }
@@ -86,7 +96,7 @@ public class LeaveRequestController : Controller
             model.EmployeeId = myId.Value;
             ModelState.Remove(nameof(LeaveRequest.EmployeeId));
         }
-        else if (CurrentHrUserId > 0)
+        else if (!IsSuperAdmin && CurrentHrUserId > 0)
         {
             var emp = await _employeeService.GetEmployeeByIdAsync(model.EmployeeId);
             if (emp == null || emp.HrUserId != CurrentHrUserId)
@@ -121,18 +131,20 @@ public class LeaveRequestController : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    [Authorize(Roles = "HR")]
+    [Authorize(Roles = "SuperAdmin,Admin,HR")]
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> UpdateStatus(int id, string status)
+    public async Task<IActionResult> UpdateStatus(int id, string status, string? returnUrl = null)
     {
-        if (CurrentHrUserId > 0)
+        if (!IsSuperAdmin && CurrentHrUserId > 0)
         {
             var req = await _leaveRequestService.GetLeaveRequestByIdAsync(id);
             if (req == null) return NotFound();
             if (req.Employee != null && req.Employee.HrUserId != CurrentHrUserId)
             {
                 TempData["Error"] = "Unauthorized to update this leave request.";
-                return RedirectToAction(nameof(Index));
+                return (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+                    ? LocalRedirect(returnUrl)
+                    : RedirectToAction(nameof(Index));
             }
         }
 
@@ -143,25 +155,146 @@ public class LeaveRequestController : Controller
         }
         else
         {
+            await _auditLogService.LogAsync(
+                "LeaveStatusUpdated",
+                userId: CurrentHrUserId > 0 ? CurrentHrUserId : null,
+                actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
+                actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
+                entityType: "LeaveRequest",
+                entityId: id.ToString(),
+                details: $"Updated leave request #{id} status to {status}.");
             TempData["Success"] = result.Message;
         }
 
+        if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+            return LocalRedirect(returnUrl);
         return RedirectToAction(nameof(Index));
+    }
+
+    [Authorize(Roles = "SuperAdmin,Admin,HR")]
+    public async Task<IActionResult> Edit(int id, string? returnUrl = null)
+    {
+        var req = await _leaveRequestService.GetLeaveRequestByIdAsync(id);
+        if (req == null) return NotFound();
+        if (!IsSuperAdmin && CurrentHrUserId > 0 && req.Employee != null && req.Employee.HrUserId != CurrentHrUserId)
+            return NotFound();
+
+        await LoadListsForEdit();
+        ViewBag.ReturnUrl = returnUrl;
+        return View(req);
+    }
+
+    [Authorize(Roles = "SuperAdmin,Admin,HR")]
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Edit(int id, LeaveRequest model, string? returnUrl = null)
+    {
+        if (id != model.Id) return BadRequest();
+
+        var existing = await _leaveRequestService.GetLeaveRequestByIdAsync(id);
+        if (existing == null) return NotFound();
+        if (!IsSuperAdmin && CurrentHrUserId > 0 && existing.Employee != null && existing.Employee.HrUserId != CurrentHrUserId)
+            return NotFound();
+
+        if (!IsSuperAdmin && CurrentHrUserId > 0)
+        {
+            var emp = await _employeeService.GetEmployeeByIdAsync(model.EmployeeId);
+            if (emp == null || emp.HrUserId != CurrentHrUserId)
+            {
+                ModelState.AddModelError(nameof(LeaveRequest.EmployeeId), "Selected employee is not assigned to your account.");
+            }
+        }
+
+        if (!ModelState.IsValid)
+        {
+            await LoadListsForEdit();
+            ViewBag.ReturnUrl = returnUrl;
+            return View(model);
+        }
+
+        var result = await _leaveRequestService.UpdateLeaveRequestAsync(id, model);
+        if (!result.Success)
+        {
+            foreach (var error in result.Errors)
+            {
+                ModelState.AddModelError(error.Key, error.Value);
+            }
+            if (result.Errors.Count == 0 && !string.IsNullOrEmpty(result.Message))
+            {
+                ModelState.AddModelError(string.Empty, result.Message);
+            }
+            await LoadListsForEdit();
+            ViewBag.ReturnUrl = returnUrl;
+            return View(model);
+        }
+
+        await _auditLogService.LogAsync(
+            "LeaveRequestUpdated",
+            userId: CurrentHrUserId > 0 ? CurrentHrUserId : null,
+            actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
+            actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
+            entityType: "LeaveRequest",
+            entityId: id.ToString(),
+            details: $"Updated leave request #{id} (Status={model.Status}).");
+
+        TempData["Success"] = result.Message;
+        if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+            return LocalRedirect(returnUrl);
+        return RedirectToAction(nameof(Index));
+    }
+
+    [Authorize(Roles = "SuperAdmin,Admin,HR")]
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Delete(int id, string? returnUrl = null)
+    {
+        var req = await _leaveRequestService.GetLeaveRequestByIdAsync(id);
+        if (req == null) return NotFound();
+        if (!IsSuperAdmin && CurrentHrUserId > 0 && req.Employee != null && req.Employee.HrUserId != CurrentHrUserId)
+            return NotFound();
+
+        var result = await _leaveRequestService.DeleteLeaveRequestAsync(id);
+        if (!result.Success)
+        {
+            TempData["Error"] = result.Message;
+        }
+        else
+        {
+            await _auditLogService.LogAsync(
+                "LeaveRequestDeleted",
+                userId: CurrentHrUserId > 0 ? CurrentHrUserId : null,
+                actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
+                actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
+                entityType: "LeaveRequest",
+                entityId: id.ToString(),
+                details: $"Deleted leave request #{id}.");
+            TempData["Success"] = result.Message;
+        }
+
+        if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+            return LocalRedirect(returnUrl);
+        return RedirectToAction(nameof(Index));
+    }
+
+    private async Task LoadListsForEdit()
+    {
+        ViewBag.Employees = await _employeeService.GetAllEmployeesAsync(EffectiveHrScopeId);
+        ViewBag.LeaveTypes = await _leaveTypeService.GetAllLeaveTypesAsync(EffectiveHrScopeId);
     }
 
     private async Task LoadLists()
     {
         if (IsEmployeeRole)
         {
-            var email = User.FindFirst(ClaimTypes.Email)?.Value ?? "";
-            var myEmp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Email == email);
+            var email = (User.FindFirst(ClaimTypes.Email)?.Value ?? "").Trim().ToLower();
+            var myEmp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Email.ToLower() == email);
             ViewBag.Employees = myEmp != null ? new List<Employee> { myEmp } : new List<Employee>();
-            ViewBag.LeaveTypes = await _leaveTypeService.GetAllLeaveTypesAsync(myEmp?.HrUserId);
+            ViewBag.LeaveTypes = myEmp != null
+                ? await _leaveTypeService.GetAllLeaveTypesAsync(myEmp.HrUserId)
+                : new List<LeaveType>();
         }
         else
         {
-            ViewBag.Employees = await _employeeService.GetActiveEmployeesAsync(CurrentHrUserId > 0 ? CurrentHrUserId : null);
-            ViewBag.LeaveTypes = await _leaveTypeService.GetAllLeaveTypesAsync(CurrentHrUserId > 0 ? CurrentHrUserId : null);
+            ViewBag.Employees = await _employeeService.GetActiveEmployeesAsync(EffectiveHrScopeId);
+            ViewBag.LeaveTypes = await _leaveTypeService.GetAllLeaveTypesAsync(EffectiveHrScopeId);
         }
     }
 }

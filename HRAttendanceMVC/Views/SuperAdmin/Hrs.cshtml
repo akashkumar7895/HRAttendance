@@ -1,0 +1,113 @@
+@model IEnumerable<HRAttendanceMVC.Domain.Entities.User>
+@{
+    ViewData["Title"] = "Manage HR Accounts";
+    string search = ViewBag.Search as string ?? "";
+    string status = ViewBag.Status as string ?? "All";
+    var empCounts = ViewBag.EmployeeCounts as Dictionary<int, int> ?? new Dictionary<int, int>();
+    var ltCounts = ViewBag.LeaveTypeCounts as Dictionary<int, int> ?? new Dictionary<int, int>();
+    var payCounts = ViewBag.PayrollCounts as Dictionary<int, int> ?? new Dictionary<int, int>();
+}
+
+<div class="container-fluid px-0">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h2 class="mb-0 fw-bold">
+                <i class="bi bi-person-badge-fill text-primary me-2"></i>Manage HR Accounts
+            </h2>
+            <small class="text-muted">View, edit, block/unblock, or delete all HR accounts across the system.</small>
+        </div>
+        <div class="d-flex gap-2">
+            <a asp-action="Index" class="btn btn-secondary">Back</a>
+            <a asp-action="CreateUser" asp-route-role="HR" class="btn btn-purple">
+                <i class="bi bi-person-plus-fill me-1"></i> Create HR Account
+            </a>
+        </div>
+    </div>
+
+    <div class="card p-3 mb-3">
+        <form method="get" asp-action="Hrs" class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label small text-muted">Status</label>
+                <select name="status" class="form-select">
+                    <option value="All" selected="@(status == "All")">All Status</option>
+                    <option value="Active" selected="@(status == "Active")">Active</option>
+                    <option value="Blocked" selected="@(status == "Blocked")">Blocked</option>
+                </select>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label small text-muted">Search HR</label>
+                <input type="text" name="search" value="@search" class="form-control" placeholder="Search by name, email, or company..." />
+            </div>
+            <div class="col-md-3 d-flex gap-2">
+                <button type="submit" class="btn btn-primary w-100">Filter</button>
+                <a asp-action="Hrs" class="btn btn-outline-secondary">Reset</a>
+            </div>
+        </form>
+    </div>
+
+    <div class="table-responsive card">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>HR Name</th>
+                    <th>Email</th>
+                    <th>Company</th>
+                    <th>Employees</th>
+                    <th>Leave Types</th>
+                    <th>Payrolls</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (!Model.Any())
+                {
+                    <tr>
+                        <td colspan="9" class="text-center text-muted py-4">No HR accounts found.</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var hr in Model)
+                    {
+                        <tr>
+                            <td>#@hr.Id</td>
+                            <td class="fw-semibold">@hr.Name</td>
+                            <td>@hr.Email</td>
+                            <td>@(string.IsNullOrWhiteSpace(hr.CompanyName) ? "Default Company" : hr.CompanyName)</td>
+                            <td><span class="badge bg-primary">@empCounts.GetValueOrDefault(hr.Id, 0)</span></td>
+                            <td><span class="badge bg-info text-dark">@ltCounts.GetValueOrDefault(hr.Id, 0)</span></td>
+                            <td><span class="badge bg-secondary">@payCounts.GetValueOrDefault(hr.Id, 0)</span></td>
+                            <td>
+                                @if (hr.IsBlocked)
+                                {
+                                    <span class="badge bg-dark">Blocked</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-success">Active</span>
+                                }
+                            </td>
+                            <td class="text-nowrap">
+                                <a asp-action="EditUser" asp-route-id="@hr.Id" asp-route-returnTo="Hrs" class="btn btn-sm btn-outline-primary">Edit</a>
+                                <form asp-action="ToggleBlock" asp-route-id="@hr.Id" asp-route-returnTo="Hrs" method="post" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <button type="submit" class="btn btn-sm @(hr.IsBlocked ? "btn-outline-success" : "btn-outline-warning")">
+                                        @(hr.IsBlocked ? "Unblock" : "Block")
+                                    </button>
+                                </form>
+                                <form asp-action="DeleteUser" asp-route-id="@hr.Id" asp-route-returnTo="Hrs" method="post" class="d-inline"
+                                      onsubmit="return confirm('Delete HR account @hr.Name and all linked employees, attendance, leaves, and payroll records?');">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="forceCascade" value="true" />
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

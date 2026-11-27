@@ -3,6 +3,8 @@
     ViewData["Title"] = "Edit Attendance";
     var employees = ViewBag.Employees as IEnumerable<Employee> ?? Enumerable.Empty<Employee>();
     bool isEmployee = User.IsInRole("Employee");
+    var returnUrl = ViewBag.ReturnUrl as string;
+    var backHref = !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl) ? returnUrl : Url.Action("Index");
 }
 
 <div class="container py-3" style="max-width: 900px;">
@@ -13,14 +15,15 @@
             </h2>
            
         </div>
-        <a class="btn btn-outline-secondary" asp-action="Index">
-            <i class="fa-solid fa-arrow-left me-1"></i> Back to History
+        <a class="btn btn-outline-secondary" href="@backHref">
+            <i class="fa-solid fa-arrow-left me-1"></i> Back
         </a>
     </div>
 
     <form asp-action="Edit" method="post" class="card border-0 shadow-sm rounded-4 p-4">
         @Html.AntiForgeryToken()
         <input type="hidden" asp-for="Id" />
+        <input type="hidden" name="returnUrl" value="@returnUrl" />
         <div asp-validation-summary="ModelOnly" class="alert alert-danger py-2"></div>
 
         <div class="row g-3">
@@ -101,7 +104,7 @@
             <button type="submit" class="btn btn-purple px-4 py-2 fw-bold shadow-sm">
                 <i class="fa-solid fa-check me-1"></i> Update Attendance
             </button>
-            <a class="btn btn-outline-secondary px-3 py-2" asp-action="Index">Cancel</a>
+            <a class="btn btn-outline-secondary px-3 py-2" href="@backHref">Cancel</a>
         </div>
     </form>
 </div>

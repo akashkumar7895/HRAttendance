@@ -11,4 +11,5 @@ public interface IEmployeeService
     Task<ServiceResult<Employee>> CreateEmployeeAsync(Employee employee);
     Task<ServiceResult<Employee>> UpdateEmployeeAsync(int id, Employee employee);
     Task<ServiceResult> DeleteEmployeeAsync(int id);
+    Task<ServiceResult> ForceDeleteEmployeeAsync(int id);
 }

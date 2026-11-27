@@ -1,4 +1,4 @@
-namespace HRAttendanceMVC.Infrastructure.Interfaces;
+namespace HRAttendanceMVC.Application.Abstractions;
 
 public interface IUnitOfWork : IDisposable
 {

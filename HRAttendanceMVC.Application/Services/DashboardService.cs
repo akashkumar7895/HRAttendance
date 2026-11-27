@@ -1,23 +1,27 @@
+using HRAttendanceMVC.Application.Abstractions;
 using HRAttendanceMVC.Application.DTOs;
-using HRAttendanceMVC.Domain.Helpers;
-using HRAttendanceMVC.Infrastructure.Interfaces;
 using HRAttendanceMVC.Application.Interfaces;
+using HRAttendanceMVC.Domain.Enums;
+using HRAttendanceMVC.Domain.Helpers;
 
 namespace HRAttendanceMVC.Application.Services;
 
 public class DashboardService : IDashboardService
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly TimeProvider _timeProvider;
 
-    public DashboardService(IUnitOfWork unitOfWork)
+    public DashboardService(IUnitOfWork unitOfWork, TimeProvider? timeProvider = null)
     {
         _unitOfWork = unitOfWork;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<DashboardSummaryDto> GetDashboardSummaryAsync(int? hrUserId = null)
     {
+        var today = TimeHelper.NowFrom(_timeProvider).Date;
         var activeEmployees = await _unitOfWork.Employees.GetActiveCountAsync(hrUserId);
-        var todayPresent = await _unitOfWork.Attendances.GetPresentCountByDateAsync(TimeHelper.Today, hrUserId);
+        var todayPresent = await _unitOfWork.Attendances.GetPresentCountByDateAsync(today, hrUserId);
         var pendingLeaves = await _unitOfWork.LeaveRequests.GetPendingCountAsync(hrUserId);
         var totalLeaveTypes = await _unitOfWork.LeaveTypes.GetCountAsync(hrUserId);
 
@@ -38,7 +42,8 @@ public class DashboardService : IDashboardService
             return new EmployeeDashboardDto { IsFound = false };
         }
 
-        var today = TimeHelper.Today;
+        var now = TimeHelper.NowFrom(_timeProvider);
+        var today = now.Date;
         var attendances = await _unitOfWork.Attendances.FindAsync(x => x.EmployeeId == emp.Id);
         var todayAtt = attendances.FirstOrDefault(x => x.AttendanceDate.Date == today);
 
@@ -55,7 +60,7 @@ public class DashboardService : IDashboardService
         }
         else if (todayAtt?.CheckIn.HasValue == true)
         {
-            var nowTime = TimeHelper.Now.TimeOfDay;
+            var nowTime = now.TimeOfDay;
             if (nowTime > todayAtt.CheckIn.Value)
             {
                 var diff = nowTime - todayAtt.CheckIn.Value;
@@ -82,10 +87,10 @@ public class DashboardService : IDashboardService
             TodayCheckOutTime = todayAtt?.CheckOut,
             FormattedWorkingDuration = workDuration,
             Remarks = todayAtt?.Remarks,
-            TotalPresentDays = attendances.Count(x => x.Status == "Present"),
-            PendingLeavesCount = leaveRequests.Count(x => x.Status == "Pending"),
-            ApprovedLeavesCount = leaveRequests.Count(x => x.Status == "Approved"),
-            RejectedLeavesCount = leaveRequests.Count(x => x.Status == "Rejected"),
+            TotalPresentDays = attendances.Count(x => x.Status == DomainStatusNames.AttendancePresent),
+            PendingLeavesCount = leaveRequests.Count(x => x.Status == DomainStatusNames.LeavePending),
+            ApprovedLeavesCount = leaveRequests.Count(x => x.Status == DomainStatusNames.LeaveApproved),
+            RejectedLeavesCount = leaveRequests.Count(x => x.Status == DomainStatusNames.LeaveRejected),
             RecentAttendances = attendances.OrderByDescending(x => x.AttendanceDate).Take(5).ToList(),
             RecentLeaves = leaveRequests.Take(5).ToList()
         };

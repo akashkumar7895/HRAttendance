@@ -10,6 +10,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HRAttendanceMVC.Application
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HRAttendanceMVC.Infrastructure", "..\HRAttendanceMVC.Infrastructure\HRAttendanceMVC.Infrastructure.csproj", "{1A132177-1D5A-422D-A92E-FA9317776928}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HRAttendanceMVC.Tests", "..\HRAttendanceMVC.Tests\HRAttendanceMVC.Tests.csproj", "{B4E2D1A0-9F8C-4D6E-8A12-3C5F7E9B0002}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -32,6 +34,10 @@ Global
 		{1A132177-1D5A-422D-A92E-FA9317776928}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{1A132177-1D5A-422D-A92E-FA9317776928}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{1A132177-1D5A-422D-A92E-FA9317776928}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B4E2D1A0-9F8C-4D6E-8A12-3C5F7E9B0002}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B4E2D1A0-9F8C-4D6E-8A12-3C5F7E9B0002}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B4E2D1A0-9F8C-4D6E-8A12-3C5F7E9B0002}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B4E2D1A0-9F8C-4D6E-8A12-3C5F7E9B0002}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -1,12 +1,15 @@
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Domain.Enities;
+using HRAttendanceMVC.Domain.Helpers;
+using HRAttendanceMVC.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 
 namespace HRAttendanceMVC.Controllers;
 
-[Authorize(Roles = "HR")]
+[Authorize(Roles = "SuperAdmin,Admin,HR")]
+[RequirePermission(PermissionConstants.LeaveTypes)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class LeaveTypeController : Controller
 {
@@ -17,11 +20,13 @@ public class LeaveTypeController : Controller
         _leaveTypeService = leaveTypeService;
     }
 
+    private bool IsSuperAdmin => User.IsInRole("SuperAdmin");
     private int CurrentHrUserId => int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
+    private int? EffectiveHrScopeId => (!IsSuperAdmin && CurrentHrUserId > 0) ? CurrentHrUserId : null;
 
     public async Task<IActionResult> Index()
     {
-        var leaveTypes = await _leaveTypeService.GetAllLeaveTypesAsync(CurrentHrUserId > 0 ? CurrentHrUserId : null);
+        var leaveTypes = await _leaveTypeService.GetAllLeaveTypesAsync(EffectiveHrScopeId);
         return View(leaveTypes);
     }
 
@@ -56,7 +61,7 @@ public class LeaveTypeController : Controller
     {
         var item = await _leaveTypeService.GetLeaveTypeByIdAsync(id);
         if (item == null) return NotFound();
-        if (CurrentHrUserId > 0 && item.HrUserId != CurrentHrUserId) return NotFound();
+        if (!IsSuperAdmin && CurrentHrUserId > 0 && item.HrUserId != CurrentHrUserId) return NotFound();
         return View(item);
     }
 
@@ -66,7 +71,7 @@ public class LeaveTypeController : Controller
         if (id != model.Id) return BadRequest();
         var existing = await _leaveTypeService.GetLeaveTypeByIdAsync(id);
         if (existing == null) return NotFound();
-        if (CurrentHrUserId > 0 && existing.HrUserId != CurrentHrUserId) return NotFound();
+        if (!IsSuperAdmin && CurrentHrUserId > 0 && existing.HrUserId != CurrentHrUserId) return NotFound();
         model.HrUserId = existing.HrUserId;
         if (!ModelState.IsValid) return View(model);
 
@@ -93,7 +98,7 @@ public class LeaveTypeController : Controller
     {
         var item = await _leaveTypeService.GetLeaveTypeByIdAsync(id);
         if (item == null) return NotFound();
-        if (CurrentHrUserId > 0 && item.HrUserId != CurrentHrUserId) return NotFound();
+        if (!IsSuperAdmin && CurrentHrUserId > 0 && item.HrUserId != CurrentHrUserId) return NotFound();
 
         var result = await _leaveTypeService.DeleteLeaveTypeAsync(id);
         if (!result.Success)

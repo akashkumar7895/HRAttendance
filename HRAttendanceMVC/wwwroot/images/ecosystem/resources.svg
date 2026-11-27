@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100%" height="100%">
+  <defs>
+    <linearGradient id="res-purple" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#af1de6" />
+      <stop offset="100%" stop-color="#8300b4" />
+    </linearGradient>
+    <linearGradient id="res-dark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#8a00bc" />
+      <stop offset="100%" stop-color="#67008f" />
+    </linearGradient>
+  </defs>
+
+  <!-- Back Folder Body & Tab -->
+  <path d="M16 32 C16 29 18.5 27 21.5 27 H38 C40.5 27 42.5 28.5 44 30.5 L47.5 35 H76 C79 35 81.5 37.5 81.5 40.5 V52 H26 L16 70 Z" fill="url(#res-dark)" />
+
+  <!-- Front Open Flap (3D Open Perspective) -->
+  <path d="M14 73 L24.5 47 C26 43.5 29.5 41.5 33.5 41.5 H87 C91 41.5 93.8 45.5 91.8 49.2 L81.5 70.2 C80 73 77 75 73.5 75 H18 C15.2 75 13.2 73 14 73 Z" fill="url(#res-purple)" />
+</svg>

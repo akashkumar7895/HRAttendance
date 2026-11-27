@@ -21,5 +21,27 @@ namespace HRAttendanceMVC.Domain.Entities
         [Required]
         [MaxLength(50)]
         public string Role { get; set; } = "HR";
+
+        [MaxLength(150)]
+        public string? CompanyName { get; set; }
+
+        public bool IsBlocked { get; set; } = false;
+
+        [MaxLength(500)]
+        public string? Permissions { get; set; }
+
+        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+        public int? CreatedByUserId { get; set; }
+
+        public int FailedLoginAttempts { get; set; } = 0;
+
+        public DateTime? LockoutEndUtc { get; set; }
+
+        [MaxLength(64)]
+        public string SecurityStamp { get; set; } = Guid.NewGuid().ToString("N");
+
+        [Timestamp]
+        public byte[]? RowVersion { get; set; }
     }
 }

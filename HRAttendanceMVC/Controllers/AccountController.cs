@@ -1,20 +1,36 @@
 ﻿using System.Security.Claims;
 using HRAttendanceMVC.Application.DTOs;
 using HRAttendanceMVC.Application.Interfaces;
+using HRAttendanceMVC.Domain.Enums;
+using HRAttendanceMVC.Domain.Helpers;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace HRAttendanceMVC.Controllers
 {
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public class AccountController : Controller
     {
         private readonly IAuthService _authService;
+        private readonly ISystemSettingService _systemSettingService;
+        private readonly IAuditLogService _auditLogService;
+        private readonly IHrInvitationService _invitationService;
 
-        public AccountController(IAuthService authService)
+        public AccountController(
+            IAuthService authService,
+            ISystemSettingService systemSettingService,
+            IAuditLogService auditLogService,
+            IHrInvitationService invitationService)
         {
             _authService = authService;
+            _systemSettingService = systemSettingService;
+            _auditLogService = auditLogService;
+            _invitationService = invitationService;
         }
+
+        private string? ClientIp => HttpContext.Connection.RemoteIpAddress?.ToString();
 
         // =========================================================
         // LOGIN - GET
@@ -22,8 +38,7 @@ namespace HRAttendanceMVC.Controllers
         [HttpGet]
         public IActionResult Login()
         {
-            if (User.Identity != null &&
-                User.Identity.IsAuthenticated)
+            if (User.Identity != null && User.Identity.IsAuthenticated)
             {
                 return RedirectToAction("Index", "Dashboard");
             }
@@ -31,68 +46,74 @@ namespace HRAttendanceMVC.Controllers
             return View();
         }
 
-
         // =========================================================
         // LOGIN - POST
         // =========================================================
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Login(LoginDto loginDto)
+        [EnableRateLimiting("auth")]
+        public async Task<IActionResult> Login(LoginDto loginDto, CancellationToken cancellationToken = default)
         {
             if (!ModelState.IsValid)
             {
                 return View(loginDto);
             }
 
-            var user = await _authService.LoginAsync(loginDto);
-
-            if (user == null)
+            var authResult = await _authService.AuthenticateAsync(loginDto, cancellationToken);
+            if (!authResult.IsSuccess || authResult.User == null)
             {
+                await _auditLogService.LogAsync(
+                    authResult.IsLockedOut ? "AccountLocked" : (authResult.IsBlocked ? "BlockedLoginAttempt" : "LoginFailed"),
+                    userId: authResult.User?.Id,
+                    actorEmail: loginDto.Email,
+                    actorRole: authResult.User?.Role,
+                    details: authResult.ErrorMessage,
+                    ipAddress: ClientIp,
+                    cancellationToken: cancellationToken);
+
+                ModelState.AddModelError(string.Empty, authResult.ErrorMessage);
+                return View(loginDto);
+            }
+
+            var user = authResult.User;
+            var settings = await _systemSettingService.GetSettingsAsync();
+            if (settings.MaintenanceMode && !string.Equals(user.Role, DomainStatusNames.RoleSuperAdmin, StringComparison.OrdinalIgnoreCase))
+            {
+                await _auditLogService.LogAsync(
+                    "MaintenanceLoginBlocked",
+                    userId: user.Id,
+                    actorEmail: user.Email,
+                    actorRole: user.Role,
+                    details: "Login prevented because Maintenance Mode is enabled.",
+                    ipAddress: ClientIp,
+                    cancellationToken: cancellationToken);
+
                 ModelState.AddModelError(
                     string.Empty,
-                    "Incorrect email or password!"
-                );
+                    "The portal is currently in Maintenance Mode. Only Super Admin can log in right now.");
 
                 return View(loginDto);
             }
 
-            // =====================================================
-            // USER CLAIMS
-            // =====================================================
+            var effectiveRole = string.IsNullOrWhiteSpace(user.Role) ? DomainStatusNames.RoleEmployee : user.Role;
+            var effectivePermissions = user.Permissions ?? PermissionConstants.GetDefaultPermissionsForRole(effectiveRole);
+            var securityStamp = string.IsNullOrWhiteSpace(user.SecurityStamp) ? "default" : user.SecurityStamp;
 
             var claims = new List<Claim>
             {
-                new Claim(
-                    ClaimTypes.NameIdentifier,
-                    user.Id.ToString()
-                ),
-
-                new Claim(
-                    ClaimTypes.Name,
-                    user.Name ?? string.Empty
-                ),
-
-                new Claim(
-                    ClaimTypes.Email,
-                    user.Email ?? string.Empty
-                ),
-
-                
-                new Claim(
-                    ClaimTypes.Role,
-                    string.IsNullOrWhiteSpace(user.Role)
-                        ? "Employee"
-                        : user.Role
-                )
+                new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+                new Claim(ClaimTypes.Name, user.Name ?? string.Empty),
+                new Claim(ClaimTypes.Email, user.Email ?? string.Empty),
+                new Claim(ClaimTypes.Role, effectiveRole),
+                new Claim("Permissions", effectivePermissions),
+                new Claim("CompanyName", user.CompanyName ?? string.Empty),
+                new Claim("SecurityStamp", securityStamp)
             };
 
-            var claimsIdentity = new ClaimsIdentity(
-                claims,
-                CookieAuthenticationDefaults.AuthenticationScheme
-            );
-
+            var claimsIdentity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
             var principal = new ClaimsPrincipal(claimsIdentity);
 
+            await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             await HttpContext.SignInAsync(
                 CookieAuthenticationDefaults.AuthenticationScheme,
                 principal,
@@ -100,140 +121,176 @@ namespace HRAttendanceMVC.Controllers
                 {
                     IsPersistent = true,
                     AllowRefresh = true
-                }
-            );
+                });
 
-            TempData["Success"] =
-                $"Welcome back, {user.Name}";
+            await _auditLogService.LogAsync(
+                "LoginSuccess",
+                userId: user.Id,
+                actorEmail: user.Email,
+                actorRole: effectiveRole,
+                details: "User authenticated successfully.",
+                ipAddress: ClientIp,
+                cancellationToken: cancellationToken);
 
-            return RedirectToAction(
-                "Index",
-                "Dashboard"
-            );
+            TempData["Success"] = $"Welcome back, {user.Name}";
+
+            return RedirectToAction("Index", "Dashboard");
         }
-
 
         // =========================================================
         // SIGNUP - GET
         // =========================================================
         [HttpGet]
-        public IActionResult Signup()
+        public async Task<IActionResult> Signup()
         {
-            if (User.Identity != null &&
-                User.Identity.IsAuthenticated)
+            if (User.Identity != null && User.Identity.IsAuthenticated)
             {
                 return RedirectToAction("Index", "Dashboard");
             }
 
+            var settings = await _systemSettingService.GetSettingsAsync();
+            ViewBag.AllowPublicEmployeeSignup = settings.AllowPublicEmployeeSignup;
             return View();
         }
-
 
         // =========================================================
         // SIGNUP - POST
         // =========================================================
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Signup(SignupDto signupDto)
+        [EnableRateLimiting("auth")]
+        public async Task<IActionResult> Signup(SignupDto signupDto, CancellationToken cancellationToken = default)
         {
+            var settings = await _systemSettingService.GetSettingsAsync();
+            ViewBag.AllowPublicEmployeeSignup = settings.AllowPublicEmployeeSignup;
+
+            // Public signup always registers Employee accounts; SuperAdmin, Admin & HR are managed by SuperAdmin
+            signupDto.Role = DomainStatusNames.RoleEmployee;
+            ModelState.Remove(nameof(SignupDto.Role));
+
+            if (!settings.AllowPublicEmployeeSignup)
+            {
+                ModelState.AddModelError(string.Empty, "Public registration is currently disabled by the Super Admin.");
+                return View(signupDto);
+            }
+
             if (!ModelState.IsValid)
             {
                 return View(signupDto);
             }
 
-            // =====================================================
-            // ALLOWED ROLES
-            // =====================================================
-
-            if (signupDto.Role != "HR" &&
-                signupDto.Role != "Employee")
-            {
-                ModelState.AddModelError(
-                    "Role",
-                    "Please select a valid account role."
-                );
-
-                return View(signupDto);
-            }
-
-            // =====================================================
-            // CREATE ACCOUNT
-            // =====================================================
-
-            var result = await _authService.SignupAsync(signupDto);
-
+            var result = await _authService.SignupAsync(signupDto, cancellationToken);
             if (!result.IsSuccess)
             {
-                ModelState.AddModelError(
-                    string.Empty,
-                    result.Message
-                );
-
+                ModelState.AddModelError(string.Empty, result.Message);
                 return View(signupDto);
             }
 
-            TempData["Success"] =
-                $"{signupDto.Role} account has been created successfully. Please login.";
+            await _auditLogService.LogAsync(
+                "SignupSuccess",
+                actorEmail: signupDto.Email,
+                actorRole: DomainStatusNames.RoleEmployee,
+                details: "Public employee signup completed.",
+                ipAddress: ClientIp,
+                cancellationToken: cancellationToken);
 
-            return RedirectToAction(
-                "Login",
-                "Account"
-            );
+            TempData["Success"] = $"{signupDto.Role} account has been created successfully. Please login.";
+            return RedirectToAction("Login", "Account");
         }
 
-
         // =========================================================
-        // LOGOUT - GET
+        // HR / ADMIN INVITATION ACCEPTANCE
         // =========================================================
         [HttpGet]
-        public async Task<IActionResult> Logout()
+        public async Task<IActionResult> AcceptInvite(string token, CancellationToken cancellationToken = default)
         {
-            await HttpContext.SignOutAsync(
-                CookieAuthenticationDefaults.AuthenticationScheme
-            );
-
-            foreach (var cookie in Request.Cookies.Keys)
+            var invite = await _invitationService.ValidateTokenAsync(token, cancellationToken);
+            if (invite == null)
             {
-                Response.Cookies.Delete(cookie);
+                TempData["Error"] = "This invitation link is invalid or has expired.";
+                return RedirectToAction(nameof(Login));
             }
 
-            TempData.Clear();
-            TempData["Success"] =
-                "You have been successfully logged out.";
-
-            return RedirectToAction(
-                "Index",
-                "Dashboard"
-            );
+            return View(new AcceptInviteDto
+            {
+                Token = token,
+                Name = invite.Name,
+                Email = invite.Email,
+                Role = invite.Role
+            });
         }
 
-
-        // =========================================================
-        // LOGOUT - POST
-        // =========================================================
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> LogoutPost()
+        [EnableRateLimiting("auth")]
+        public async Task<IActionResult> AcceptInvite(AcceptInviteDto dto, CancellationToken cancellationToken = default)
         {
-            await HttpContext.SignOutAsync(
-                CookieAuthenticationDefaults.AuthenticationScheme
-            );
+            if (!ModelState.IsValid)
+            {
+                return View(dto);
+            }
+
+            var result = await _invitationService.AcceptInvitationAsync(dto.Token, dto.Password, cancellationToken);
+            if (!result.Success)
+            {
+                ModelState.AddModelError(string.Empty, result.Message);
+                return View(dto);
+            }
+
+            await _auditLogService.LogAsync(
+                "InviteAccepted",
+                actorEmail: dto.Email,
+                actorRole: dto.Role,
+                details: $"Activated {dto.Role} account via secure invitation.",
+                ipAddress: ClientIp,
+                cancellationToken: cancellationToken);
+
+            TempData["Success"] = result.Message;
+            return RedirectToAction(nameof(Login));
+        }
+
+        // =========================================================
+        // LOGOUT - POST ONLY (CSRF-safe)
+        // =========================================================
+        [HttpGet]
+        public IActionResult Logout()
+        {
+            return RedirectToAction("Index", "Dashboard");
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [ActionName("Logout")]
+        public async Task<IActionResult> LogoutPost(CancellationToken cancellationToken = default)
+        {
+            var userId = int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : (int?)null;
+            var email = User.FindFirst(ClaimTypes.Email)?.Value;
+            var role = User.FindFirst(ClaimTypes.Role)?.Value;
+
+            await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
 
             foreach (var cookie in Request.Cookies.Keys)
             {
                 Response.Cookies.Delete(cookie);
             }
 
+            if (userId.HasValue)
+            {
+                await _auditLogService.LogAsync(
+                    "Logout",
+                    userId: userId,
+                    actorEmail: email,
+                    actorRole: role,
+                    details: "User signed out.",
+                    ipAddress: ClientIp,
+                    cancellationToken: cancellationToken);
+            }
+
             TempData.Clear();
-            TempData["Success"] =
-                "You have been successfully logged out.";
+            TempData["Success"] = "You have been successfully logged out.";
 
-            return RedirectToAction(
-                "Index",
-                "Dashboard"
-            );
+            return RedirectToAction("Index", "Dashboard");
         }
-
 
         // =========================================================
         // ACCESS DENIED

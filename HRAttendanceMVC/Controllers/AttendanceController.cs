@@ -1,13 +1,18 @@
 using HRAttendanceMVC.Domain.Enities;
 using HRAttendanceMVC.Domain.Helpers;
 using HRAttendanceMVC.Application.Interfaces;
-using HRAttendanceMVC.Infrastructure.Data;         
+using HRAttendanceMVC.Helpers;
+using HRAttendanceMVC.Infrastructure.Data;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;               
-using System.Security.Claims;                       
+using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 
 namespace HRAttendanceMVC.Controllers;
 
+[Authorize(Roles = "SuperAdmin,Admin,HR,Employee")]
+[RequirePermission(PermissionConstants.Attendance)]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class AttendanceController : Controller
 {
     private readonly IAttendanceService _attendanceService;
@@ -26,7 +31,9 @@ public class AttendanceController : Controller
 
     // ---------- helpers ----------
     private bool IsEmployeeRole => User.IsInRole("Employee");
+    private bool IsSuperAdmin => User.IsInRole("SuperAdmin");
     private int CurrentHrUserId => int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
+    private int? EffectiveHrScopeId => (!IsSuperAdmin && !IsEmployeeRole && CurrentHrUserId > 0) ? CurrentHrUserId : null;
 
     private async Task<int?> GetMyEmployeeIdAsync()
     {
@@ -49,7 +56,7 @@ public class AttendanceController : Controller
         }
         else
         {
-            ViewBag.Employees = await _employeeService.GetActiveEmployeesAsync(CurrentHrUserId > 0 ? CurrentHrUserId : null);
+            ViewBag.Employees = await _employeeService.GetActiveEmployeesAsync(EffectiveHrScopeId);
         }
     }
     // ----------------------------------
@@ -81,7 +88,7 @@ public class AttendanceController : Controller
             }
             query = query.Where(x => x.EmployeeId == myId.Value);
         }
-        else if (User.IsInRole("HR") && CurrentHrUserId > 0)
+        else if (!IsSuperAdmin && (User.IsInRole("HR") || User.IsInRole("Admin")) && CurrentHrUserId > 0)
         {
             query = query.Where(x => x.Employee != null && x.Employee.HrUserId == CurrentHrUserId);
         }
@@ -134,7 +141,7 @@ public class AttendanceController : Controller
         var dailyCounts = await _db.Attendances
             .Include(x => x.Employee)
             .AsNoTracking()
-            .Where(x => (IsEmployeeRole ? x.EmployeeId == (myEmpIdForCounts ?? 0) : (CurrentHrUserId > 0 ? (x.Employee != null && x.Employee.HrUserId == CurrentHrUserId) : true))
+            .Where(x => (IsEmployeeRole ? x.EmployeeId == (myEmpIdForCounts ?? 0) : (!IsSuperAdmin && CurrentHrUserId > 0 ? (x.Employee != null && x.Employee.HrUserId == CurrentHrUserId) : true))
                 && x.AttendanceDate.Year == selectedYear
                 && x.AttendanceDate.Month == selectedMonth)
             .GroupBy(x => x.AttendanceDate.Date)
@@ -203,9 +210,16 @@ public class AttendanceController : Controller
             ViewBag.TodayAttendance = await _attendanceService.GetTodayAttendanceAsync(targetEmpId.Value);
         }
 
-        int? logEmpId = IsEmployeeRole ? targetEmpId : null;
-        int? logHrUserId = IsEmployeeRole ? null : (CurrentHrUserId > 0 ? (int?)CurrentHrUserId : null);
-        ViewBag.RecentLogs = await _attendanceService.GetRecentLogsAsync(logEmpId, logHrUserId, 30);
+        if (IsEmployeeRole && !targetEmpId.HasValue)
+        {
+            ViewBag.RecentLogs = new List<Attendance>();
+        }
+        else
+        {
+            int? logEmpId = IsEmployeeRole ? targetEmpId : null;
+            int? logHrUserId = IsEmployeeRole ? null : EffectiveHrScopeId;
+            ViewBag.RecentLogs = await _attendanceService.GetRecentLogsAsync(logEmpId, logHrUserId, 30);
+        }
 
         return View(model);
     }
@@ -220,7 +234,7 @@ public class AttendanceController : Controller
             attendance.EmployeeId = myId.Value;
             ModelState.Remove(nameof(Attendance.EmployeeId));
         }
-        else if (CurrentHrUserId > 0)
+        else if (!IsSuperAdmin && CurrentHrUserId > 0)
         {
             var myId = await GetMyEmployeeIdAsync();
             if (attendance.EmployeeId != myId)
@@ -295,7 +309,7 @@ public class AttendanceController : Controller
         return RedirectToAction("Index", "Dashboard");
     }
 
-    public async Task<IActionResult> Edit(int id)
+    public async Task<IActionResult> Edit(int id, string? returnUrl = null)
     {
         var attendance = await _attendanceService.GetAttendanceByIdAsync(id);
         if (attendance == null) return NotFound();
@@ -305,18 +319,19 @@ public class AttendanceController : Controller
             var myId = await GetMyEmployeeIdAsync();
             if (!myId.HasValue || attendance.EmployeeId != myId.Value) return NotFound();
         }
-        else if (CurrentHrUserId > 0)
+        else if (!IsSuperAdmin && CurrentHrUserId > 0)
         {
             var emp = await _employeeService.GetEmployeeByIdAsync(attendance.EmployeeId);
             if (emp == null || emp.HrUserId != CurrentHrUserId) return NotFound();
         }
 
-        await LoadEmployeesAsync();                
+        await LoadEmployeesAsync();
+        ViewBag.ReturnUrl = returnUrl;
         return View(attendance);
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(int id, Attendance attendance)
+    public async Task<IActionResult> Edit(int id, Attendance attendance, string? returnUrl = null)
     {
         if (id != attendance.Id) return BadRequest();
 
@@ -329,7 +344,7 @@ public class AttendanceController : Controller
             attendance.EmployeeId = myId.Value;
             ModelState.Remove(nameof(Attendance.EmployeeId));
         }
-        else if (CurrentHrUserId > 0)
+        else if (!IsSuperAdmin && CurrentHrUserId > 0)
         {
             var existing = await _attendanceService.GetAttendanceByIdAsync(id);
             if (existing == null) return NotFound();
@@ -339,7 +354,8 @@ public class AttendanceController : Controller
 
         if (!ModelState.IsValid)
         {
-            await LoadEmployeesAsync();            
+            await LoadEmployeesAsync();
+            ViewBag.ReturnUrl = returnUrl;
             return View(attendance);
         }
 
@@ -358,16 +374,19 @@ public class AttendanceController : Controller
                 ModelState.AddModelError(string.Empty, result.Message);
             }
 
-            await LoadEmployeesAsync();             
+            await LoadEmployeesAsync();
+            ViewBag.ReturnUrl = returnUrl;
             return View(attendance);
         }
 
         TempData["Success"] = result.Message;
+        if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+            return LocalRedirect(returnUrl);
         return RedirectToAction(nameof(Index), new { month = attendance.AttendanceDate.Month, year = attendance.AttendanceDate.Year });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Delete(int id)
+    public async Task<IActionResult> Delete(int id, string? returnUrl = null)
     {
         var item = await _attendanceService.GetAttendanceByIdAsync(id);
         if (item == null) return NotFound();
@@ -377,7 +396,7 @@ public class AttendanceController : Controller
             var myId = await GetMyEmployeeIdAsync();
             if (!myId.HasValue || item.EmployeeId != myId.Value) return NotFound();
         }
-        else if (CurrentHrUserId > 0)
+        else if (!IsSuperAdmin && CurrentHrUserId > 0)
         {
             var emp = await _employeeService.GetEmployeeByIdAsync(item.EmployeeId);
             if (emp == null || emp.HrUserId != CurrentHrUserId) return NotFound();
@@ -393,6 +412,8 @@ public class AttendanceController : Controller
             TempData["Success"] = result.Message;
         }
 
+        if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+            return LocalRedirect(returnUrl);
         return RedirectToAction(nameof(Index), new { month = item.AttendanceDate.Month, year = item.AttendanceDate.Year });
     }
 
@@ -407,7 +428,7 @@ public class AttendanceController : Controller
         int? targetEmpId = null;
         if (employeeId.HasValue && !IsEmployeeRole)
         {
-            if (CurrentHrUserId > 0)
+            if (!IsSuperAdmin && CurrentHrUserId > 0)
             {
                 var myEmpId = await GetMyEmployeeIdAsync();
                 if (employeeId.Value == myEmpId)
@@ -444,13 +465,8 @@ public class AttendanceController : Controller
             return RedirectToAction("Index", "Dashboard");
         }
 
-        TimeSpan? parsedClientTime = null;
-        if (!string.IsNullOrWhiteSpace(clientTime) && TimeSpan.TryParse(clientTime, out var ct))
-        {
-            parsedClientTime = ct;
-        }
-
-        var result = await _attendanceService.PunchInAsync(targetEmpId.Value, remarks, parsedClientTime, "Web Portal");
+        // Always enforce authoritative server time for web portal punches (never trust browser-supplied clientTime)
+        var result = await _attendanceService.PunchInAsync(targetEmpId.Value, remarks, null, "Web Portal");
 
         if (IsAjaxRequest())
         {
@@ -487,7 +503,7 @@ public class AttendanceController : Controller
         int? targetEmpId = null;
         if (employeeId.HasValue && !IsEmployeeRole)
         {
-            if (CurrentHrUserId > 0)
+            if (!IsSuperAdmin && CurrentHrUserId > 0)
             {
                 var myEmpId = await GetMyEmployeeIdAsync();
                 if (employeeId.Value == myEmpId)
@@ -524,13 +540,8 @@ public class AttendanceController : Controller
             return RedirectToAction("Index", "Dashboard");
         }
 
-        TimeSpan? parsedClientTime = null;
-        if (!string.IsNullOrWhiteSpace(clientTime) && TimeSpan.TryParse(clientTime, out var ctOut))
-        {
-            parsedClientTime = ctOut;
-        }
-
-        var result = await _attendanceService.PunchOutAsync(targetEmpId.Value, remarks, parsedClientTime, "Web Portal");
+        // Always enforce authoritative server time for web portal punches (never trust browser-supplied clientTime)
+        var result = await _attendanceService.PunchOutAsync(targetEmpId.Value, remarks, null, "Web Portal");
 
         if (IsAjaxRequest())
         {
@@ -581,7 +592,7 @@ public class AttendanceController : Controller
                 return Json(new { found = false });
             }
         }
-        else if (CurrentHrUserId > 0)
+        else if (!IsSuperAdmin && CurrentHrUserId > 0)
         {
             var myId = await GetMyEmployeeIdAsync();
             if (employeeId != myId)

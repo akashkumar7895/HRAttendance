@@ -1,0 +1,105 @@
+@model HRAttendanceMVC.Application.DTOs.PagedResult<HRAttendanceMVC.Domain.Entities.AuditLog>
+@{
+    ViewData["Title"] = "Security Audit Logs";
+    string actionFilter = ViewBag.ActionFilter as string ?? "All";
+    string search = ViewBag.Search as string ?? "";
+}
+
+<div class="container-fluid px-0">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h2 class="mb-0 fw-bold">
+                <i class="bi bi-journal-text me-2" style="color:#9602cb;"></i>Security Audit Logs
+            </h2>
+            <small class="text-muted">Immutable trail of authentication, role changes, blocks, payrolls, and biometric events.</small>
+        </div>
+        <a asp-action="Index" class="btn btn-secondary">Back to Panel</a>
+    </div>
+
+    <div class="card p-3 mb-3">
+        <form method="get" asp-action="AuditLogs" class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label small text-muted">Event Action</label>
+                <select name="actionFilter" class="form-select">
+                    <option value="All" selected="@(actionFilter == "All")">All Actions</option>
+                    <option value="LoginSuccess" selected="@(actionFilter == "LoginSuccess")">LoginSuccess</option>
+                    <option value="LoginFailed" selected="@(actionFilter == "LoginFailed")">LoginFailed</option>
+                    <option value="AccountLocked" selected="@(actionFilter == "AccountLocked")">AccountLocked</option>
+                    <option value="BiometricPunch" selected="@(actionFilter == "BiometricPunch")">BiometricPunch</option>
+                    <option value="BiometricAuthRejected" selected="@(actionFilter == "BiometricAuthRejected")">BiometricAuthRejected</option>
+                    <option value="UserBlocked" selected="@(actionFilter == "UserBlocked")">UserBlocked</option>
+                    <option value="UserUnblocked" selected="@(actionFilter == "UserUnblocked")">UserUnblocked</option>
+                    <option value="RolePermissionsUpdated" selected="@(actionFilter == "RolePermissionsUpdated")">RolePermissionsUpdated</option>
+                    <option value="SystemSettingsUpdated" selected="@(actionFilter == "SystemSettingsUpdated")">SystemSettingsUpdated</option>
+                    <option value="PayrollPaid" selected="@(actionFilter == "PayrollPaid")">PayrollPaid</option>
+                </select>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label small text-muted">Search Email or Details</label>
+                <input type="text" name="search" value="@search" class="form-control" placeholder="Search email, action, or details..." />
+            </div>
+            <div class="col-md-3 d-flex gap-2">
+                <button type="submit" class="btn btn-primary w-100">Filter</button>
+                <a asp-action="AuditLogs" class="btn btn-outline-secondary">Reset</a>
+            </div>
+        </form>
+    </div>
+
+    <div class="table-responsive card">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Time (UTC)</th>
+                    <th>Action</th>
+                    <th>Actor</th>
+                    <th>Entity</th>
+                    <th>Details</th>
+                    <th>IP</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.Items.Count == 0)
+                {
+                    <tr><td colspan="6" class="text-center text-muted py-4">No audit events recorded yet.</td></tr>
+                }
+                else
+                {
+                    @foreach (var log in Model.Items)
+                    {
+                        <tr>
+                            <td class="text-nowrap small text-muted">@log.CreatedAtUtc.ToString("dd-MMM-yyyy HH:mm:ss")</td>
+                            <td><span class="badge bg-dark">@log.Action</span></td>
+                            <td>
+                                <div>@(log.ActorEmail ?? "-")</div>
+                                @if (!string.IsNullOrEmpty(log.ActorRole))
+                                {
+                                    <small class="text-muted">@log.ActorRole</small>
+                                }
+                            </td>
+                            <td class="small">@(log.EntityType != null ? $"{log.EntityType} #{log.EntityId}" : "-")</td>
+                            <td class="small" style="max-width:340px;">@log.Details</td>
+                            <td class="small text-muted">@(log.IpAddress ?? "-")</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @if (Model.TotalPages > 1)
+    {
+        <div class="d-flex justify-content-between align-items-center mt-3">
+            <small class="text-muted">Page @Model.PageNumber of @Model.TotalPages (@Model.TotalCount total events)</small>
+            <div class="d-flex gap-2">
+                @if (Model.HasPrevious)
+                {
+                    <a asp-action="AuditLogs" asp-route-page="@(Model.PageNumber - 1)" asp-route-actionFilter="@actionFilter" asp-route-search="@search" class="btn btn-sm btn-outline-secondary">Previous</a>
+                }
+                @if (Model.HasNext)
+                {
+                    <a asp-action="AuditLogs" asp-route-page="@(Model.PageNumber + 1)" asp-route-actionFilter="@actionFilter" asp-route-search="@search" class="btn btn-sm btn-outline-primary">Next</a>
+                }
+            </div>
+        </div>
+    }
+</div>

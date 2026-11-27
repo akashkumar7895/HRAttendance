@@ -37,4 +37,7 @@ public class Attendance
 
     [StringLength(100)]
     public string? DeviceId { get; set; }
+
+    [Timestamp]
+    public byte[]? RowVersion { get; set; }
 }

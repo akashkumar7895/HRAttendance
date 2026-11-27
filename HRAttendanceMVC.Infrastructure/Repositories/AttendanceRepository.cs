@@ -1,6 +1,7 @@
+using HRAttendanceMVC.Application.Abstractions;
 using HRAttendanceMVC.Domain.Enities;
+using HRAttendanceMVC.Domain.Enums;
 using HRAttendanceMVC.Infrastructure.Data;
-using HRAttendanceMVC.Infrastructure.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
 namespace HRAttendanceMVC.Infrastructure.Repositories;
@@ -9,12 +10,14 @@ public class AttendanceRepository : Repository<Attendance>, IAttendanceRepositor
 {
     public AttendanceRepository(AppDbContext context) : base(context) { }
 
-    public async Task<IReadOnlyList<Attendance>> GetByDateWithEmployeeAsync(DateTime date, int? hrUserId = null)
+    public async Task<IReadOnlyList<Attendance>> GetByDateWithEmployeeAsync(DateTime date, int? hrUserId = null, CancellationToken cancellationToken = default)
     {
-        var targetDate = date.Date;
+        var start = date.Date;
+        var end = start.AddDays(1);
         var query = DbSet
+            .AsNoTracking()
             .Include(x => x.Employee)
-            .Where(x => x.AttendanceDate.Date == targetDate);
+            .Where(x => x.AttendanceDate >= start && x.AttendanceDate < end);
 
         if (hrUserId.HasValue)
         {
@@ -23,50 +26,57 @@ public class AttendanceRepository : Repository<Attendance>, IAttendanceRepositor
 
         return await query
             .OrderBy(x => x.Employee != null ? x.Employee.FirstName : string.Empty)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
     }
 
-    public async Task<Attendance?> GetByIdWithEmployeeAsync(int id)
+    public async Task<Attendance?> GetByIdWithEmployeeAsync(int id, CancellationToken cancellationToken = default)
     {
         return await DbSet
             .Include(x => x.Employee)
-            .FirstOrDefaultAsync(x => x.Id == id);
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
     }
 
-    public async Task<Attendance?> GetByEmployeeAndDateAsync(int employeeId, DateTime date)
+    public async Task<Attendance?> GetByEmployeeAndDateAsync(int employeeId, DateTime date, CancellationToken cancellationToken = default)
     {
-        var targetDate = date.Date;
+        var start = date.Date;
+        var end = start.AddDays(1);
         return await DbSet
             .Include(x => x.Employee)
-            .FirstOrDefaultAsync(x => x.EmployeeId == employeeId && x.AttendanceDate.Date == targetDate);
+            .FirstOrDefaultAsync(x => x.EmployeeId == employeeId && x.AttendanceDate >= start && x.AttendanceDate < end, cancellationToken);
     }
 
-    public async Task<bool> ExistsForEmployeeAndDateAsync(int employeeId, DateTime date, int? excludeId = null)
+    public async Task<bool> ExistsForEmployeeAndDateAsync(int employeeId, DateTime date, int? excludeId = null, CancellationToken cancellationToken = default)
     {
-        var targetDate = date.Date;
+        var start = date.Date;
+        var end = start.AddDays(1);
         return await DbSet.AnyAsync(x =>
             x.EmployeeId == employeeId &&
-            x.AttendanceDate.Date == targetDate &&
-            (!excludeId.HasValue || x.Id != excludeId.Value));
+            x.AttendanceDate >= start && x.AttendanceDate < end &&
+            (!excludeId.HasValue || x.Id != excludeId.Value), cancellationToken);
     }
 
-    public async Task<int> GetPresentCountByDateAsync(DateTime date, int? hrUserId = null)
+    public async Task<int> GetPresentCountByDateAsync(DateTime date, int? hrUserId = null, CancellationToken cancellationToken = default)
     {
-        var targetDate = date.Date;
+        var start = date.Date;
+        var end = start.AddDays(1);
         var query = DbSet
-            .Where(x => x.AttendanceDate.Date == targetDate && (x.Status == "Present" || x.Status == "Half Day" || x.Status == "Work From Home"));
+            .AsNoTracking()
+            .Where(x => x.AttendanceDate >= start && x.AttendanceDate < end &&
+                (x.Status == DomainStatusNames.AttendancePresent ||
+                 x.Status == DomainStatusNames.AttendanceHalfDay ||
+                 x.Status == DomainStatusNames.AttendanceWfh));
 
         if (hrUserId.HasValue)
         {
             query = query.Where(x => x.Employee != null && x.Employee.HrUserId == hrUserId.Value);
         }
 
-        return await query.CountAsync();
+        return await query.CountAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<Attendance>> GetAllWithEmployeeAsync(int? employeeId = null, int? hrUserId = null, int count = 50)
+    public async Task<IReadOnlyList<Attendance>> GetAllWithEmployeeAsync(int? employeeId = null, int? hrUserId = null, int count = 50, CancellationToken cancellationToken = default)
     {
-        var query = DbSet.Include(x => x.Employee).AsQueryable();
+        var query = DbSet.AsNoTracking().Include(x => x.Employee).AsQueryable();
 
         if (employeeId.HasValue)
         {
@@ -81,6 +91,6 @@ public class AttendanceRepository : Repository<Attendance>, IAttendanceRepositor
             .OrderByDescending(x => x.AttendanceDate)
             .ThenByDescending(x => x.CheckIn)
             .Take(count)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
     }
 }

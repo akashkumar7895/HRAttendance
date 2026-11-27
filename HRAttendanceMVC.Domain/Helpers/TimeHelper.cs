@@ -23,17 +23,23 @@ public static class TimeHelper
         }
     }
 
-    public static DateTime Now
+    public static DateTime Now => FromUtc(DateTime.UtcNow);
+
+    public static DateTime FromUtc(DateTime utcDateTime)
     {
-        get
+        var utc = utcDateTime.Kind == DateTimeKind.Utc
+            ? utcDateTime
+            : DateTime.SpecifyKind(utcDateTime, DateTimeKind.Utc);
+
+        if (_istZone != null)
         {
-            if (_istZone != null)
-            {
-                return TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, _istZone);
-            }
-            return DateTime.UtcNow.AddHours(5).AddMinutes(30);
+            return TimeZoneInfo.ConvertTimeFromUtc(utc, _istZone);
         }
+        return utc.AddHours(5).AddMinutes(30);
     }
+
+    public static DateTime NowFrom(TimeProvider? timeProvider) =>
+        FromUtc((timeProvider ?? TimeProvider.System).GetUtcNow().UtcDateTime);
 
     public static DateTime Today => Now.Date;
 

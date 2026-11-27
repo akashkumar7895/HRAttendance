@@ -111,11 +111,23 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
         <!-- =========================
         ACTION BUTTONS
         ========================== -->
-        @if (User.IsInRole("HR") || User.IsInRole("Employee"))
+        @if (User.IsInRole("SuperAdmin") || User.IsInRole("Admin") || User.IsInRole("HR") || User.IsInRole("Employee"))
         {
             <div class="action-buttons">
 
-                @if (User.IsInRole("HR"))
+                @if (User.IsInRole("SuperAdmin"))
+                {
+                    <a asp-controller="SuperAdmin"
+                       asp-action="Index"
+                       class="primary-action">
+
+                        <i class="fa-solid fa-shield-halved"></i>
+                        Super Admin Panel
+
+                    </a>
+                }
+
+                @if ((User.IsInRole("SuperAdmin") || User.IsInRole("Admin") || User.IsInRole("HR")) && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees))
                 {
                     <a asp-controller="Employee"
                        asp-action="Create"
@@ -127,27 +139,29 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                     </a>
                 }
 
+                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Attendance))
+                {
+                    <a asp-controller="Attendance"
+                       asp-action="Create"
+                       class="secondary-action">
 
-                <a asp-controller="Attendance"
-                   asp-action="Create"
-                   class="secondary-action">
+                        <i class="fa-solid fa-user-check"></i>
+                        Mark Attendance
 
-                    <i class="fa-solid fa-user-check"></i>
-                    Mark Attendance
+                    </a>
+                }
 
-                </a>
+                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.LeaveRequests))
+                {
+                    <a asp-controller="LeaveRequest"
+                       asp-action="Create"
+                       class="secondary-action">
 
+                        <i class="fa-solid fa-calendar-plus"></i>
+                        Create Leave
 
-
-
-                <a asp-controller="LeaveRequest"
-                   asp-action="Create"
-                   class="secondary-action">
-
-                    <i class="fa-solid fa-calendar-plus"></i>
-                    Create Leave
-
-                </a>
+                    </a>
+                }
 
             </div>
         }
@@ -507,7 +521,7 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
     <!-- =========================
          QUICK ACTIONS
     ========================== -->
-    @if (User.IsInRole("HR") || User.IsInRole("Employee"))
+    @if (User.IsInRole("SuperAdmin") || User.IsInRole("Admin") || User.IsInRole("HR") || User.IsInRole("Employee"))
     {
         <section class="quick-section">
 
@@ -515,9 +529,131 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
 
             <div class="quick-grid">
 
+                @if (User.IsInRole("SuperAdmin"))
+                {
+                    <a asp-controller="SuperAdmin"
+                       asp-action="Index"
+                       class="quick-card">
+
+                        <div class="quick-card-icon">
+                            <i class="fa-solid fa-shield-halved"></i>
+                        </div>
+
+                        <div>
+                            <h4>Super Admin Panel</h4>
+                            <p>System overview &amp; governance</p>
+                        </div>
+
+                    </a>
+
+                    <a asp-controller="SuperAdmin"
+                       asp-action="Admins"
+                       class="quick-card">
+
+                        <div class="quick-card-icon">
+                            <i class="fa-solid fa-user-tie"></i>
+                        </div>
+
+                        <div>
+                            <h4>Manage Admins</h4>
+                            <p>Create, edit, block &amp; delete Admins</p>
+                        </div>
+
+                    </a>
+
+                    <a asp-controller="SuperAdmin"
+                       asp-action="Hrs"
+                       class="quick-card">
+
+                        <div class="quick-card-icon">
+                            <i class="fa-solid fa-users-gear"></i>
+                        </div>
+
+                        <div>
+                            <h4>Manage HR Accounts</h4>
+                            <p>Control all HR accounts</p>
+                        </div>
+
+                    </a>
+
+                    <a asp-controller="SuperAdmin"
+                       asp-action="Companies"
+                       class="quick-card">
+
+                        <div class="quick-card-icon">
+                            <i class="fa-solid fa-building"></i>
+                        </div>
+
+                        <div>
+                            <h4>All Companies Data</h4>
+                            <p>View company-wise records</p>
+                        </div>
+
+                    </a>
+
+                    <a asp-controller="SuperAdmin"
+                       asp-action="RolesAndPermissions"
+                       class="quick-card">
+
+                        <div class="quick-card-icon">
+                            <i class="fa-solid fa-key"></i>
+                        </div>
+
+                        <div>
+                            <h4>Roles &amp; Permissions</h4>
+                            <p>Manage user roles &amp; modules</p>
+                        </div>
+
+                    </a>
+
+                    <a asp-controller="SuperAdmin"
+                       asp-action="Settings"
+                       class="quick-card">
+
+                        <div class="quick-card-icon">
+                            <i class="fa-solid fa-gear"></i>
+                        </div>
+
+                        <div>
+                            <h4>System Settings</h4>
+                            <p>Configure portal &amp; maintenance</p>
+                        </div>
+
+                    </a>
+
+                    <a asp-controller="SuperAdmin"
+                       asp-action="Reports"
+                       class="quick-card">
+
+                        <div class="quick-card-icon">
+                            <i class="fa-solid fa-chart-pie"></i>
+                        </div>
+
+                        <div>
+                            <h4>System Reports</h4>
+                            <p>Complete reports &amp; CSV export</p>
+                        </div>
+
+                    </a>
+
+                    <a asp-controller="SuperAdmin"
+                       asp-action="ContactMessages"
+                       class="quick-card">
+
+                        <div class="quick-card-icon">
+                            <i class="fa-solid fa-envelope-open-text"></i>
+                        </div>
+
+                        <div>
+                            <h4>Contact Inquiries</h4>
+                            <p>Review submitted website messages</p>
+                        </div>
+
+                    </a>
+                }
 
                 <!-- Add Employee -->
-                @if (User.IsInRole("HR"))
+                @if ((User.IsInRole("SuperAdmin") || User.IsInRole("Admin") || User.IsInRole("HR")) && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees))
                 {
                     <a asp-controller="Employee"
                        asp-action="Create"
@@ -537,37 +673,43 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
 
 
                 <!-- Mark Attendance --> 
-                <a asp-controller="Attendance"
-                   asp-action="Create"
-                   class="quick-card">
+                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Attendance))
+                {
+                    <a asp-controller="Attendance"
+                       asp-action="Create"
+                       class="quick-card">
 
-                    <div class="quick-card-icon">
-                        <i class="fa-solid fa-calendar-check"></i>
-                    </div>
+                        <div class="quick-card-icon">
+                            <i class="fa-solid fa-calendar-check"></i>
+                        </div>
 
-                    <div>
-                        <h4>Mark Attendance</h4>
-                        <p>Record employee attendance</p>
-                    </div>
+                        <div>
+                            <h4>Mark Attendance</h4>
+                            <p>Record employee attendance</p>
+                        </div>
 
-                </a>
+                    </a>
+                }
 
 
                 <!-- Create Leave -->
-                <a asp-controller="LeaveRequest"
-                   asp-action="Create"
-                   class="quick-card">
+                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.LeaveRequests))
+                {
+                    <a asp-controller="LeaveRequest"
+                       asp-action="Create"
+                       class="quick-card">
 
-                    <div class="quick-card-icon">
-                        <i class="fa-solid fa-calendar-plus"></i>
-                    </div>
+                        <div class="quick-card-icon">
+                            <i class="fa-solid fa-calendar-plus"></i>
+                        </div>
 
-                    <div>
-                        <h4>Create Leave</h4>
-                        <p>Submit a new leave request</p>
-                    </div>
+                        <div>
+                            <h4>Create Leave</h4>
+                            <p>Submit a new leave request</p>
+                        </div>
 
-                </a>
+                    </a>
+                }
 
             </div>
 

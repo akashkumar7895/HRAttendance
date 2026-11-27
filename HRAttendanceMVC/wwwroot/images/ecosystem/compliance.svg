@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100%" height="100%">
+  <defs>
+    <linearGradient id="comp-purple" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#af1de6" />
+      <stop offset="100%" stop-color="#8300b4" />
+    </linearGradient>
+  </defs>
+
+  <!-- Item 1 -->
+  <!-- Checkmark -->
+  <path d="M17 31 L24 38 L36 24" stroke="url(#comp-purple)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+  <!-- Line Bar -->
+  <rect x="44" y="28" width="42" height="6.5" rx="3.25" fill="url(#comp-purple)" />
+
+  <!-- Item 2 -->
+  <!-- Checkmark -->
+  <path d="M17 50 L24 57 L36 43" stroke="url(#comp-purple)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+  <!-- Line Bar -->
+  <rect x="44" y="47" width="42" height="6.5" rx="3.25" fill="url(#comp-purple)" />
+
+  <!-- Item 3 -->
+  <!-- Checkmark -->
+  <path d="M17 69 L24 76 L36 62" stroke="url(#comp-purple)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+  <!-- Line Bar -->
+  <rect x="44" y="66" width="35" height="6.5" rx="3.25" fill="url(#comp-purple)" />
+</svg>

@@ -1,10 +1,16 @@
+@inject HRAttendanceMVC.Application.Interfaces.ISystemSettingService SettingService
+@{
+    var sysSettings = await SettingService.GetSettingsAsync();
+    var platformName = string.IsNullOrWhiteSpace(sysSettings?.PlatformName) ? "HR Attendance" : sysSettings.PlatformName;
+    var footerAddr = string.IsNullOrWhiteSpace(sysSettings?.FooterAddress) ? "B-33, 2nd Floor, Sector-6, Noida, Uttar Pradesh, 201301, India" : sysSettings.FooterAddress;
+}
 <!DOCTYPE html> 
 <html lang="en">
 
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - HR Attendance</title>
+    <title>@ViewData["Title"] - @platformName</title>
 
     <!-- Bootstrap CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -22,7 +28,7 @@
     <!-- Main Navigation Bar -->
     <nav class="navbar navbar-expand-lg navbar-light navbar-custom">
         <div class="container">
-            <a class="navbar-brand fw-bold color_pink" asp-controller="Dashboard" asp-action="Index">HR Attendance</a>
+            <a class="navbar-brand fw-bold color_pink" asp-controller="Dashboard" asp-action="Index">@platformName</a>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav">
                 <span class="navbar-toggler-icon"></span>
             </button>
@@ -44,26 +50,68 @@
                     @* </li> *@
 
 
-                    @if (User.IsInRole("HR") || User.IsInRole("Employee"))
+                    @if (User.IsInRole("SuperAdmin") || User.IsInRole("Admin") || User.IsInRole("HR") || User.IsInRole("Employee"))
                     {
                     <li class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle color_pink" href="javascript:void(0);" role="button" aria-expanded="false">Product</a>
 
                         <ul class="dropdown-menu">
-                            @if (User.IsInRole("HR"))
+                            @if (User.IsInRole("SuperAdmin") || User.IsInRole("Admin") || User.IsInRole("HR"))
                             {
-                                <li><a class="dropdown-item" asp-controller="Employee" asp-action="Index">Employees</a></li>
-                                <li><a class="dropdown-item" asp-controller="Attendance" asp-action="Index">Attendance</a></li>
-                                <li><a class="dropdown-item" asp-controller="LeaveType" asp-action="Index">Leave Types</a></li> 
-                                <li><a class="dropdown-item" asp-controller="LeaveRequest" asp-action="Index">Leave Requests</a></li>
-                                <li><a class="dropdown-item" asp-controller="Payroll" asp-action="Index">Payroll</a></li>
+                                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees))
+                                {
+                                    <li><a class="dropdown-item" asp-controller="Employee" asp-action="Index">Employees</a></li>
+                                }
+                                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Attendance))
+                                {
+                                    <li><a class="dropdown-item" asp-controller="Attendance" asp-action="Index">Attendance</a></li>
+                                }
+                                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.LeaveTypes))
+                                {
+                                    <li><a class="dropdown-item" asp-controller="LeaveType" asp-action="Index">Leave Types</a></li>
+                                }
+                                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.LeaveRequests))
+                                {
+                                    <li><a class="dropdown-item" asp-controller="LeaveRequest" asp-action="Index">Leave Requests</a></li>
+                                }
+                                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Payroll))
+                                {
+                                    <li><a class="dropdown-item" asp-controller="Payroll" asp-action="Index">Payroll</a></li>
+                                }
                             }
                             else if (User.IsInRole("Employee"))
                             {
-                                <li><a class="dropdown-item" asp-controller="Attendance" asp-action="Index">My Attendance</a></li>
-                                <li><a class="dropdown-item" asp-controller="LeaveRequest" asp-action="Index">Leave Requests</a></li>
+                                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Attendance))
+                                {
+                                    <li><a class="dropdown-item" asp-controller="Attendance" asp-action="Index">My Attendance</a></li>
+                                }
+                                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.LeaveRequests))
+                                {
+                                    <li><a class="dropdown-item" asp-controller="LeaveRequest" asp-action="Index">Leave Requests</a></li>
+                                }
                             }
                             
+                        </ul>
+                    </li>
+                    }
+
+                    @if (User.IsInRole("SuperAdmin"))
+                    {
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle color_pink fw-semibold" href="javascript:void(0);" role="button" aria-expanded="false">Super Admin</a>
+                        <ul class="dropdown-menu">
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Index">Control Panel</a></li>
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Admins">Manage Admins</a></li>
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Hrs">Manage HR Accounts</a></li>
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Companies">All Companies Data</a></li>
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="RolesAndPermissions">Roles &amp; Permissions</a></li>
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Settings">System Settings</a></li>
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Reports">System Reports</a></li>
+                            <li><hr class="dropdown-divider" /></li>
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Users">All Users Directory</a></li>
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Invitations">Invite HR / Admin</a></li>
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="AuditLogs">Security Audit Logs</a></li>
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="ContactMessages">Contact Inquiries</a></li>
                         </ul>
                     </li>
                     }
@@ -127,9 +175,28 @@
                     {
                         <li class="nav-item d-flex align-items-center me-2">
                             <span class="fw-bold color_pink me-2">@User.Identity.Name</span>
+                            @if (User.IsInRole("SuperAdmin"))
+                            {
+                                <span class="badge bg-dark">Super Admin</span>
+                            }
+                            else if (User.IsInRole("Admin"))
+                            {
+                                <span class="badge bg-danger">Admin</span>
+                            }
+                            else if (User.IsInRole("HR"))
+                            {
+                                <span class="badge bg-primary">HR</span>
+                            }
+                            else if (User.IsInRole("Employee"))
+                            {
+                                <span class="badge bg-secondary">Employee</span>
+                            }
                         </li>
                         <li class="nav-item">
-                            <a class="btn btn-purple btn-sm px-3" asp-controller="Account" asp-action="Logout">Logout</a>
+                            <form asp-controller="Account" asp-action="Logout" method="post" class="d-inline">
+                                @Html.AntiForgeryToken()
+                                <button type="submit" class="btn btn-purple btn-sm px-3">Logout</button>
+                            </form>
                         </li>
                     }
                     else
@@ -437,9 +504,7 @@
                         <i class="fa-solid fa-location-dot"></i>
 
                         <span>
-                            B-33, 2nd Floor, Sector-6,
-                            Noida, Uttar Pradesh,
-                            201301, India
+                            @footerAddr
                         </span>
 
                     </div>

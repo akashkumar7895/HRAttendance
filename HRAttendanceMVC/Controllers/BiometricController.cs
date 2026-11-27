@@ -1,7 +1,12 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Domain.Helpers;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Text.Json;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace HRAttendanceMVC.Controllers;
 
@@ -10,25 +15,31 @@ namespace HRAttendanceMVC.Controllers;
 public class BiometricController : ControllerBase
 {
     private readonly IAttendanceService _attendanceService;
-    private readonly IEmployeeService _employeeService;
+    private readonly IAuditLogService _auditLogService;
+    private readonly IConfiguration _configuration;
+    private readonly IMemoryCache _memoryCache;
     private readonly ILogger<BiometricController> _logger;
 
     public BiometricController(
         IAttendanceService attendanceService,
-        IEmployeeService employeeService,
+        IAuditLogService auditLogService,
+        IConfiguration configuration,
+        IMemoryCache memoryCache,
         ILogger<BiometricController> logger)
     {
         _attendanceService = attendanceService;
-        _employeeService = employeeService;
+        _auditLogService = auditLogService;
+        _configuration = configuration;
+        _memoryCache = memoryCache;
         _logger = logger;
     }
 
     /// <summary>
-    /// Handshake and Health Check for Realtime Biometric Device
-    /// Realtime machines often ping this URL over WiFi to confirm server status.
+    /// Handshake and Health Check for Realtime Biometric Device.
     /// </summary>
     [HttpGet("realtime")]
     [HttpGet("status")]
+    [AllowAnonymous]
     public IActionResult Handshake()
     {
         return Ok(new
@@ -37,75 +48,86 @@ public class BiometricController : ControllerBase
             server = "HR Attendance Cloud Realtime Biometric Server",
             serverTime = TimeHelper.Now.ToString("yyyy-MM-dd HH:mm:ss"),
             deviceSupported = "REALTIME Power of Biometrics (WiFi / LAN)",
-            message = "Ready to accept biometric punch streams."
+            authRequired = true,
+            message = "Ready to accept authenticated biometric punch streams."
         });
     }
 
     /// <summary>
-    /// Primary Cloud Push Receiver for Realtime Biometric Machine
-    /// Supports JSON body, Form data, or URL Query parameters.
+    /// Authenticated Cloud Push Receiver for Realtime Biometric Machine.
+    /// Validates device API key (X-Biometric-Key) and replay window before recording punches.
     /// </summary>
     [HttpPost("realtime")]
     [HttpPost("punch")]
+    [EnableRateLimiting("biometric")]
     public async Task<IActionResult> RecordPunch([FromBody] JsonElement? jsonBody = null)
     {
+        if (!IsValidDeviceApiKey(out var authError))
+        {
+            await _auditLogService.LogAsync(
+                "BiometricAuthRejected",
+                details: authError,
+                ipAddress: HttpContext.Connection.RemoteIpAddress?.ToString());
+            return Unauthorized(new { success = false, message = authError });
+        }
+
         try
         {
             string? userId = null;
             string? punchTimeStr = null;
             string? punchType = null;
             string? deviceId = "Realtime-WiFi";
+            int? tenantHrUserId = null;
 
-            // 1. Try reading from JSON body
             if (jsonBody.HasValue && jsonBody.Value.ValueKind == JsonValueKind.Object)
             {
                 var root = jsonBody.Value;
                 if (root.TryGetProperty("userId", out var u) || root.TryGetProperty("enrollid", out u) || root.TryGetProperty("employeeCode", out u) || root.TryGetProperty("id", out u))
-                {
                     userId = u.ToString();
-                }
 
                 if (root.TryGetProperty("time", out var t) || root.TryGetProperty("attTime", out t) || root.TryGetProperty("punchTime", out t) || root.TryGetProperty("datetime", out t))
-                {
                     punchTimeStr = t.ToString();
-                }
 
                 if (root.TryGetProperty("status", out var s) || root.TryGetProperty("type", out s) || root.TryGetProperty("inout", out s))
-                {
                     punchType = s.ToString();
-                }
 
                 if (root.TryGetProperty("device", out var d) || root.TryGetProperty("deviceId", out d) || root.TryGetProperty("sn", out d))
-                {
                     deviceId = d.ToString();
+
+                if (root.TryGetProperty("hrUserId", out var h) && int.TryParse(h.ToString(), out var parsedHr))
+                    tenantHrUserId = parsedHr;
+            }
+
+            if (Request.HasFormContentType)
+            {
+                if (string.IsNullOrEmpty(userId))
+                {
+                    userId = Request.Form["userId"].FirstOrDefault()
+                          ?? Request.Form["enrollid"].FirstOrDefault()
+                          ?? Request.Form["employeeCode"].FirstOrDefault();
+                }
+
+                if (string.IsNullOrEmpty(punchTimeStr))
+                {
+                    punchTimeStr = Request.Form["time"].FirstOrDefault()
+                                ?? Request.Form["attTime"].FirstOrDefault()
+                                ?? Request.Form["punchTime"].FirstOrDefault();
+                }
+
+                if (string.IsNullOrEmpty(punchType))
+                {
+                    punchType = Request.Form["type"].FirstOrDefault()
+                             ?? Request.Form["status"].FirstOrDefault()
+                             ?? Request.Form["inout"].FirstOrDefault();
                 }
             }
 
-            // 2. Fallback to Form Data or Query String (for standard Realtime HTTP push)
             if (string.IsNullOrEmpty(userId))
-            {
-                userId = Request.Form["userId"].FirstOrDefault()
-                      ?? Request.Form["enrollid"].FirstOrDefault()
-                      ?? Request.Form["employeeCode"].FirstOrDefault()
-                      ?? Request.Query["userId"].FirstOrDefault()
-                      ?? Request.Query["enrollid"].FirstOrDefault();
-            }
-
+                userId = Request.Query["userId"].FirstOrDefault() ?? Request.Query["enrollid"].FirstOrDefault();
             if (string.IsNullOrEmpty(punchTimeStr))
-            {
-                punchTimeStr = Request.Form["time"].FirstOrDefault()
-                            ?? Request.Form["attTime"].FirstOrDefault()
-                            ?? Request.Form["punchTime"].FirstOrDefault()
-                            ?? Request.Query["time"].FirstOrDefault();
-            }
-
+                punchTimeStr = Request.Query["time"].FirstOrDefault();
             if (string.IsNullOrEmpty(punchType))
-            {
-                punchType = Request.Form["type"].FirstOrDefault()
-                         ?? Request.Form["status"].FirstOrDefault()
-                         ?? Request.Form["inout"].FirstOrDefault()
-                         ?? Request.Query["type"].FirstOrDefault();
-            }
+                punchType = Request.Query["type"].FirstOrDefault();
 
             if (string.IsNullOrEmpty(userId))
             {
@@ -118,11 +140,27 @@ public class BiometricController : ControllerBase
                 punchTime = parsed;
             }
 
-            var result = await _attendanceService.RecordBiometricPunchAsync(userId, punchTime, punchType, deviceId);
+            // Replay protection: prevent identical duplicate punch submissions within configured window
+            var replaySeconds = _configuration.GetValue<int?>("BiometricAuth:ReplayWindowSeconds") ?? 120;
+            var replayKey = $"bio_replay:{deviceId}:{userId.Trim().ToLowerInvariant()}:{punchTime:yyyyMMddHHmmss}";
+            if (_memoryCache.TryGetValue(replayKey, out _))
+            {
+                return Conflict(new { success = false, message = "Duplicate biometric punch rejected (replay protection)." });
+            }
+            _memoryCache.Set(replayKey, true, TimeSpan.FromSeconds(Math.Max(30, replaySeconds)));
+
+            var result = await _attendanceService.RecordBiometricPunchAsync(userId, punchTime, punchType, deviceId, tenantHrUserId);
 
             if (result.Success)
             {
                 _logger.LogInformation("Biometric punch logged successfully for employee {UserId} at {PunchTime}", userId, punchTime);
+                await _auditLogService.LogAsync(
+                    "BiometricPunch",
+                    entityType: "Attendance",
+                    entityId: result.Data?.Id.ToString(),
+                    details: $"Device={deviceId}, EmployeeCode={userId}, Time={punchTime:yyyy-MM-dd HH:mm:ss}",
+                    ipAddress: HttpContext.Connection.RemoteIpAddress?.ToString());
+
                 return Ok(new
                 {
                     success = true,
@@ -133,10 +171,8 @@ public class BiometricController : ControllerBase
                     source = "Biometric Machine"
                 });
             }
-            else
-            {
-                return BadRequest(new { success = false, message = result.Message });
-            }
+
+            return BadRequest(new { success = false, message = result.Message });
         }
         catch (Exception ex)
         {
@@ -146,16 +182,22 @@ public class BiometricController : ControllerBase
     }
 
     /// <summary>
-    /// Test Simulator: Trigger a simulated Realtime Biometric Punch
-    /// Allows the user or admin to verify Biometric punch flow with 1-click.
+    /// Authorized Test Simulator for HR / Admin / SuperAdmin only.
+    /// Anonymous users cannot trigger attendance creation via simulation.
     /// </summary>
     [HttpPost("simulate")]
+    [Authorize(Roles = "SuperAdmin,Admin,HR")]
+    [ValidateAntiForgeryToken]
     public async Task<IActionResult> SimulateTestPunch([FromForm] string? employeeCode, [FromForm] string? punchType)
     {
         string empCode = employeeCode ?? "1";
         DateTime now = TimeHelper.Now;
 
-        var result = await _attendanceService.RecordBiometricPunchAsync(empCode, now, punchType, "REALTIME Bio-Device (Jio WiFi)");
+        int? hrScope = User.IsInRole("SuperAdmin")
+            ? null
+            : (int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) && id > 0 ? id : null);
+
+        var result = await _attendanceService.RecordBiometricPunchAsync(empCode, now, punchType, "REALTIME Bio-Device (Authorized Sim)", hrScope);
 
         return Ok(new
         {
@@ -165,5 +207,33 @@ public class BiometricController : ControllerBase
             simulatedTime = now.ToString("hh:mm:ss tt"),
             source = "Biometric Machine"
         });
+    }
+
+    private bool IsValidDeviceApiKey(out string error)
+    {
+        var configuredKey = _configuration["BiometricAuth:ApiKey"];
+        if (string.IsNullOrWhiteSpace(configuredKey))
+        {
+            error = "Biometric API authentication is not configured on the server.";
+            return false;
+        }
+
+        var providedKey = Request.Headers["X-Biometric-Key"].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(providedKey))
+        {
+            error = "Missing X-Biometric-Key device authentication header.";
+            return false;
+        }
+
+        var expectedBytes = Encoding.UTF8.GetBytes(configuredKey);
+        var actualBytes = Encoding.UTF8.GetBytes(providedKey);
+        if (!CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes))
+        {
+            error = "Invalid biometric device key.";
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
     }
 }

@@ -1,0 +1,113 @@
+@model IEnumerable<HRAttendanceMVC.Domain.Entities.User>
+@{
+    ViewData["Title"] = "Manage Admin Accounts";
+    string search = ViewBag.Search as string ?? "";
+    string status = ViewBag.Status as string ?? "All";
+    int currentUserId = ViewBag.CurrentUserId ?? 0;
+}
+
+<div class="container-fluid px-0">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h2 class="mb-0 fw-bold">
+                <i class="bi bi-person-workspace text-danger me-2"></i>Manage Admin Accounts
+            </h2>
+            <small class="text-muted">Create, edit, delete, and block/unblock Admin accounts.</small>
+        </div>
+        <div class="d-flex gap-2">
+            <a asp-action="Index" class="btn btn-secondary">Back</a>
+            <a asp-action="CreateAdmin" class="btn btn-purple">
+                <i class="bi bi-person-plus-fill me-1"></i> Create Admin
+            </a>
+        </div>
+    </div>
+
+    <div class="card p-3 mb-3">
+        <form method="get" asp-action="Admins" class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label small text-muted">Status</label>
+                <select name="status" class="form-select">
+                    <option value="All" selected="@(status == "All")">All Status</option>
+                    <option value="Active" selected="@(status == "Active")">Active</option>
+                    <option value="Blocked" selected="@(status == "Blocked")">Blocked</option>
+                </select>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label small text-muted">Search Admin</label>
+                <input type="text" name="search" value="@search" class="form-control" placeholder="Search by name, email, or company..." />
+            </div>
+            <div class="col-md-3 d-flex gap-2">
+                <button type="submit" class="btn btn-primary w-100">Filter</button>
+                <a asp-action="Admins" class="btn btn-outline-secondary">Reset</a>
+            </div>
+        </form>
+    </div>
+
+    <div class="table-responsive card">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Company</th>
+                    <th>Permissions</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (!Model.Any())
+                {
+                    <tr>
+                        <td colspan="7" class="text-center text-muted py-4">No Admin accounts found. Click <strong>Create Admin</strong> to add one.</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var admin in Model)
+                    {
+                        var perms = HRAttendanceMVC.Domain.Helpers.PermissionConstants.ParsePermissions(admin.Permissions, admin.Role);
+                        <tr>
+                            <td>#@admin.Id</td>
+                            <td class="fw-semibold">@admin.Name</td>
+                            <td>@admin.Email</td>
+                            <td>@(string.IsNullOrWhiteSpace(admin.CompanyName) ? "Default Company" : admin.CompanyName)</td>
+                            <td>
+                                <span class="badge bg-light text-dark border">@perms.Count modules</span>
+                            </td>
+                            <td>
+                                @if (admin.IsBlocked)
+                                {
+                                    <span class="badge bg-dark">Blocked</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-success">Active</span>
+                                }
+                            </td>
+                            <td class="text-nowrap">
+                                <a asp-action="EditUser" asp-route-id="@admin.Id" asp-route-returnTo="Admins" class="btn btn-sm btn-outline-primary">Edit</a>
+                                @if (admin.Id != currentUserId)
+                                {
+                                    <form asp-action="ToggleBlock" asp-route-id="@admin.Id" asp-route-returnTo="Admins" method="post" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <button type="submit" class="btn btn-sm @(admin.IsBlocked ? "btn-outline-success" : "btn-outline-warning")">
+                                            @(admin.IsBlocked ? "Unblock" : "Block")
+                                        </button>
+                                    </form>
+                                    <form asp-action="DeleteUser" asp-route-id="@admin.Id" asp-route-returnTo="Admins" method="post" class="d-inline"
+                                          onsubmit="return confirm('Delete Admin account @admin.Name and any linked company data?');">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="forceCascade" value="true" />
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

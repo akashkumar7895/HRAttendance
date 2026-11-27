@@ -31,4 +31,7 @@ public class LeaveRequest
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 
     public int TotalDays => ToDate < FromDate ? 0 : (ToDate.Date - FromDate.Date).Days + 1;
+
+    [Timestamp]
+    public byte[]? RowVersion { get; set; }
 }

@@ -1,0 +1,192 @@
+@model HRAttendanceMVC.Application.DTOs.SystemReportsViewModel
+@{
+    ViewData["Title"] = "Complete System Reports";
+}
+
+<div class="container-fluid px-0">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h2 class="mb-0 fw-bold">
+                <i class="bi bi-file-earmark-bar-graph-fill text-success me-2"></i>Complete System Reports
+            </h2>
+            <small class="text-muted">Period: @Model.FromDate.ToString("dd-MMM-yyyy") to @Model.ToDate.ToString("dd-MMM-yyyy")</small>
+        </div>
+        <div class="d-flex gap-2">
+            <button type="button" class="btn btn-outline-success" onclick="exportReportCsv()">
+                <i class="bi bi-download me-1"></i> Export CSV
+            </button>
+            <button type="button" class="btn btn-outline-dark" onclick="window.print()">
+                <i class="bi bi-printer me-1"></i> Print
+            </button>
+            <a asp-action="Index" class="btn btn-secondary">Back</a>
+        </div>
+    </div>
+
+    <!-- Report Filters -->
+    <div class="card p-3 mb-4">
+        <form method="get" asp-action="Reports" class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label small text-muted">From Date</label>
+                <input type="date" name="fromDate" value="@Model.FromDate.ToString("yyyy-MM-dd")" class="form-control" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small text-muted">To Date</label>
+                <input type="date" name="toDate" value="@Model.ToDate.ToString("yyyy-MM-dd")" class="form-control" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small text-muted">Admin / HR Account</label>
+                <select name="hrUserId" class="form-select">
+                    <option value="">All Companies / HRs</option>
+                    @foreach (var u in Model.HrAndAdminUsers)
+                    {
+                        <option value="@u.Id" selected="@(Model.SelectedHrUserId == u.Id)">@u.Name (@u.Role)</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-3 d-flex gap-2">
+                <button type="submit" class="btn btn-purple w-100">Generate Report</button>
+                <a asp-action="Reports" class="btn btn-outline-secondary">Reset</a>
+            </div>
+        </form>
+    </div>
+
+    <!-- 4 Executive Summary Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-md-6 col-xl-3">
+            <div class="card p-3 h-100">
+                <h6 class="fw-bold text-muted mb-2"><i class="bi bi-people-fill me-1"></i> Users &amp; Accounts</h6>
+                <div>Total Users: <strong>@Model.TotalUsers</strong></div>
+                <div class="small text-muted">SuperAdmin: @Model.TotalSuperAdmins | Admin: @Model.TotalAdmins | HR: @Model.TotalHrs | Employee: @Model.TotalEmployeeAccounts</div>
+                <div class="small text-danger mt-1">Blocked Accounts: <strong>@Model.BlockedUsersCount</strong></div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="card p-3 h-100">
+                <h6 class="fw-bold text-muted mb-2"><i class="bi bi-calendar-check me-1"></i> Attendance Summary</h6>
+                <div>Total Logs: <strong>@Model.TotalAttendanceLogs</strong></div>
+                <div class="small text-success">Present: @Model.PresentLogs | WFH: @Model.WfhLogs | Half Day: @Model.HalfDayLogs</div>
+                <div class="small text-danger">Absent: @Model.AbsentLogs | Leave: @Model.LeaveLogs</div>
+                <div class="small text-muted mt-1">Biometric: @Model.BiometricPunches | Web: @Model.WebPortalPunches</div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="card p-3 h-100">
+                <h6 class="fw-bold text-muted mb-2"><i class="bi bi-calendar2-week me-1"></i> Leave Requests</h6>
+                <div>Total Requests: <strong>@Model.TotalLeaveRequests</strong></div>
+                <div class="small text-success">Approved: @Model.ApprovedLeaves</div>
+                <div class="small text-warning">Pending: @Model.PendingLeaves</div>
+                <div class="small text-danger">Rejected: @Model.RejectedLeaves</div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="card p-3 h-100">
+                <h6 class="fw-bold text-muted mb-2"><i class="bi bi-cash-stack me-1"></i> Payroll Summary</h6>
+                <div>Records: <strong>@Model.TotalPayrollRecords</strong> (Paid: @Model.PaidPayrollCount, Pending: @Model.PendingPayrollCount)</div>
+                <div class="small text-muted">Gross: ₹@Model.TotalGrossSalary.ToString("N2") | Deductions: ₹@Model.TotalDeductions.ToString("N2")</div>
+                <div class="fw-bold mt-1" style="color:#9602cb;">Net Payout: ₹@Model.TotalNetPayout.ToString("N2")</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Department Breakdown -->
+    <div class="card p-3 mb-4">
+        <h5 class="fw-bold mb-3">Department-wise Workforce &amp; Attendance Report</h5>
+        <div class="table-responsive">
+            <table class="table table-hover mb-0" id="deptReportTable">
+                <thead>
+                    <tr>
+                        <th>Department</th>
+                        <th>Total Employees</th>
+                        <th>Active Employees</th>
+                        <th>Present Logs</th>
+                        <th>Absent Logs</th>
+                        <th>Leave Requests</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.DepartmentBreakdown.Count == 0)
+                    {
+                        <tr><td colspan="6" class="text-center text-muted py-3">No department data available.</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var row in Model.DepartmentBreakdown)
+                        {
+                            <tr>
+                                <td class="fw-semibold">@row.Department</td>
+                                <td>@row.TotalEmployees</td>
+                                <td>@row.ActiveEmployees</td>
+                                <td class="text-success fw-semibold">@row.PresentLogs</td>
+                                <td class="text-danger fw-semibold">@row.AbsentLogs</td>
+                                <td>@row.LeaveRequests</td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Company Breakdown -->
+    <div class="card p-3">
+        <h5 class="fw-bold mb-3">Company-wise Executive Breakdown</h5>
+        <div class="table-responsive">
+            <table class="table table-hover mb-0" id="companyReportTable">
+                <thead>
+                    <tr>
+                        <th>Company</th>
+                        <th>Admins</th>
+                        <th>HRs</th>
+                        <th>Active / Total Employees</th>
+                        <th>Present Today</th>
+                        <th>Pending Leaves</th>
+                        <th>Payrolls</th>
+                        <th>Net Payroll</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var c in Model.CompanyBreakdown)
+                    {
+                        <tr>
+                            <td class="fw-semibold">@c.CompanyName</td>
+                            <td>@c.AdminCount</td>
+                            <td>@c.HrCount</td>
+                            <td>@c.ActiveEmployees / @c.TotalEmployees</td>
+                            <td>@c.TodayPresent</td>
+                            <td>@c.PendingLeaves</td>
+                            <td>@c.TotalPayrolls</td>
+                            <td class="fw-bold">₹@c.TotalNetPayroll.ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        function exportReportCsv() {
+            const rows = [];
+            rows.push(["Department", "Total Employees", "Active Employees", "Present Logs", "Absent Logs", "Leave Requests"]);
+            document.querySelectorAll("#deptReportTable tbody tr").forEach(tr => {
+                const cols = Array.from(tr.querySelectorAll("td")).map(td => `"${td.innerText.replace(/"/g, '""')}"`);
+                if (cols.length === 6) rows.push(cols);
+            });
+            rows.push([]);
+            rows.push(["Company", "Admins", "HRs", "Active/Total Employees", "Present Today", "Pending Leaves", "Payrolls", "Net Payroll"]);
+            document.querySelectorAll("#companyReportTable tbody tr").forEach(tr => {
+                const cols = Array.from(tr.querySelectorAll("td")).map(td => `"${td.innerText.replace(/"/g, '""')}"`);
+                if (cols.length === 8) rows.push(cols);
+            });
+            const csv = rows.map(r => r.join(",")).join("\n");
+            const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "SystemReport_@(Model.FromDate.ToString("yyyyMMdd"))_@(Model.ToDate.ToString("yyyyMMdd")).csv";
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+    </script>
+}

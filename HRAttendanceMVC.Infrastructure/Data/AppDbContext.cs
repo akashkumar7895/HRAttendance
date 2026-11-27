@@ -24,95 +24,83 @@ public class AppDbContext : DbContext
     public DbSet<EmployeeCelebration> EmployeeCelebrations => Set<EmployeeCelebration>();
     public DbSet<OnboardingRecord> OnboardingRecords => Set<OnboardingRecord>();
     public DbSet<OffboardingRecord> OffboardingRecords => Set<OffboardingRecord>();
+    public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<HrInvitation> HrInvitations => Set<HrInvitation>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.Entity<Employee>()
-            .HasIndex(x => x.EmployeeCode);
+        modelBuilder.Entity<Employee>(entity =>
+        {
+            entity.HasIndex(x => x.EmployeeCode);
+            entity.HasIndex(x => x.HrUserId);
+            entity.HasIndex(x => x.Email);
+            entity.HasIndex(x => new { x.HrUserId, x.EmployeeCode }).IsUnique();
+            entity.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(x => x.HrUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
 
-        modelBuilder.Entity<Employee>()
-            .HasIndex(x => x.HrUserId);
+        modelBuilder.Entity<LeaveType>(entity =>
+        {
+            entity.HasIndex(x => x.Name);
+            entity.HasIndex(x => x.HrUserId);
+            entity.HasIndex(x => new { x.HrUserId, x.Name }).IsUnique();
+            entity.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(x => x.HrUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
 
-        modelBuilder.Entity<LeaveType>()
-            .HasIndex(x => x.Name);
+        modelBuilder.Entity<Attendance>(entity =>
+        {
+            entity.HasIndex(x => new { x.EmployeeId, x.AttendanceDate }).IsUnique();
+            entity.HasIndex(x => x.AttendanceDate);
+            entity.Property(x => x.RowVersion).IsRowVersion();
+        });
 
-        modelBuilder.Entity<LeaveType>()
-            .HasIndex(x => x.HrUserId);
+        modelBuilder.Entity<LeaveRequest>(entity =>
+        {
+            entity.HasOne(x => x.Employee)
+                .WithMany()
+                .HasForeignKey(x => x.EmployeeId)
+                .OnDelete(DeleteBehavior.Restrict);
 
-        modelBuilder.Entity<Attendance>()
-            .HasIndex(x => new
-            {
-                x.EmployeeId,
-                x.AttendanceDate
-            })
-            .IsUnique();
+            entity.HasOne(x => x.LeaveType)
+                .WithMany()
+                .HasForeignKey(x => x.LeaveTypeId)
+                .OnDelete(DeleteBehavior.Restrict);
 
-        modelBuilder.Entity<LeaveRequest>()
-            .HasOne(x => x.Employee)
-            .WithMany()
-            .HasForeignKey(x => x.EmployeeId)
-            .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => x.Status);
+            entity.Property(x => x.RowVersion).IsRowVersion();
+        });
 
-        modelBuilder.Entity<LeaveRequest>()
-            .HasOne(x => x.LeaveType)
-            .WithMany()
-            .HasForeignKey(x => x.LeaveTypeId)
-            .OnDelete(DeleteBehavior.Restrict);
-
-        // User configuration
-        modelBuilder.Entity<User>()
-            .Property(x => x.Name)
-            .HasMaxLength(150)
-            .IsRequired();
-
-        modelBuilder.Entity<User>()
-            .Property(x => x.Email)
-            .HasMaxLength(150)
-            .IsRequired();
-
-        modelBuilder.Entity<User>()
-            .Property(x => x.PasswordHash)
-            .HasMaxLength(255)
-            .IsRequired();
-
-        modelBuilder.Entity<User>()
-            .Property(x => x.Role)
-            .HasMaxLength(50)
-            .IsRequired();
-
-        // Emails will not be allowed in the evening.
-        modelBuilder.Entity<User>()
-            .HasIndex(x => x.Email)
-            .IsUnique();
+        modelBuilder.Entity<User>(entity =>
+        {
+            entity.Property(x => x.Name).HasMaxLength(150).IsRequired();
+            entity.Property(x => x.Email).HasMaxLength(150).IsRequired();
+            entity.Property(x => x.PasswordHash).HasMaxLength(255).IsRequired();
+            entity.Property(x => x.Role).HasMaxLength(50).IsRequired();
+            entity.Property(x => x.CompanyName).HasMaxLength(150);
+            entity.Property(x => x.Permissions).HasMaxLength(500);
+            entity.Property(x => x.SecurityStamp).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.RowVersion).IsRowVersion();
+            entity.HasIndex(x => x.Email).IsUnique();
+            entity.HasIndex(x => x.Role);
+        });
 
         modelBuilder.Entity<ContactMessage>(entity =>
         {
             entity.HasKey(x => x.Id);
-
-            entity.Property(x => x.Name)
-                .HasMaxLength(100)
-                .IsRequired();
-
-            entity.Property(x => x.Email)
-                .HasMaxLength(150)
-                .IsRequired();
-
-            entity.Property(x => x.Phone)
-                .HasMaxLength(20);
-
-            entity.Property(x => x.Subject)
-                .HasMaxLength(200)
-                .IsRequired();
-
-            entity.Property(x => x.Message)
-                .IsRequired();
-
-            entity.Property(x => x.CreatedAt)
-                .IsRequired();
-
-            
+            entity.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.Email).HasMaxLength(150).IsRequired();
+            entity.Property(x => x.Phone).HasMaxLength(20);
+            entity.Property(x => x.Subject).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.Message).IsRequired();
+            entity.Property(x => x.CreatedAt).IsRequired();
         });
 
-        // Payroll configuration
         modelBuilder.Entity<Payroll>(entity =>
         {
             entity.HasKey(x => x.Id);
@@ -122,34 +110,39 @@ public class AppDbContext : DbContext
                 .HasForeignKey(x => x.EmployeeId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            entity.HasIndex(x => new { x.EmployeeId, x.Month, x.Year })
-                .IsUnique();
+            entity.HasIndex(x => new { x.EmployeeId, x.Month, x.Year }).IsUnique();
+            entity.HasIndex(x => x.HrUserId);
 
-            entity.Property(x => x.BasicSalary)
-                .HasColumnType("decimal(18,2)");
+            entity.Property(x => x.BasicSalary).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.HRA).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.OtherAllowances).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.Deductions).HasColumnType("decimal(18,2)");
+            entity.Property(x => x.Status).HasMaxLength(20).IsRequired();
+            entity.Property(x => x.Remarks).HasMaxLength(500);
+            entity.Property(x => x.RowVersion).IsRowVersion();
 
-            entity.Property(x => x.HRA)
-                .HasColumnType("decimal(18,2)");
-
-            entity.Property(x => x.OtherAllowances)
-                .HasColumnType("decimal(18,2)");
-
-            entity.Property(x => x.Deductions)
-                .HasColumnType("decimal(18,2)");
-
-            entity.Property(x => x.Status)
-                .HasMaxLength(20)
-                .IsRequired();
-
-            entity.Property(x => x.Remarks)
-                .HasMaxLength(500);
-
-            // NetSalary and MonthName are computed C# properties – not stored in DB
             entity.Ignore(x => x.NetSalary);
             entity.Ignore(x => x.MonthName);
         });
 
+        modelBuilder.Entity<SystemSetting>(entity =>
+        {
+            entity.Property(x => x.RowVersion).IsRowVersion();
+        });
+
+        modelBuilder.Entity<AuditLog>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => x.CreatedAtUtc);
+            entity.HasIndex(x => x.Action);
+            entity.HasIndex(x => x.UserId);
+        });
+
+        modelBuilder.Entity<HrInvitation>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => x.TokenHash).IsUnique();
+            entity.HasIndex(x => x.Email);
+        });
     }
-
-
 }

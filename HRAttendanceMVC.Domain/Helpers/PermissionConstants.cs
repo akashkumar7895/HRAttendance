@@ -1,0 +1,70 @@
+using System.Security.Claims;
+
+namespace HRAttendanceMVC.Domain.Helpers
+{
+    public static class PermissionConstants
+    {
+        public const string Employees = "Employees";
+        public const string Attendance = "Attendance";
+        public const string LeaveTypes = "LeaveTypes";
+        public const string LeaveRequests = "LeaveRequests";
+        public const string Payroll = "Payroll";
+        public const string Engage = "Engage";
+        public const string Onboarding = "Onboarding";
+        public const string Reports = "Reports";
+
+        public static readonly IReadOnlyList<(string Key, string Label, string Description)> AllModules = new List<(string, string, string)>
+        {
+            (Employees, "Employees", "Create, edit, and manage employee records"),
+            (Attendance, "Attendance", "View and mark daily attendance & punches"),
+            (LeaveTypes, "Leave Types", "Configure leave policies and quotas"),
+            (LeaveRequests, "Leave Requests", "Submit, approve, or reject leave applications"),
+            (Payroll, "Payroll", "Generate, edit, and mark salary payslips"),
+            (Engage, "Engage Hub", "Publish announcements, events, and posts"),
+            (Onboarding, "Onboarding / Offboarding", "Manage joining and exit checklists"),
+            (Reports, "Reports", "Access operational and summary reports")
+        };
+
+        public static readonly IReadOnlyList<string> AllRoles = new List<string>
+        {
+            "SuperAdmin",
+            "Admin",
+            "HR",
+            "Employee"
+        };
+
+        public static string GetDefaultPermissionsForRole(string? role)
+        {
+            return role switch
+            {
+                "SuperAdmin" => string.Join(",", AllModules.Select(m => m.Key)),
+                "Admin" => string.Join(",", AllModules.Select(m => m.Key)),
+                "HR" => $"{Employees},{Attendance},{LeaveTypes},{LeaveRequests},{Payroll},{Engage},{Onboarding}",
+                "Employee" => $"{Attendance},{LeaveRequests}",
+                _ => string.Empty
+            };
+        }
+
+        public static HashSet<string> ParsePermissions(string? csv, string? role)
+        {
+            var effectiveCsv = csv == null ? GetDefaultPermissionsForRole(role) : csv;
+            return effectiveCsv
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+
+        public static bool HasPermission(ClaimsPrincipal user, string permission)
+        {
+            if (user == null || user.Identity?.IsAuthenticated != true)
+                return false;
+
+            if (user.IsInRole("SuperAdmin"))
+                return true;
+
+            var role = user.FindFirst(ClaimTypes.Role)?.Value;
+            var permClaim = user.FindFirst("Permissions")?.Value;
+            var perms = ParsePermissions(permClaim, role);
+            return perms.Contains(permission);
+        }
+    }
+}

@@ -1,0 +1,82 @@
+@model IEnumerable<HRAttendanceMVC.Application.DTOs.CompanyOverviewDto>
+@{
+    ViewData["Title"] = "All Companies Data";
+    string search = ViewBag.Search as string ?? "";
+}
+
+<div class="container-fluid px-0">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h2 class="mb-0 fw-bold">
+                <i class="bi bi-buildings-fill me-2" style="color:#9602cb;"></i>All Companies Data
+            </h2>
+            <small class="text-muted">View consolidated workforce, attendance, leaves, and payroll data across every company.</small>
+        </div>
+        <a asp-action="Index" class="btn btn-secondary">Back</a>
+    </div>
+
+    <div class="card p-3 mb-3">
+        <form method="get" asp-action="Companies" class="row g-2 align-items-end">
+            <div class="col-md-9">
+                <label class="form-label small text-muted">Search Company or Owner</label>
+                <input type="text" name="search" value="@search" class="form-control" placeholder="Search company name or Admin/HR owner..." />
+            </div>
+            <div class="col-md-3 d-flex gap-2">
+                <button type="submit" class="btn btn-primary w-100">Search</button>
+                <a asp-action="Companies" class="btn btn-outline-secondary">Reset</a>
+            </div>
+        </form>
+    </div>
+
+    <div class="table-responsive card">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Company Name</th>
+                    <th>Admins / HRs</th>
+                    <th>Employees</th>
+                    <th>Present Today</th>
+                    <th>Pending Leaves</th>
+                    <th>Payrolls</th>
+                    <th>Total Net Payout</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (!Model.Any())
+                {
+                    <tr>
+                        <td colspan="8" class="text-center text-muted py-4">No company records found.</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var c in Model)
+                    {
+                        <tr>
+                            <td class="fw-bold">@c.CompanyName</td>
+                            <td>
+                                <span class="badge bg-danger me-1">@c.AdminCount Admin</span>
+                                <span class="badge bg-primary">@c.HrCount HR</span>
+                                <div class="small text-muted mt-1">@string.Join(", ", c.OwnerNames.Take(3))</div>
+                            </td>
+                            <td>
+                                <span class="fw-semibold">@c.ActiveEmployees</span>
+                                <small class="text-muted">/ @c.TotalEmployees total</small>
+                            </td>
+                            <td><span class="badge bg-success">@c.TodayPresent</span></td>
+                            <td><span class="badge bg-warning text-dark">@c.PendingLeaves</span></td>
+                            <td>@c.TotalPayrolls</td>
+                            <td class="fw-semibold">₹@c.TotalNetPayroll.ToString("N2")</td>
+                            <td>
+                                <a asp-action="CompanyDetails" asp-route-companyKey="@c.CompanyKey" class="btn btn-sm btn-purple">
+                                    View Data
+                                </a>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

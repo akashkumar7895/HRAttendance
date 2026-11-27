@@ -1,5 +1,7 @@
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Domain.Enities;
+using HRAttendanceMVC.Domain.Helpers;
+using HRAttendanceMVC.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -7,28 +9,33 @@ using System.Security.Claims;
 
 namespace HRAttendanceMVC.Controllers;
 
-[Authorize(Roles = "HR")]
+[Authorize(Roles = "SuperAdmin,Admin,HR")]
+[RequirePermission(PermissionConstants.Payroll)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class PayrollController : Controller
 {
     private readonly IPayrollService _payrollService;
     private readonly IEmployeeService _employeeService;
+    private readonly IAuditLogService _auditLogService;
 
-    public PayrollController(IPayrollService payrollService, IEmployeeService employeeService)
+    public PayrollController(IPayrollService payrollService, IEmployeeService employeeService, IAuditLogService auditLogService)
     {
         _payrollService  = payrollService;
         _employeeService = employeeService;
+        _auditLogService = auditLogService;
     }
 
+    private bool IsSuperAdmin => User.IsInRole("SuperAdmin");
     private int CurrentHrUserId =>
         int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
+    private int? EffectiveHrScopeId => (!IsSuperAdmin && CurrentHrUserId > 0) ? CurrentHrUserId : null;
 
     // ================================================================
     // INDEX - List all payroll records
     // ================================================================
     public async Task<IActionResult> Index()
     {
-        var payrolls = await _payrollService.GetAllPayrollsAsync(CurrentHrUserId > 0 ? CurrentHrUserId : null);
+        var payrolls = await _payrollService.GetAllPayrollsAsync(EffectiveHrScopeId);
         return View(payrolls);
     }
 
@@ -56,7 +63,17 @@ public class PayrollController : Controller
         ModelState.Remove(nameof(Payroll.NetSalary));
         ModelState.Remove(nameof(Payroll.MonthName));
 
-        payroll.HrUserId = CurrentHrUserId > 0 ? CurrentHrUserId : 1;
+        if (IsSuperAdmin)
+        {
+            var selectedEmp = await _employeeService.GetEmployeeByIdAsync(payroll.EmployeeId);
+            payroll.HrUserId = selectedEmp != null && selectedEmp.HrUserId > 0
+                ? selectedEmp.HrUserId
+                : (CurrentHrUserId > 0 ? CurrentHrUserId : 1);
+        }
+        else
+        {
+            payroll.HrUserId = CurrentHrUserId > 0 ? CurrentHrUserId : 1;
+        }
 
         if (!ModelState.IsValid)
         {
@@ -79,16 +96,17 @@ public class PayrollController : Controller
     // ================================================================
     // EDIT (GET)
     // ================================================================
-    public async Task<IActionResult> Edit(int id)
+    public async Task<IActionResult> Edit(int id, string? returnUrl = null)
     {
         var payroll = await _payrollService.GetPayrollByIdAsync(id);
         if (payroll == null)
             return NotFound();
 
-        if (CurrentHrUserId > 0 && payroll.HrUserId != CurrentHrUserId)
+        if (!IsSuperAdmin && CurrentHrUserId > 0 && payroll.HrUserId != CurrentHrUserId)
             return NotFound();
 
         await PopulateDropdownsAsync(payroll.EmployeeId);
+        ViewBag.ReturnUrl = returnUrl;
         return View(payroll);
     }
 
@@ -96,7 +114,7 @@ public class PayrollController : Controller
     // EDIT (POST)
     // ================================================================
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(int id, Payroll payroll)
+    public async Task<IActionResult> Edit(int id, Payroll payroll, string? returnUrl = null)
     {
         if (id != payroll.Id) return BadRequest();
 
@@ -106,12 +124,13 @@ public class PayrollController : Controller
 
         var existing = await _payrollService.GetPayrollByIdAsync(id);
         if (existing == null) return NotFound();
-        if (CurrentHrUserId > 0 && existing.HrUserId != CurrentHrUserId) return NotFound();
+        if (!IsSuperAdmin && CurrentHrUserId > 0 && existing.HrUserId != CurrentHrUserId) return NotFound();
         payroll.HrUserId = existing.HrUserId;
 
         if (!ModelState.IsValid)
         {
             await PopulateDropdownsAsync(payroll.EmployeeId);
+            ViewBag.ReturnUrl = returnUrl;
             return View(payroll);
         }
 
@@ -120,10 +139,13 @@ public class PayrollController : Controller
         {
             ModelState.AddModelError(string.Empty, result.Message ?? "Could not update payroll.");
             await PopulateDropdownsAsync(payroll.EmployeeId);
+            ViewBag.ReturnUrl = returnUrl;
             return View(payroll);
         }
 
         TempData["Success"] = result.Message;
+        if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+            return LocalRedirect(returnUrl);
         return RedirectToAction(nameof(Index));
     }
 
@@ -131,18 +153,31 @@ public class PayrollController : Controller
     // DELETE (POST)
     // ================================================================
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Delete(int id)
+    public async Task<IActionResult> Delete(int id, string? returnUrl = null)
     {
         var payroll = await _payrollService.GetPayrollByIdAsync(id);
         if (payroll == null)
             return NotFound();
 
-        if (CurrentHrUserId > 0 && payroll.HrUserId != CurrentHrUserId)
+        if (!IsSuperAdmin && CurrentHrUserId > 0 && payroll.HrUserId != CurrentHrUserId)
             return NotFound();
 
         var result = await _payrollService.DeletePayrollAsync(id);
+        if (result.Success)
+        {
+            await _auditLogService.LogAsync(
+                "PayrollDeleted",
+                userId: CurrentHrUserId > 0 ? CurrentHrUserId : null,
+                actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
+                actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
+                entityType: "Payroll",
+                entityId: id.ToString(),
+                details: $"Deleted payroll #{id}.");
+        }
         TempData[result.Success ? "Success" : "Error"] = result.Message;
 
+        if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+            return LocalRedirect(returnUrl);
         return RedirectToAction(nameof(Index));
     }
 
@@ -150,18 +185,31 @@ public class PayrollController : Controller
     // MARK AS PAID (POST)
     // ================================================================
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> MarkAsPaid(int id)
+    public async Task<IActionResult> MarkAsPaid(int id, string? returnUrl = null)
     {
         var payroll = await _payrollService.GetPayrollByIdAsync(id);
         if (payroll == null)
             return NotFound();
 
-        if (CurrentHrUserId > 0 && payroll.HrUserId != CurrentHrUserId)
+        if (!IsSuperAdmin && CurrentHrUserId > 0 && payroll.HrUserId != CurrentHrUserId)
             return NotFound();
 
         var result = await _payrollService.MarkAsPaidAsync(id);
+        if (result.Success)
+        {
+            await _auditLogService.LogAsync(
+                "PayrollPaid",
+                userId: CurrentHrUserId > 0 ? CurrentHrUserId : null,
+                actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
+                actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
+                entityType: "Payroll",
+                entityId: id.ToString(),
+                details: $"Marked payroll #{id} as Paid.");
+        }
         TempData[result.Success ? "Success" : "Error"] = result.Message;
 
+        if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+            return LocalRedirect(returnUrl);
         return RedirectToAction(nameof(Index));
     }
 
@@ -174,7 +222,7 @@ public class PayrollController : Controller
         if (payroll == null)
             return NotFound();
 
-        if (CurrentHrUserId > 0 && payroll.HrUserId != CurrentHrUserId)
+        if (!IsSuperAdmin && CurrentHrUserId > 0 && payroll.HrUserId != CurrentHrUserId)
             return NotFound();
 
         ViewBag.AutoDownload = download;
@@ -186,7 +234,7 @@ public class PayrollController : Controller
     // ================================================================
     private async Task PopulateDropdownsAsync(int? selectedEmployeeId = null)
     {
-        var employees = await _employeeService.GetAllEmployeesAsync(CurrentHrUserId > 0 ? CurrentHrUserId : null);
+        var employees = await _employeeService.GetAllEmployeesAsync(EffectiveHrScopeId);
         ViewBag.EmployeeList = new SelectList(
             employees.Select(e => new { e.Id, Name = e.FullName + " (" + e.EmployeeCode + ")" }),
             "Id", "Name",

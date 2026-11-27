@@ -29,7 +29,17 @@ public class DashboardController : Controller
     {
         var userEmail = User.FindFirst(ClaimTypes.Email)?.Value ?? "";
 
-        if (User.IsInRole("HR"))
+        if (User.IsInRole("SuperAdmin"))
+        {
+            var summary = await _dashboardService.GetDashboardSummaryAsync(null);
+            ViewBag.Employees = summary.ActiveEmployees;
+            ViewBag.TodayPresent = summary.TodayPresent;
+            ViewBag.TodayAbsent = Math.Max(0, summary.ActiveEmployees - summary.TodayPresent);
+            ViewBag.PendingLeaves = summary.PendingLeaves;
+            ViewBag.TotalLeaveTypes = summary.TotalLeaveTypes;
+            ViewBag.EmployeeData = null; // Punch Station is only for employees
+        }
+        else if (User.IsInRole("Admin") || User.IsInRole("HR"))
         {
             int hrId = int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
             var summary = await _dashboardService.GetDashboardSummaryAsync(hrId > 0 ? hrId : null);

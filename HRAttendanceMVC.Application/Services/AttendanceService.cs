@@ -1,17 +1,20 @@
-using HRAttendanceMVC.Domain.Enities;
-using HRAttendanceMVC.Domain.Helpers;
-using HRAttendanceMVC.Infrastructure.Interfaces;
+using HRAttendanceMVC.Application.Abstractions;
 using HRAttendanceMVC.Application.Interfaces;
+using HRAttendanceMVC.Domain.Enities;
+using HRAttendanceMVC.Domain.Enums;
+using HRAttendanceMVC.Domain.Helpers;
 
 namespace HRAttendanceMVC.Application.Services;
 
 public class AttendanceService : IAttendanceService
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly TimeProvider _timeProvider;
 
-    public AttendanceService(IUnitOfWork unitOfWork)
+    public AttendanceService(IUnitOfWork unitOfWork, TimeProvider? timeProvider = null)
     {
         _unitOfWork = unitOfWork;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<IReadOnlyList<Attendance>> GetAttendancesByDateAsync(DateTime date, int? hrUserId = null)
@@ -36,7 +39,7 @@ public class AttendanceService : IAttendanceService
 
         if (string.IsNullOrEmpty(attendance.PunchSource))
         {
-            attendance.PunchSource = "Manual Entry";
+            attendance.PunchSource = DomainStatusNames.SourceManual;
         }
 
         await _unitOfWork.Attendances.AddAsync(attendance);
@@ -89,12 +92,14 @@ public class AttendanceService : IAttendanceService
 
     public async Task<int> GetTodayPresentCountAsync(int? hrUserId = null)
     {
-        return await _unitOfWork.Attendances.GetPresentCountByDateAsync(TimeHelper.Today, hrUserId);
+        var today = TimeHelper.NowFrom(_timeProvider).Date;
+        return await _unitOfWork.Attendances.GetPresentCountByDateAsync(today, hrUserId);
     }
 
     public async Task<Attendance?> GetTodayAttendanceAsync(int employeeId)
     {
-        return await _unitOfWork.Attendances.GetByEmployeeAndDateAsync(employeeId, TimeHelper.Today);
+        var today = TimeHelper.NowFrom(_timeProvider).Date;
+        return await _unitOfWork.Attendances.GetByEmployeeAndDateAsync(employeeId, today);
     }
 
     public async Task<Attendance?> GetAttendanceByEmployeeAndDateAsync(int employeeId, DateTime date)
@@ -104,11 +109,14 @@ public class AttendanceService : IAttendanceService
 
     public async Task<ServiceResult<Attendance>> PunchInAsync(int employeeId, string? remarks = null, TimeSpan? clientTime = null, string? source = null)
     {
-        var today = TimeHelper.Today;
+        var now = TimeHelper.NowFrom(_timeProvider);
+        var today = now.Date;
         var existing = await _unitOfWork.Attendances.GetByEmployeeAndDateAsync(employeeId, today);
-        var now = TimeHelper.Now;
-        var nowTime = clientTime ?? new TimeSpan(now.Hour, now.Minute, now.Second);
-        var punchSource = source ?? "Web Portal";
+        // Server time is authoritative unless explicitly invoked internally by biometric sync
+        var nowTime = source == DomainStatusNames.SourceBiometric && clientTime.HasValue
+            ? clientTime.Value
+            : new TimeSpan(now.Hour, now.Minute, now.Second);
+        var punchSource = source ?? DomainStatusNames.SourceWebPortal;
 
         if (existing != null)
         {
@@ -119,7 +127,7 @@ public class AttendanceService : IAttendanceService
             }
 
             existing.CheckIn = nowTime;
-            existing.Status = "Present";
+            existing.Status = DomainStatusNames.AttendancePresent;
             existing.CheckInSource = punchSource;
             if (string.IsNullOrEmpty(existing.PunchSource)) existing.PunchSource = punchSource;
 
@@ -140,8 +148,10 @@ public class AttendanceService : IAttendanceService
             EmployeeId = employeeId,
             AttendanceDate = today,
             CheckIn = nowTime,
-            Status = "Present",
-            Remarks = string.IsNullOrWhiteSpace(remarks) ? (punchSource == "Biometric Machine" ? "Biometric Punch" : "1-Click Punch In") : remarks,
+            Status = DomainStatusNames.AttendancePresent,
+            Remarks = string.IsNullOrWhiteSpace(remarks)
+                ? (punchSource == DomainStatusNames.SourceBiometric ? "Biometric Punch" : "1-Click Punch In")
+                : remarks.Trim(),
             PunchSource = punchSource,
             CheckInSource = punchSource
         };
@@ -155,7 +165,8 @@ public class AttendanceService : IAttendanceService
 
     public async Task<ServiceResult<Attendance>> PunchOutAsync(int employeeId, string? remarks = null, TimeSpan? clientTime = null, string? source = null)
     {
-        var today = TimeHelper.Today;
+        var now = TimeHelper.NowFrom(_timeProvider);
+        var today = now.Date;
         var existing = await _unitOfWork.Attendances.GetByEmployeeAndDateAsync(employeeId, today);
 
         if (existing == null || !existing.CheckIn.HasValue)
@@ -169,16 +180,17 @@ public class AttendanceService : IAttendanceService
             return ServiceResult<Attendance>.Failed($"You have already punched out today at {punchOutStr}.");
         }
 
-        var now = TimeHelper.Now;
-        var nowTime = clientTime ?? new TimeSpan(now.Hour, now.Minute, now.Second);
-        var punchSource = source ?? "Web Portal";
+        var nowTime = source == DomainStatusNames.SourceBiometric && clientTime.HasValue
+            ? clientTime.Value
+            : new TimeSpan(now.Hour, now.Minute, now.Second);
+        var punchSource = source ?? DomainStatusNames.SourceWebPortal;
 
         existing.CheckOut = nowTime;
         existing.CheckOutSource = punchSource;
 
         if (existing.CheckInSource != punchSource && !string.IsNullOrEmpty(existing.CheckInSource))
         {
-            existing.PunchSource = "Hybrid";
+            existing.PunchSource = DomainStatusNames.SourceHybrid;
         }
         else
         {
@@ -202,22 +214,19 @@ public class AttendanceService : IAttendanceService
         return ServiceResult<Attendance>.Ok(existing, $"Punched out successfully at {outTimeStr}! Total time worked: {durationStr}.");
     }
 
-    public async Task<ServiceResult<Attendance>> RecordBiometricPunchAsync(string employeeCodeOrId, DateTime punchTime, string? punchType = null, string? deviceId = null)
+    public async Task<ServiceResult<Attendance>> RecordBiometricPunchAsync(
+        string employeeCodeOrId,
+        DateTime punchTime,
+        string? punchType = null,
+        string? deviceId = null,
+        int? hrUserId = null)
     {
         if (string.IsNullOrWhiteSpace(employeeCodeOrId))
         {
             return ServiceResult<Attendance>.Failed("Employee identifier is required.");
         }
 
-        var trimmed = employeeCodeOrId.Trim();
-        var allEmps = await _unitOfWork.Employees.GetAllAsync();
-        var employee = allEmps.FirstOrDefault(e =>
-            string.Equals(e.EmployeeCode, trimmed, StringComparison.OrdinalIgnoreCase) ||
-            e.Id.ToString() == trimmed ||
-            e.EmployeeCode.EndsWith(trimmed, StringComparison.OrdinalIgnoreCase) ||
-            trimmed.EndsWith(e.EmployeeCode, StringComparison.OrdinalIgnoreCase) ||
-            (int.TryParse(trimmed, out var numId) && (e.Id == numId || (int.TryParse(new string(e.EmployeeCode.Where(char.IsDigit).ToArray()), out var codeNum) && codeNum == numId))));
-
+        var employee = await _unitOfWork.Employees.GetByBiometricIdentifierAsync(employeeCodeOrId.Trim(), hrUserId);
         if (employee == null)
         {
             return ServiceResult<Attendance>.Failed($"Employee matching '{employeeCodeOrId}' not found.");
@@ -232,8 +241,8 @@ public class AttendanceService : IAttendanceService
         if (!string.IsNullOrWhiteSpace(punchType))
         {
             var pt = punchType.Trim().ToLowerInvariant();
-            if (pt == "in" || pt == "checkin" || pt == "0" || pt == "dutyon") isCheckIn = true;
-            else if (pt == "out" || pt == "checkout" || pt == "1" || pt == "dutyoff") isCheckOut = true;
+            if (pt is "in" or "checkin" or "0" or "dutyon") isCheckIn = true;
+            else if (pt is "out" or "checkout" or "1" or "dutyoff") isCheckOut = true;
         }
 
         if (!isCheckIn && !isCheckOut)
@@ -247,18 +256,19 @@ public class AttendanceService : IAttendanceService
             if (isCheckIn && !existing.CheckIn.HasValue)
             {
                 existing.CheckIn = punchTimeOfDay;
-                existing.CheckInSource = "Biometric Machine";
+                existing.CheckInSource = DomainStatusNames.SourceBiometric;
                 existing.DeviceId = deviceId ?? "Realtime-WiFi";
-                existing.Status = "Present";
-                if (string.IsNullOrEmpty(existing.PunchSource)) existing.PunchSource = "Biometric Machine";
+                existing.Status = DomainStatusNames.AttendancePresent;
+                if (string.IsNullOrEmpty(existing.PunchSource)) existing.PunchSource = DomainStatusNames.SourceBiometric;
             }
             else
             {
                 existing.CheckOut = punchTimeOfDay;
-                existing.CheckOutSource = "Biometric Machine";
+                existing.CheckOutSource = DomainStatusNames.SourceBiometric;
                 existing.DeviceId = deviceId ?? "Realtime-WiFi";
-                if (existing.CheckInSource == "Web Portal") existing.PunchSource = "Hybrid";
-                else existing.PunchSource = "Biometric Machine";
+                existing.PunchSource = existing.CheckInSource == DomainStatusNames.SourceWebPortal
+                    ? DomainStatusNames.SourceHybrid
+                    : DomainStatusNames.SourceBiometric;
             }
 
             _unitOfWork.Attendances.Update(existing);
@@ -272,9 +282,9 @@ public class AttendanceService : IAttendanceService
                 EmployeeId = employee.Id,
                 AttendanceDate = targetDate,
                 CheckIn = punchTimeOfDay,
-                CheckInSource = "Biometric Machine",
-                PunchSource = "Biometric Machine",
-                Status = "Present",
+                CheckInSource = DomainStatusNames.SourceBiometric,
+                PunchSource = DomainStatusNames.SourceBiometric,
+                Status = DomainStatusNames.AttendancePresent,
                 Remarks = "Realtime Biometric Punch",
                 DeviceId = deviceId ?? "Realtime-WiFi"
             };

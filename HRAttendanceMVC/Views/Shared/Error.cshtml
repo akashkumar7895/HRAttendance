@@ -1,0 +1,25 @@
+@{
+    ViewData["Title"] = "Error";
+    var requestId = ViewData["RequestId"] as string;
+}
+
+<div class="row justify-content-center my-5">
+    <div class="col-md-6">
+        <div class="card p-4 text-center">
+            <div class="mb-3">
+                <i class="bi bi-exclamation-octagon text-danger" style="font-size: 3rem;"></i>
+            </div>
+            <h3 class="fw-bold mb-2">Something went wrong</h3>
+            <p class="text-muted mb-3">
+                An unexpected error occurred while processing your request. Please try again or contact support.
+            </p>
+            @if (!string.IsNullOrEmpty(requestId))
+            {
+                <p class="small text-muted mb-4">Request ID: <code>@requestId</code></p>
+            }
+            <div>
+                <a asp-controller="Dashboard" asp-action="Index" class="btn btn-purple">Return to Dashboard</a>
+            </div>
+        </div>
+    </div>
+</div>

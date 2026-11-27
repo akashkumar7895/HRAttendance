@@ -1,6 +1,6 @@
-﻿using HRAttendanceMVC.Domain.Enities;
-using HRAttendanceMVC.Infrastructure.Interfaces;
+﻿using HRAttendanceMVC.Application.Abstractions;
 using HRAttendanceMVC.Application.Interfaces;
+using HRAttendanceMVC.Domain.Enities;
 
 namespace HRAttendanceMVC.Application.Services;
 
@@ -47,6 +47,7 @@ public class EmployeeService : IEmployeeService
         }
 
         employee.EmployeeCode = employee.EmployeeCode.Trim();
+        employee.Email = employee.Email.Trim();
         await _unitOfWork.Employees.AddAsync(employee);
         await _unitOfWork.SaveChangesAsync();
 
@@ -73,12 +74,12 @@ public class EmployeeService : IEmployeeService
         }
 
         existing.EmployeeCode = employee.EmployeeCode.Trim();
-        existing.FirstName = employee.FirstName;
-        existing.LastName = employee.LastName;
-        existing.Email = employee.Email;
-        existing.Phone = employee.Phone;
-        existing.Department = employee.Department;
-        existing.Designation = employee.Designation;
+        existing.FirstName = employee.FirstName.Trim();
+        existing.LastName = employee.LastName.Trim();
+        existing.Email = employee.Email.Trim();
+        existing.Phone = employee.Phone?.Trim();
+        existing.Department = employee.Department.Trim();
+        existing.Designation = employee.Designation.Trim();
         existing.JoiningDate = employee.JoiningDate;
         existing.IsActive = employee.IsActive;
 
@@ -99,12 +100,20 @@ public class EmployeeService : IEmployeeService
         var hasRelations = await _unitOfWork.Employees.HasRelatedRecordsAsync(id);
         if (hasRelations)
         {
-            return ServiceResult.Failed("Employee cannot be deleted because attendance/leave records exist.");
+            return ServiceResult.Failed("Employee cannot be deleted because attendance, leave, or payroll records exist.");
         }
 
         _unitOfWork.Employees.Delete(employee);
         await _unitOfWork.SaveChangesAsync();
 
         return ServiceResult.Ok("Employee deleted successfully.");
+    }
+
+    public async Task<ServiceResult> ForceDeleteEmployeeAsync(int id)
+    {
+        var deleted = await _unitOfWork.Employees.ForceDeleteWithRelatedAsync(id);
+        return deleted
+            ? ServiceResult.Ok("Employee and linked attendance, leave, and payroll records deleted successfully.")
+            : ServiceResult.Failed("Employee not found.");
     }
 }

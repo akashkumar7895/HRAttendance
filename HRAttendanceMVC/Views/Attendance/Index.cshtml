@@ -241,7 +241,7 @@
                 <tbody>
                     @{
                         int index = 1;
-                        foreach (var x in Model)
+                        foreach (var x in Model ?? Enumerable.Empty<HRAttendanceMVC.Domain.Enities.Attendance>())
                         {
                             string badgeClass = x.Status switch
                             {
@@ -359,7 +359,7 @@
             </table>
         </div>
 
-        @if (!Model.Any())
+        @if (!(Model?.Any() ?? false))
         {
             <div class="text-center py-5">
                 <i class="fa-regular fa-calendar-xmark text-muted fs-1 mb-3 d-block"></i>

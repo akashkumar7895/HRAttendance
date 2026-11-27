@@ -1,6 +1,6 @@
-﻿using HRAttendanceMVC.Domain.Enities;
+﻿using HRAttendanceMVC.Application.Abstractions;
+using HRAttendanceMVC.Domain.Enities;
 using HRAttendanceMVC.Infrastructure.Data;
-using HRAttendanceMVC.Infrastructure.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
 namespace HRAttendanceMVC.Infrastructure.Repositories;
@@ -9,30 +9,31 @@ public class LeaveTypeRepository : Repository<LeaveType>, ILeaveTypeRepository
 {
     public LeaveTypeRepository(AppDbContext context) : base(context) { }
 
-    public async Task<IReadOnlyList<LeaveType>> GetAllOrderedByNameAsync(int? hrUserId = null)
+    public async Task<IReadOnlyList<LeaveType>> GetAllOrderedByNameAsync(int? hrUserId = null, CancellationToken cancellationToken = default)
     {
-        var query = DbSet.AsQueryable();
+        var query = DbSet.AsNoTracking();
         if (hrUserId.HasValue) query = query.Where(x => x.HrUserId == hrUserId.Value);
-        return await query.OrderBy(x => x.Name).ToListAsync();
+        return await query.OrderBy(x => x.Name).ToListAsync(cancellationToken);
     }
 
-    public async Task<bool> IsNameUniqueAsync(string name, int? excludeId = null, int? hrUserId = null)
+    public async Task<bool> IsNameUniqueAsync(string name, int? excludeId = null, int? hrUserId = null, CancellationToken cancellationToken = default)
     {
-        var query = DbSet.Where(x => x.Name == name);
+        var normalized = name.Trim();
+        var query = DbSet.AsNoTracking().Where(x => x.Name == normalized);
         if (excludeId.HasValue) query = query.Where(x => x.Id != excludeId.Value);
         if (hrUserId.HasValue) query = query.Where(x => x.HrUserId == hrUserId.Value);
-        return !await query.AnyAsync();
+        return !await query.AnyAsync(cancellationToken);
     }
 
-    public async Task<bool> HasLeaveRequestsAsync(int leaveTypeId)
+    public async Task<bool> HasLeaveRequestsAsync(int leaveTypeId, CancellationToken cancellationToken = default)
     {
-        return await Context.LeaveRequests.AnyAsync(x => x.LeaveTypeId == leaveTypeId);
+        return await Context.LeaveRequests.AnyAsync(x => x.LeaveTypeId == leaveTypeId, cancellationToken);
     }
 
-    public async Task<int> GetCountAsync(int? hrUserId = null)
+    public async Task<int> GetCountAsync(int? hrUserId = null, CancellationToken cancellationToken = default)
     {
-        var query = DbSet.AsQueryable();
+        var query = DbSet.AsNoTracking();
         if (hrUserId.HasValue) query = query.Where(x => x.HrUserId == hrUserId.Value);
-        return await query.CountAsync();
+        return await query.CountAsync(cancellationToken);
     }
 }

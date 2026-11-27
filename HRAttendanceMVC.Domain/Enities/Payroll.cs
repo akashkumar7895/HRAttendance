@@ -59,4 +59,7 @@ public class Payroll
     public int HrUserId { get; set; }
 
     public string MonthName => new DateTime(Year, Month, 1).ToString("MMMM yyyy");
+
+    [Timestamp]
+    public byte[]? RowVersion { get; set; }
 }

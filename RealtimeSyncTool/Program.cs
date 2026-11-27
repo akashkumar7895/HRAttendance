@@ -16,6 +16,7 @@ internal class Program
     private static readonly int[] CandidatePorts = new[] { 5005, 4370 };
     private static int _activePort = 5005;
     private const string CloudServerUrl = "https://hrattendance.tryasp.net";
+    private static readonly string BiometricApiKey = Environment.GetEnvironmentVariable("BIOMETRIC_API_KEY") ?? "HRAtt-Bio-2026-ChangeMeInProduction";
     private const string CacheFile = "synced_logs.json";
 
     private static readonly HttpClient HttpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
@@ -154,7 +155,12 @@ internal class Program
             var json = JsonSerializer.Serialize(payload);
             var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-            var response = await HttpClient.PostAsync($"{CloudServerUrl}/api/biometric/punch", content);
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"{CloudServerUrl}/api/biometric/punch")
+            {
+                Content = content
+            };
+            request.Headers.Add("X-Biometric-Key", BiometricApiKey);
+            var response = await HttpClient.SendAsync(request);
             if (response.IsSuccessStatusCode)
             {
                 Console.ForegroundColor = ConsoleColor.Cyan;

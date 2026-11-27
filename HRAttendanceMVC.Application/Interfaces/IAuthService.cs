@@ -5,7 +5,8 @@ namespace HRAttendanceMVC.Application.Interfaces
 {
     public interface IAuthService
     {
-        Task<User?> LoginAsync(LoginDto loginDto);
-        Task<(bool IsSuccess, string Message)> SignupAsync(SignupDto signupDto);
+        Task<User?> LoginAsync(LoginDto loginDto, CancellationToken cancellationToken = default);
+        Task<AuthLoginResult> AuthenticateAsync(LoginDto loginDto, CancellationToken cancellationToken = default);
+        Task<(bool IsSuccess, string Message)> SignupAsync(SignupDto signupDto, CancellationToken cancellationToken = default);
     }
 }

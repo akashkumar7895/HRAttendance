@@ -1,6 +1,5 @@
-using HRAttendanceMVC.Domain.Enities;
+using HRAttendanceMVC.Application.Abstractions;
 using HRAttendanceMVC.Infrastructure.Data;
-using HRAttendanceMVC.Infrastructure.Interfaces;
 
 namespace HRAttendanceMVC.Infrastructure.Repositories;
 

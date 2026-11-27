@@ -177,7 +177,7 @@
                             </div>
                             <div>
                                 <h6 class="mb-0 fw-bold">Role-Based Access Control</h6>
-                                <small class="opacity-75">Secure dashboards customized for Admins and HR Managers.</small>
+                                <small class="opacity-75">Secure dashboards customized for Super Admin, Admin, HR, and Employees.</small>
                             </div>
                         </div>
                     </div>
@@ -210,10 +210,10 @@
                         <div asp-validation-summary="ModelOnly" class="text-danger small mb-3"></div>
 
                         <div class="mb-3">
-                            <label class="form-label fw-semibold text-secondary">Email Address</label>
+                            <label class="form-label fw-semibold text-secondary">Email Address / Employee ID</label>
                             <div class="input-group">
                                 <span class="input-group-text bg-light text-muted border-end-0"><i class="bi bi-envelope"></i></span>
-                                <input asp-for="Email" class="form-control border-start-0 ps-0" placeholder="name@company.com" required />
+                                <input asp-for="Email" class="form-control border-start-0 ps-0" placeholder="name@company.com or EMP001" required />
                             </div>
                             <span asp-validation-for="Email" class="text-danger small"></span>
                         </div>

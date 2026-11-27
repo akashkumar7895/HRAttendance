@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100%" height="100%">
+  <defs>
+    <linearGradient id="acad-purple" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#af1de6" />
+      <stop offset="100%" stop-color="#8300b4" />
+    </linearGradient>
+  </defs>
+
+  <!-- Laptop Screen Outer Body -->
+  <rect x="18" y="20" width="64" height="42" rx="6" fill="url(#acad-purple)" />
+  
+  <!-- Screen Cutout (White Display Area) -->
+  <rect x="23" y="25" width="54" height="32" rx="3" fill="#ffffff" />
+
+  <!-- Code Brackets Inside Screen: < > -->
+  <!-- Left Bracket < -->
+  <path d="M44 34 L36 41 L44 48" stroke="url(#acad-purple)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+  
+  <!-- Right Bracket > -->
+  <path d="M56 34 L64 41 L56 48" stroke="url(#acad-purple)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+
+  <!-- Laptop Base with Notch -->
+  <path d="M12 62 H88 C89.8 62 91.2 63.2 91.5 64.8 L90 69.5 C89.5 71.8 87.5 73.5 85 73.5 H15 C12.5 73.5 10.5 71.8 10 69.5 L8.5 64.8 C8.8 63.2 10.2 62 12 62 Z" fill="url(#acad-purple)" />
+  
+  <!-- Trackpad / Opening Notch -->
+  <path d="M43 62 H57 V64.5 C57 66 55.7 67 54.2 67 H45.8 C44.3 67 43 66 43 64.5 Z" fill="#ffffff" />
+</svg>
