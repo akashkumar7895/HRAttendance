@@ -1,25 +1,26 @@
 @model IEnumerable<HRAttendanceMVC.Domain.Entities.User>
 @{
     ViewData["Title"] = "Manage HR Accounts";
+    string orgName = ViewBag.OrganizationName as string ?? "My Organization";
     string search = ViewBag.Search as string ?? "";
     string status = ViewBag.Status as string ?? "All";
-    var empCounts = ViewBag.EmployeeCounts as Dictionary<int, int> ?? new Dictionary<int, int>();
-    var ltCounts = ViewBag.LeaveTypeCounts as Dictionary<int, int> ?? new Dictionary<int, int>();
-    var payCounts = ViewBag.PayrollCounts as Dictionary<int, int> ?? new Dictionary<int, int>();
 }
 
 <div class="container-fluid px-0">
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
         <div>
             <h2 class="mb-0 fw-bold">
-                <i class="bi bi-person-badge-fill text-primary me-2"></i>Manage HR Accounts
+                <i class="bi bi-person-badge-fill text-primary me-2"></i>Manage HR Accounts (@orgName)
             </h2>
-            <small class="text-muted">View, edit, block/unblock, or delete all HR accounts across the system.</small>
+            <small class="text-muted">Create, edit, block/unblock, or delete HR accounts in your organization.</small>
         </div>
         <div class="d-flex gap-2">
             <a asp-action="Index" class="btn btn-secondary">Back</a>
-            <a asp-action="CreateUser" asp-route-role="HR" class="btn btn-purple">
-                <i class="bi bi-person-plus-fill me-1"></i> Create HR Account
+            <a asp-action="Invitations" class="btn btn-outline-primary">
+                <i class="bi bi-envelope-plus-fill me-1"></i> Invite HR
+            </a>
+            <a asp-action="CreateHr" class="btn btn-purple">
+                <i class="bi bi-person-plus-fill me-1"></i> Create HR
             </a>
         </div>
     </div>
@@ -36,7 +37,7 @@
             </div>
             <div class="col-md-6">
                 <label class="form-label small text-muted">Search HR</label>
-                <input type="text" name="search" value="@search" class="form-control" placeholder="Search by name, email, or company..." />
+                <input type="text" name="search" value="@search" class="form-control" placeholder="Search by name or email..." />
             </div>
             <div class="col-md-3 d-flex gap-2">
                 <button type="submit" class="btn btn-primary w-100">Filter</button>
@@ -52,10 +53,7 @@
                     <th>ID</th>
                     <th>HR Name</th>
                     <th>Email</th>
-                    <th>Company</th>
-                    <th>Employees</th>
-                    <th>Leave Types</th>
-                    <th>Payrolls</th>
+                    <th>Permissions</th>
                     <th>Status</th>
                     <th>Actions</th>
                 </tr>
@@ -64,21 +62,19 @@
                 @if (!Model.Any())
                 {
                     <tr>
-                        <td colspan="9" class="text-center text-muted py-4">No HR accounts found.</td>
+                        <td colspan="6" class="text-center text-muted py-4">No HR accounts found. Click <strong>Create HR</strong> to add one.</td>
                     </tr>
                 }
                 else
                 {
                     @foreach (var hr in Model)
                     {
+                        var perms = HRAttendanceMVC.Domain.Helpers.PermissionConstants.ParsePermissions(hr.Permissions, hr.Role);
                         <tr>
                             <td>#@hr.Id</td>
                             <td class="fw-semibold">@hr.Name</td>
                             <td>@hr.Email</td>
-                            <td>@(string.IsNullOrWhiteSpace(hr.CompanyName) ? "Default Company" : hr.CompanyName)</td>
-                            <td><span class="badge bg-primary">@empCounts.GetValueOrDefault(hr.Id, 0)</span></td>
-                            <td><span class="badge bg-info text-dark">@ltCounts.GetValueOrDefault(hr.Id, 0)</span></td>
-                            <td><span class="badge bg-secondary">@payCounts.GetValueOrDefault(hr.Id, 0)</span></td>
+                            <td><span class="badge bg-light text-dark border">@perms.Count modules</span></td>
                             <td>
                                 @if (hr.IsBlocked)
                                 {
@@ -90,17 +86,16 @@
                                 }
                             </td>
                             <td class="text-nowrap">
-                                <a asp-action="EditUser" asp-route-id="@hr.Id" asp-route-returnTo="Hrs" class="btn btn-sm btn-outline-primary">Edit</a>
-                                <form asp-action="ToggleBlock" asp-route-id="@hr.Id" asp-route-returnTo="Hrs" method="post" class="d-inline">
+                                <a asp-action="EditHr" asp-route-id="@hr.Id" class="btn btn-sm btn-outline-primary">Edit</a>
+                                <form asp-action="ToggleBlockHr" asp-route-id="@hr.Id" method="post" class="d-inline">
                                     @Html.AntiForgeryToken()
                                     <button type="submit" class="btn btn-sm @(hr.IsBlocked ? "btn-outline-success" : "btn-outline-warning")">
                                         @(hr.IsBlocked ? "Unblock" : "Block")
                                     </button>
                                 </form>
-                                <form asp-action="DeleteUser" asp-route-id="@hr.Id" asp-route-returnTo="Hrs" method="post" class="d-inline"
-                                      onsubmit="return confirm('Delete HR account @hr.Name and all linked employees, attendance, leaves, and payroll records?');">
+                                <form asp-action="DeleteHr" asp-route-id="@hr.Id" method="post" class="d-inline"
+                                      onsubmit="return confirm('Delete HR account @hr.Name? Company employees and records will remain safe.');">
                                     @Html.AntiForgeryToken()
-                                    <input type="hidden" name="forceCascade" value="true" />
                                     <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
                                 </form>
                             </td>

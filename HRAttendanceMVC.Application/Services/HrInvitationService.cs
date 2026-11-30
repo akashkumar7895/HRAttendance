@@ -29,7 +29,8 @@ public class HrInvitationService : IHrInvitationService
         string? companyName,
         string role,
         int invitedByUserId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int? organizationAdminId = null)
     {
         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(email))
         {
@@ -65,6 +66,7 @@ public class HrInvitationService : IHrInvitationService
             TokenHash = tokenHash,
             ExpiresAtUtc = nowUtc.AddHours(48),
             InvitedByUserId = invitedByUserId,
+            OrganizationAdminId = organizationAdminId,
             CreatedAtUtc = nowUtc
         };
 
@@ -121,6 +123,7 @@ public class HrInvitationService : IHrInvitationService
             IsBlocked = false,
             CreatedAt = nowUtc,
             CreatedByUserId = invite.InvitedByUserId,
+            OrganizationAdminId = invite.OrganizationAdminId,
             SecurityStamp = Guid.NewGuid().ToString("N")
         };
 

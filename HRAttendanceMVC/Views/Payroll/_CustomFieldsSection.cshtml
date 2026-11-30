@@ -1,0 +1,163 @@
+@model HRAttendanceMVC.Domain.Enities.Payroll
+@using System.Text.Json
+
+@{
+    var initialCustomFieldsJson = JsonSerializer.Serialize(
+        Model?.CustomFields ?? Array.Empty<HRAttendanceMVC.Domain.Enities.PayrollCustomField>(),
+        new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+}
+
+<input type="hidden" asp-for="CustomFieldsJson" id="customFieldsJsonInput" />
+
+<div class="card border bg-light-subtle mb-3">
+    <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+        <span class="fw-semibold text-dark small">
+            <i class="bi bi-plus-square-dotted me-1 text-success"></i>Additional Custom Fields (Optional)
+        </span>
+        <button type="button" class="btn btn-sm btn-outline-success fw-semibold" onclick="addCustomPayrollField()">
+            <i class="bi bi-plus-circle me-1"></i>Add Field
+        </button>
+    </div>
+    <div class="card-body p-3">
+        <div id="customFieldsContainer" class="d-flex flex-column gap-2"></div>
+        <div id="customFieldsEmptyHint" class="text-muted small mb-0">
+            Click <strong>+ Add Field</strong> to include extra earnings (e.g. Bonus, Overtime, Travel) or deductions (e.g. PF, TDS, Advance).
+        </div>
+    </div>
+</div>
+
+<script>
+    (function () {
+        const initialFields = @Html.Raw(initialCustomFieldsJson);
+        const container = document.getElementById('customFieldsContainer');
+        const emptyHint = document.getElementById('customFieldsEmptyHint');
+        const hiddenInput = document.getElementById('customFieldsJsonInput');
+
+        function updateEmptyHint() {
+            if (!emptyHint || !container) return;
+            emptyHint.style.display = container.children.length > 0 ? 'none' : 'block';
+        }
+
+        function createFieldRow(name, type, amount) {
+            const row = document.createElement('div');
+            row.className = 'row g-2 align-items-center custom-payroll-field-row';
+            row.innerHTML = `
+                <div class="col-md-5">
+                    <input type="text"
+                           class="form-control form-control-sm cf-name"
+                           maxlength="80"
+                           placeholder="Field name (e.g. Bonus, PF, TA)"
+                           required />
+                </div>
+                <div class="col-md-3">
+                    <select class="form-select form-select-sm cf-type">
+                        <option value="Earning">Earning (+)</option>
+                        <option value="Deduction">Deduction (-)</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text">₹</span>
+                        <input type="number"
+                               class="form-control cf-amount"
+                               step="0.01"
+                               min="0"
+                               placeholder="0.00" />
+                    </div>
+                </div>
+                <div class="col-md-1 text-end">
+                    <button type="button"
+                            class="btn btn-sm btn-outline-danger cf-remove"
+                            title="Remove field">
+                        <i class="bi bi-trash"></i>
+                    </button>
+                </div>`;
+
+            const nameEl = row.querySelector('.cf-name');
+            const typeEl = row.querySelector('.cf-type');
+            const amountEl = row.querySelector('.cf-amount');
+            const removeBtn = row.querySelector('.cf-remove');
+
+            nameEl.value = name || '';
+            typeEl.value = (type === 'Deduction') ? 'Deduction' : 'Earning';
+            amountEl.value = (amount !== undefined && amount !== null && amount !== '') ? amount : '0';
+
+            nameEl.addEventListener('input', syncAndRecalc);
+            typeEl.addEventListener('change', syncAndRecalc);
+            amountEl.addEventListener('input', syncAndRecalc);
+            removeBtn.addEventListener('click', function () {
+                row.remove();
+                updateEmptyHint();
+                syncAndRecalc();
+            });
+
+            return row;
+        }
+
+        window.addCustomPayrollField = function (name, type, amount) {
+            if (!container) return;
+            container.appendChild(createFieldRow(name, type, amount));
+            updateEmptyHint();
+            syncAndRecalc();
+        };
+
+        window.syncCustomPayrollFields = function () {
+            if (!container || !hiddenInput) return [];
+            const rows = container.querySelectorAll('.custom-payroll-field-row');
+            const list = [];
+            rows.forEach(function (row) {
+                const name = (row.querySelector('.cf-name')?.value || '').trim();
+                const type = row.querySelector('.cf-type')?.value === 'Deduction' ? 'Deduction' : 'Earning';
+                const rawAmount = parseFloat(row.querySelector('.cf-amount')?.value);
+                const amount = isNaN(rawAmount) || rawAmount < 0 ? 0 : rawAmount;
+                if (name.length > 0) {
+                    list.push({ name: name, type: type, amount: amount });
+                }
+            });
+            hiddenInput.value = list.length > 0 ? JSON.stringify(list) : '';
+            return list;
+        };
+
+        window.calcNet = function () {
+            const basic = parseFloat(document.getElementById('basicSalary')?.value) || 0;
+            const hra = parseFloat(document.getElementById('hra')?.value) || 0;
+            const allowances = parseFloat(document.getElementById('allowances')?.value) || 0;
+            const deductions = parseFloat(document.getElementById('deductions')?.value) || 0;
+
+            const customFields = window.syncCustomPayrollFields();
+            let customEarnings = 0;
+            let customDeductions = 0;
+            customFields.forEach(function (f) {
+                if (f.type === 'Deduction') customDeductions += f.amount;
+                else customEarnings += f.amount;
+            });
+
+            const net = basic + hra + allowances + customEarnings - deductions - customDeductions;
+            const previewEl = document.getElementById('netPreview');
+            if (previewEl) {
+                previewEl.textContent = '₹' + net.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            }
+        };
+
+        function syncAndRecalc() {
+            window.calcNet();
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            if (Array.isArray(initialFields) && initialFields.length > 0) {
+                initialFields.forEach(function (f) {
+                    container.appendChild(createFieldRow(f.name, f.type, f.amount));
+                });
+            }
+            updateEmptyHint();
+            window.calcNet();
+
+            const form = container ? container.closest('form') : null;
+            if (form) {
+                form.addEventListener('submit', function () {
+                    window.syncCustomPayrollFields();
+                });
+            }
+        });
+    })();
+</script>

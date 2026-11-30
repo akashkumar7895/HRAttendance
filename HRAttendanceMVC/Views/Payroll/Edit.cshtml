@@ -146,6 +146,9 @@
                         </div>
                     </div>
 
+                    <!-- Additional Custom Fields -->
+                    <partial name="_CustomFieldsSection" model="Model" />
+
                     <!-- Net Salary Preview -->
                     <div class="alert alert-primary d-flex justify-content-between align-items-center py-2 mb-3">
                         <span class="fw-semibold"><i class="bi bi-calculator me-1"></i>Net Salary (Preview)</span>
@@ -176,14 +179,8 @@
 
 @section Scripts {
 <script>
-    function calcNet() {
-        const basic      = parseFloat(document.getElementById('basicSalary').value) || 0;
-        const hra        = parseFloat(document.getElementById('hra').value) || 0;
-        const allowances = parseFloat(document.getElementById('allowances').value) || 0;
-        const deductions = parseFloat(document.getElementById('deductions').value) || 0;
-        const net        = basic + hra + allowances - deductions;
-        document.getElementById('netPreview').textContent = '₹' + net.toLocaleString('en-IN', {minimumFractionDigits: 2});
+    if (typeof calcNet === 'function') {
+        calcNet();
     }
-    calcNet();
 </script>
 }

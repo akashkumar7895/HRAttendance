@@ -1,25 +1,25 @@
 @model HRAttendanceMVC.Application.DTOs.SuperAdminDashboardViewModel
 @{
-    ViewData["Title"] = "Super Admin Control Panel";
+    ViewData["Title"] = "Super Admin Owner Panel";
 }
 
 <div class="container-fluid px-0">
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
         <div>
             <h2 class="mb-1 fw-bold">
-                <i class="bi bi-shield-lock-fill me-2" style="color:#9602cb;"></i>Super Admin Control Panel
+                <i class="bi bi-shield-lock-fill me-2" style="color:#9602cb;"></i>Super Admin (Owner) Control Panel
             </h2>
-           
+            <small class="text-muted">Manage co-owners, client organizations, and organization Admins. HR and employee operations are managed within each client organization.</small>
         </div>
         <div class="d-flex flex-wrap gap-2">
+            <a asp-action="CreateSuperAdmin" class="btn btn-outline-dark">
+                <i class="bi bi-shield-plus me-1"></i> Add SuperAdmin
+            </a>
             <a asp-action="CreateAdmin" class="btn btn-purple">
-                <i class="bi bi-person-plus-fill me-1"></i> Create Admin
+                <i class="bi bi-building-add me-1"></i> Create Client Org Admin
             </a>
-            <a asp-action="CreateUser" asp-route-role="HR" class="btn btn-outline-primary">
-                <i class="bi bi-person-badge-fill me-1"></i> Create HR
-            </a>
-            <a asp-action="Reports" class="btn btn-outline-dark">
-                <i class="bi bi-bar-chart-line-fill me-1"></i> System Reports
+            <a asp-action="Invitations" class="btn btn-outline-primary">
+                <i class="bi bi-envelope-plus-fill me-1"></i> Invite Org Admin
             </a>
             <a asp-action="Settings" class="btn btn-outline-secondary">
                 <i class="bi bi-gear-fill me-1"></i> System Settings
@@ -38,76 +38,76 @@
         </div>
     }
 
-    <!-- Top KPI Row -->
+    <!-- Platform KPIs -->
     <div class="row g-3 mb-4">
         <div class="col-6 col-md-4 col-xl-2">
             <div class="card p-3 h-100">
-                <span class="text-muted small">Admin Accounts</span>
-                <h3 class="fw-bold mb-0 mt-1 text-danger">@Model.TotalAdmins</h3>
-                <small class="text-muted">@Model.TotalSuperAdmins SuperAdmin</small>
+                <span class="text-muted small">SuperAdmins (Owners)</span>
+                <h3 class="fw-bold mb-0 mt-1 text-dark">@Model.TotalSuperAdmins</h3>
+                <small class="text-muted">platform owners</small>
             </div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
             <div class="card p-3 h-100">
-                <span class="text-muted small">HR Accounts</span>
-                <h3 class="fw-bold mb-0 mt-1 text-primary">@Model.TotalHrUsers</h3>
-                <small class="text-muted">@Model.BlockedUsers blocked total</small>
-            </div>
-        </div>
-        <div class="col-6 col-md-4 col-xl-2">
-            <div class="card p-3 h-100">
-                <span class="text-muted small">Companies</span>
+                <span class="text-muted small">Client Organizations</span>
                 <h3 class="fw-bold mb-0 mt-1" style="color:#9602cb;">@Model.TotalCompanies</h3>
-                <small class="text-muted">@Model.TotalUsers total logins</small>
+                <small class="text-muted">subscribed orgs</small>
             </div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
             <div class="card p-3 h-100">
-                <span class="text-muted small">Active Employees</span>
-                <h3 class="fw-bold mb-0 mt-1 text-success">@Model.ActiveEmployees</h3>
-                <small class="text-muted">of @Model.TotalEmployees total</small>
+                <span class="text-muted small">Organization Admins</span>
+                <h3 class="fw-bold mb-0 mt-1 text-danger">@Model.TotalAdmins</h3>
+                <small class="text-muted">@Model.BlockedUsers blocked</small>
             </div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
             <div class="card p-3 h-100">
-                <span class="text-muted small">Pending Leaves</span>
-                <h3 class="fw-bold mb-0 mt-1 text-warning">@Model.PendingLeaves</h3>
-                <small class="text-muted">@Model.TotalLeaveTypes leave types</small>
+                <span class="text-muted small">Client HRs</span>
+                <h3 class="fw-bold mb-0 mt-1 text-primary">@Model.TotalHrUsers</h3>
+                <small class="text-muted">managed by org admins</small>
             </div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
             <div class="card p-3 h-100">
-                <span class="text-muted small">Payrolls / Inquiries</span>
-                <h3 class="fw-bold mb-0 mt-1 text-info">@Model.TotalPayrolls</h3>
-                <small class="text-muted">@Model.TotalContactMessages inquiries</small>
+                <span class="text-muted small">Total Workforce</span>
+                <h3 class="fw-bold mb-0 mt-1 text-success">@Model.TotalEmployees</h3>
+                <small class="text-muted">@Model.TotalEmployeeUsers portal logins</small>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card p-3 h-100">
+                <span class="text-muted small">Contact Inquiries</span>
+                <h3 class="fw-bold mb-0 mt-1 text-info">@Model.TotalContactMessages</h3>
+                <small class="text-muted">website leads</small>
             </div>
         </div>
     </div>
 
-    <!-- 9 Super Admin Responsibility Modules -->
+    <!-- Owner Governance Modules -->
     <div class="row g-3 mb-4">
         <div class="col-md-4 col-lg-3 col-6">
-            <a asp-action="Admins" class="card p-3 text-decoration-none text-dark h-100">
-                <div class="fw-bold"><i class="bi bi-person-workspace me-2 text-danger"></i>Manage Admins</div>
-                <small class="text-muted mt-1">Create, Edit, Delete &amp; Block/Unblock Admins</small>
+            <a asp-action="SuperAdmins" class="card p-3 text-decoration-none text-dark h-100">
+                <div class="fw-bold"><i class="bi bi-shield-lock-fill me-2 text-dark"></i>SuperAdmin Owners</div>
+                <small class="text-muted mt-1">Create &amp; manage multiple platform owner accounts</small>
             </a>
         </div>
         <div class="col-md-4 col-lg-3 col-6">
-            <a asp-action="Hrs" class="card p-3 text-decoration-none text-dark h-100">
-                <div class="fw-bold"><i class="bi bi-person-badge-fill me-2 text-primary"></i>Manage HR Accounts</div>
-                <small class="text-muted mt-1">Control all HR accounts across companies</small>
+            <a asp-action="Admins" class="card p-3 text-decoration-none text-dark h-100">
+                <div class="fw-bold"><i class="bi bi-person-workspace me-2 text-danger"></i>Client Org Admins</div>
+                <small class="text-muted mt-1">Create, edit, block, or delete client organization Admins</small>
             </a>
         </div>
         <div class="col-md-4 col-lg-3 col-6">
             <a asp-action="Companies" class="card p-3 text-decoration-none text-dark h-100">
-                <div class="fw-bold"><i class="bi bi-buildings-fill me-2" style="color:#9602cb;"></i>All Companies Data</div>
-                <small class="text-muted mt-1">Inspect every company's workforce &amp; payroll</small>
+                <div class="fw-bold"><i class="bi bi-buildings-fill me-2" style="color:#9602cb;"></i>Client Organizations</div>
+                <small class="text-muted mt-1">View subscribed client organizations &amp; license counts</small>
             </a>
         </div>
         <div class="col-md-4 col-lg-3 col-6">
-            <a asp-action="RolesAndPermissions" class="card p-3 text-decoration-none text-dark h-100">
-                <div class="fw-bold"><i class="bi bi-key-fill me-2 text-warning"></i>Roles &amp; Permissions</div>
-                <small class="text-muted mt-1">Assign user roles and module permissions</small>
+            <a asp-action="Invitations" class="card p-3 text-decoration-none text-dark h-100">
+                <div class="fw-bold"><i class="bi bi-envelope-plus-fill me-2 text-primary"></i>Invite Org Admin</div>
+                <small class="text-muted mt-1">Send 48-hour onboarding links to client Admins</small>
             </a>
         </div>
         <div class="col-md-4 col-lg-3 col-6">
@@ -117,58 +117,36 @@
             </a>
         </div>
         <div class="col-md-4 col-lg-3 col-6">
-            <a asp-action="Reports" class="card p-3 text-decoration-none text-dark h-100">
-                <div class="fw-bold"><i class="bi bi-file-earmark-bar-graph-fill me-2 text-success"></i>System Reports</div>
-                <small class="text-muted mt-1">Attendance, leaves, payroll &amp; CSV export</small>
-            </a>
-        </div>
-        <div class="col-md-4 col-lg-3 col-6">
-            <a asp-action="Users" class="card p-3 text-decoration-none text-dark h-100">
-                <div class="fw-bold"><i class="bi bi-people-fill me-2 text-info"></i>All Users Directory</div>
-                <small class="text-muted mt-1">View &amp; manage all SuperAdmin, Admin, HR, Employee</small>
+            <a asp-action="AuditLogs" class="card p-3 text-decoration-none text-dark h-100">
+                <div class="fw-bold"><i class="bi bi-journal-text me-2" style="color:#9602cb;"></i>Security Audit Logs</div>
+                <small class="text-muted mt-1">Track platform logins, blocks &amp; admin changes</small>
             </a>
         </div>
         <div class="col-md-4 col-lg-3 col-6">
             <a asp-action="ContactMessages" class="card p-3 text-decoration-none text-dark h-100">
-                <div class="fw-bold"><i class="bi bi-envelope-paper-fill me-2 text-dark"></i>Contact Inquiries</div>
-                <small class="text-muted mt-1">Review submitted support &amp; contact forms</small>
-            </a>
-        </div>
-        <div class="col-md-4 col-lg-3 col-6">
-            <a asp-action="Invitations" class="card p-3 text-decoration-none text-dark h-100">
-                <div class="fw-bold"><i class="bi bi-envelope-plus-fill me-2 text-primary"></i>Invite HR / Admin</div>
-                <small class="text-muted mt-1">Send 48-hour secure onboarding links</small>
-            </a>
-        </div>
-        <div class="col-md-4 col-lg-3 col-6">
-            <a asp-action="AuditLogs" class="card p-3 text-decoration-none text-dark h-100">
-                <div class="fw-bold"><i class="bi bi-journal-text me-2" style="color:#9602cb;"></i>Security Audit Logs</div>
-                <small class="text-muted mt-1">Track logins, blocks, payroll &amp; role changes</small>
+                <div class="fw-bold"><i class="bi bi-envelope-paper-fill me-2 text-success"></i>Contact Inquiries</div>
+                <small class="text-muted mt-1">Review sales leads &amp; contact messages</small>
             </a>
         </div>
     </div>
 
-    <!-- Admin & HR Accounts Breakdown -->
+    <!-- Client Organization Admins Overview -->
     <div class="card p-3">
         <div class="d-flex justify-content-between align-items-center mb-3">
-            <h5 class="mb-0 fw-bold">Admin &amp; HR Accounts Overview</h5>
-            <div class="d-flex gap-2">
-                <a asp-action="Admins" class="btn btn-sm btn-outline-danger">All Admins</a>
-                <a asp-action="Hrs" class="btn btn-sm btn-outline-primary">All HRs</a>
-            </div>
+            <h5 class="mb-0 fw-bold">Client Organization Admins</h5>
+            <a asp-action="Admins" class="btn btn-sm btn-outline-danger">Manage All Admins</a>
         </div>
 
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
                 <thead>
                     <tr>
-                        <th>Name</th>
-                        <th>Role</th>
-                        <th>Company</th>
+                        <th>Organization</th>
+                        <th>Admin Name</th>
                         <th>Email</th>
                         <th>Status</th>
+                        <th>HRs</th>
                         <th>Employees</th>
-                        <th>Payrolls</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
@@ -176,7 +154,7 @@
                     @if (Model.HrOverviews.Count == 0)
                     {
                         <tr>
-                            <td colspan="8" class="text-center text-muted py-4">No Admin or HR accounts registered yet.</td>
+                            <td colspan="7" class="text-center text-muted py-4">No client organization Admins created yet. Click <strong>Create Client Org Admin</strong> to onboard a company.</td>
                         </tr>
                     }
                     else
@@ -184,11 +162,8 @@
                         @foreach (var item in Model.HrOverviews)
                         {
                             <tr>
-                                <td class="fw-semibold">@item.Name</td>
-                                <td>
-                                    <span class="badge @(item.Role == "Admin" ? "bg-danger" : "bg-primary")">@item.Role</span>
-                                </td>
-                                <td>@item.CompanyName</td>
+                                <td class="fw-semibold">@item.CompanyName</td>
+                                <td>@item.Name</td>
                                 <td>@item.Email</td>
                                 <td>
                                     @if (item.IsBlocked)
@@ -200,11 +175,11 @@
                                         <span class="badge bg-success">Active</span>
                                     }
                                 </td>
+                                <td><span class="badge bg-primary">@item.LeaveTypeCount</span></td>
                                 <td><span class="badge bg-light text-dark border">@item.EmployeeCount</span></td>
-                                <td><span class="badge bg-light text-dark border">@item.PayrollCount</span></td>
                                 <td class="text-nowrap">
-                                    <a asp-action="EditUser" asp-route-id="@item.UserId" asp-route-returnTo="Users" class="btn btn-sm btn-outline-primary">Edit</a>
-                                    <form asp-action="ToggleBlock" asp-route-id="@item.UserId" method="post" class="d-inline">
+                                    <a asp-action="EditUser" asp-route-id="@item.UserId" asp-route-returnTo="Admins" class="btn btn-sm btn-outline-primary">Edit</a>
+                                    <form asp-action="ToggleBlock" asp-route-id="@item.UserId" asp-route-returnTo="Admins" method="post" class="d-inline">
                                         @Html.AntiForgeryToken()
                                         <button type="submit" class="btn btn-sm @(item.IsBlocked ? "btn-outline-success" : "btn-outline-warning")">
                                             @(item.IsBlocked ? "Unblock" : "Block")

@@ -1,0 +1,105 @@
+@model HRAttendanceMVC.Application.DTOs.OrgEmployeeAccountsViewModel
+@{
+    ViewData["Title"] = "Employee Login Accounts";
+}
+
+<div class="container-fluid px-0">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h2 class="mb-0 fw-bold">
+                <i class="bi bi-people-fill me-2" style="color:#9602cb;"></i>Employee Login Accounts (@Model.OrganizationName)
+            </h2>
+            <small class="text-muted">Create, block/unblock, or remove portal login accounts for employees in your organization.</small>
+        </div>
+        <div class="d-flex gap-2">
+            <a asp-action="Index" class="btn btn-secondary">Back</a>
+            <a asp-controller="Employee" asp-action="Index" class="btn btn-outline-primary">Employee Directory</a>
+        </div>
+    </div>
+
+    <div class="card p-4 mb-4 w-100">
+        <h5 class="fw-bold mb-3">Create Employee Portal Login</h5>
+        @if (Model.EmployeesWithoutLogin.Count == 0)
+        {
+            <p class="text-muted mb-0">All active employees in your organization already have login accounts, or add an employee in <a asp-controller="Employee" asp-action="Create">Employees</a> first.</p>
+        }
+        else
+        {
+            <form asp-action="CreateEmployeeAccount" method="post" class="row g-3 align-items-end">
+                @Html.AntiForgeryToken()
+                <div class="col-md-5">
+                    <label class="form-label">Select Active Employee</label>
+                    <select name="EmployeeId" class="form-select" required>
+                        <option value="">-- Choose Employee --</option>
+                        @foreach (var emp in Model.EmployeesWithoutLogin)
+                        {
+                            <option value="@emp.Id">@emp.FullName (@emp.EmployeeCode) - @emp.Email</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label">Initial Password</label>
+                    <input type="password" name="Password" class="form-control" placeholder="Min 8 chars (A-Z, a-z, 0-9)" required />
+                </div>
+                <div class="col-md-2">
+                    <button type="submit" class="btn btn-purple w-100">Create Login</button>
+                </div>
+            </form>
+        }
+    </div>
+
+    <div class="table-responsive card">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Employee</th>
+                    <th>Email</th>
+                    <th>Employee Code</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.EmployeeUsers.Count == 0)
+                {
+                    <tr><td colspan="5" class="text-center text-muted py-4">No employee login accounts created yet.</td></tr>
+                }
+                else
+                {
+                    @foreach (var u in Model.EmployeeUsers)
+                    {
+                        Model.EmployeesByEmail.TryGetValue(u.Email, out var empProfile);
+                        <tr>
+                            <td class="fw-semibold">@(empProfile?.FullName ?? u.Name)</td>
+                            <td>@u.Email</td>
+                            <td><span class="badge bg-light text-dark border">@(empProfile?.EmployeeCode ?? "-")</span></td>
+                            <td>
+                                @if (u.IsBlocked)
+                                {
+                                    <span class="badge bg-dark">Blocked</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-success">Active</span>
+                                }
+                            </td>
+                            <td class="text-nowrap">
+                                <form asp-action="ToggleBlockEmployeeAccount" asp-route-id="@u.Id" method="post" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <button type="submit" class="btn btn-sm @(u.IsBlocked ? "btn-outline-success" : "btn-outline-warning")">
+                                        @(u.IsBlocked ? "Unblock" : "Block")
+                                    </button>
+                                </form>
+                                <form asp-action="DeleteEmployeeAccount" asp-route-id="@u.Id" method="post" class="d-inline"
+                                      onsubmit="return confirm('Delete portal login for @u.Name?');">
+                                    @Html.AntiForgeryToken()
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete Login</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

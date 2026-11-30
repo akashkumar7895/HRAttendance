@@ -1,6 +1,7 @@
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Domain.Enities;
 using HRAttendanceMVC.Domain.Entities;
+using HRAttendanceMVC.Domain.Helpers;
 using HRAttendanceMVC.Infrastructure.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -29,38 +30,28 @@ namespace HRAttendanceMVC.Controllers
         }
 
         private bool IsSuperAdmin => User.IsInRole("SuperAdmin");
+        private bool IsEmployeeRole => User.IsInRole("Employee");
         private int CurrentUserId =>
-            int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
+            PermissionConstants.GetOrganizationScopeId(User) ?? 0;
 
         private bool CanModifyHrRecord(int? hrUserId) =>
-            IsSuperAdmin || (CurrentUserId > 0 && hrUserId == CurrentUserId);
+            !IsSuperAdmin && CurrentUserId > 0 && hrUserId == CurrentUserId;
 
-        private async Task<int?> GetEffectiveHrUserIdAsync()
+        private Task<int?> GetEffectiveHrUserIdAsync()
         {
             if (User.IsInRole("SuperAdmin"))
             {
-                return null;
+                return Task.FromResult<int?>(null);
             }
             if (User.IsInRole("Admin") || User.IsInRole("HR"))
             {
-                if (int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) && id > 0)
-                    return id;
+                return Task.FromResult(PermissionConstants.GetOrganizationScopeId(User));
             }
-            else if (User.IsInRole("Employee"))
+            if (CurrentUserId > 0)
             {
-                var email = User.FindFirst(ClaimTypes.Email)?.Value;
-                if (!string.IsNullOrEmpty(email))
-                {
-                    var emp = await _context.Employees.FirstOrDefaultAsync(e => e.Email.ToLower() == email.ToLower());
-                    if (emp != null && emp.HrUserId > 0)
-                        return emp.HrUserId;
-                }
+                return Task.FromResult<int?>(CurrentUserId);
             }
-            else if (CurrentUserId > 0)
-            {
-                return CurrentUserId;
-            }
-            return null;
+            return Task.FromResult<int?>(null);
         }
 
 
@@ -245,6 +236,7 @@ namespace HRAttendanceMVC.Controllers
 
         public IActionResult HrHelp()
         {
+            if (IsEmployeeRole) return Forbid();
             ViewBag.Title = "HR Help & Support Center";
             ViewBag.Subtitle = "Everything you need to manage attendance, employees, leaves, and payroll";
             ViewBag.Description = "Find instant answers, step-by-step guides, troubleshooting tips, and connect with our dedicated HR support team.";
@@ -256,6 +248,7 @@ namespace HRAttendanceMVC.Controllers
 
         public IActionResult Videos()
         {
+            if (IsEmployeeRole) return Forbid();
             ViewBag.Title = "HR Video Tutorials & Demos";
             ViewBag.Subtitle = "Learn HR Management Systems through Interactive Video Walkthroughs";
             ViewBag.Description = "Watch comprehensive video guides explaining how Human Resource Management Systems work, streamline daily attendance, approve leaves, and calculate monthly payroll.";
@@ -273,17 +266,17 @@ namespace HRAttendanceMVC.Controllers
         [Route("Footer/Engage")]
         public async Task<IActionResult> Engage()
         {
+            if (IsEmployeeRole) return Forbid();
             ViewBag.Title = "Engage – Activities, News & Events";
             ViewBag.Subtitle = "Company Announcements, Events Calendar, Celebrations & Team Activities";
             ViewBag.Description = "Stay connected with workplace announcements, holiday calendar, employee birthdays, work anniversaries, and employee engagement activities.";
             ViewBag.Theme = "purple";
             ViewBag.PageType = "engage";
 
-            var isSuperAdmin = User.IsInRole("SuperAdmin");
             var isAuthenticated = User.Identity?.IsAuthenticated == true;
             var hrId = await GetEffectiveHrUserIdAsync();
 
-            if (!isAuthenticated || (!isSuperAdmin && (!hrId.HasValue || hrId.Value <= 0)))
+            if (!isAuthenticated || !hrId.HasValue || hrId.Value <= 0)
             {
                 ViewBag.Announcements = new List<CompanyAnnouncement>();
                 ViewBag.CompanyEvents = new List<CompanyEvent>();
@@ -346,7 +339,7 @@ namespace HRAttendanceMVC.Controllers
         // =====================================================
         // ANNOUNCEMENT ACTIONS (HR)
         // =====================================================
-        [Authorize(Roles = "SuperAdmin,Admin,HR")]
+        [Authorize(Roles = "Admin,HR")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddAnnouncement(string title, string category, string content)
@@ -371,7 +364,7 @@ namespace HRAttendanceMVC.Controllers
             return RedirectToAction(nameof(Engage));
         }
 
-        [Authorize(Roles = "SuperAdmin,Admin,HR")]
+        [Authorize(Roles = "Admin,HR")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteAnnouncement(int id)
@@ -389,7 +382,7 @@ namespace HRAttendanceMVC.Controllers
         // =====================================================
         // EVENT / HOLIDAY ACTIONS (HR)
         // =====================================================
-        [Authorize(Roles = "SuperAdmin,Admin,HR")]
+        [Authorize(Roles = "Admin,HR")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddEvent(string title, string eventType, string? subType, DateTime eventDate, string? location, string? description)
@@ -415,7 +408,7 @@ namespace HRAttendanceMVC.Controllers
             return RedirectToAction(nameof(Engage));
         }
 
-        [Authorize(Roles = "SuperAdmin,Admin,HR")]
+        [Authorize(Roles = "Admin,HR")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteEvent(int id)
@@ -430,7 +423,7 @@ namespace HRAttendanceMVC.Controllers
             return RedirectToAction(nameof(Engage));
         }
 
-        [Authorize]
+        [Authorize(Roles = "SuperAdmin,Admin,HR")]
         [HttpPost]
         public async Task<IActionResult> ToggleEventRsvp(int id)
         {
@@ -447,7 +440,7 @@ namespace HRAttendanceMVC.Controllers
         // =====================================================
         // CELEBRATION ACTIONS (HR)
         // =====================================================
-        [Authorize(Roles = "SuperAdmin,Admin,HR")]
+        [Authorize(Roles = "Admin,HR")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddCelebration(string employeeName, string celebrationType, string? department, string? designation, DateTime celebrationDate, int? yearsOfService)
@@ -473,7 +466,7 @@ namespace HRAttendanceMVC.Controllers
             return RedirectToAction(nameof(Engage));
         }
 
-        [Authorize(Roles = "SuperAdmin,Admin,HR")]
+        [Authorize(Roles = "Admin,HR")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteCelebration(int id)
@@ -491,7 +484,7 @@ namespace HRAttendanceMVC.Controllers
         // =====================================================
         // ACTIVITY POST ACTIONS (HR / USER)
         // =====================================================
-        [Authorize]
+        [Authorize(Roles = "SuperAdmin,Admin,HR")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddPost(string content, string? category)
@@ -515,7 +508,7 @@ namespace HRAttendanceMVC.Controllers
             return RedirectToAction(nameof(Engage));
         }
 
-        [Authorize(Roles = "SuperAdmin,Admin,HR")]
+        [Authorize(Roles = "Admin,HR")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeletePost(int id)
@@ -530,7 +523,7 @@ namespace HRAttendanceMVC.Controllers
             return RedirectToAction(nameof(Engage));
         }
 
-        [Authorize]
+        [Authorize(Roles = "SuperAdmin,Admin,HR")]
         [HttpPost]
         public async Task<IActionResult> LikePost(int id)
         {
@@ -552,17 +545,17 @@ namespace HRAttendanceMVC.Controllers
         [Route("OnboardingOffboarding")]
         public async Task<IActionResult> OnboardingOffboarding()
         {
+            if (IsEmployeeRole) return Forbid();
             ViewBag.Title = "Employee Onboarding & Offboarding";
             ViewBag.Subtitle = "Seamless Employee Lifecycle Management: New Hire Provisioning & Exit Clearance";
             ViewBag.Description = "Manage new joiner onboarding checklists, document verification, asset handover, department clearances, and full-and-final exit settlements.";
             ViewBag.Theme = "purple";
             ViewBag.PageType = "onboardingoffboarding";
 
-            var isSuperAdmin = User.IsInRole("SuperAdmin");
             var isAuthenticated = User.Identity?.IsAuthenticated == true;
             var hrId = await GetEffectiveHrUserIdAsync();
 
-            if (!isAuthenticated || (!isSuperAdmin && (!hrId.HasValue || hrId.Value <= 0)))
+            if (!isAuthenticated || !hrId.HasValue || hrId.Value <= 0)
             {
                 ViewBag.Onboardings = new List<OnboardingRecord>();
                 ViewBag.Offboardings = new List<OffboardingRecord>();
@@ -609,7 +602,7 @@ namespace HRAttendanceMVC.Controllers
             return View("OnboardingOffboarding");
         }
 
-        [Authorize(Roles = "SuperAdmin,Admin,HR")]
+        [Authorize(Roles = "Admin,HR")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddOnboarding(OnboardingRecord record)
@@ -630,7 +623,7 @@ namespace HRAttendanceMVC.Controllers
             return RedirectToAction(nameof(OnboardingOffboarding));
         }
 
-        [Authorize(Roles = "SuperAdmin,Admin,HR")]
+        [Authorize(Roles = "Admin,HR")]
         [HttpPost]
         public async Task<IActionResult> ToggleOnboardingTask(int id, string taskKey)
         {
@@ -672,7 +665,7 @@ namespace HRAttendanceMVC.Controllers
             });
         }
 
-        [Authorize(Roles = "SuperAdmin,Admin,HR")]
+        [Authorize(Roles = "Admin,HR")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> CompleteOnboarding(int id, bool createEmployeeRecord = true)
@@ -722,7 +715,7 @@ namespace HRAttendanceMVC.Controllers
             return RedirectToAction(nameof(OnboardingOffboarding));
         }
 
-        [Authorize(Roles = "SuperAdmin,Admin,HR")]
+        [Authorize(Roles = "Admin,HR")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteOnboarding(int id)
@@ -737,7 +730,7 @@ namespace HRAttendanceMVC.Controllers
             return RedirectToAction(nameof(OnboardingOffboarding));
         }
 
-        [Authorize(Roles = "SuperAdmin,Admin,HR")]
+        [Authorize(Roles = "Admin,HR")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddOffboarding(OffboardingRecord record)
@@ -770,7 +763,7 @@ namespace HRAttendanceMVC.Controllers
             return RedirectToAction(nameof(OnboardingOffboarding));
         }
 
-        [Authorize(Roles = "SuperAdmin,Admin,HR")]
+        [Authorize(Roles = "Admin,HR")]
         [HttpPost]
         public async Task<IActionResult> ToggleOffboardingClearance(int id, string clearanceKey)
         {
@@ -812,7 +805,7 @@ namespace HRAttendanceMVC.Controllers
             });
         }
 
-        [Authorize(Roles = "SuperAdmin,Admin,HR")]
+        [Authorize(Roles = "Admin,HR")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> CompleteOffboarding(int id, bool deactivateEmployee = true)
@@ -843,7 +836,7 @@ namespace HRAttendanceMVC.Controllers
             return RedirectToAction(nameof(OnboardingOffboarding));
         }
 
-        [Authorize(Roles = "SuperAdmin,Admin,HR")]
+        [Authorize(Roles = "Admin,HR")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteOffboarding(int id)
@@ -871,6 +864,7 @@ namespace HRAttendanceMVC.Controllers
 
         public IActionResult Customers()
         {
+            if (IsEmployeeRole) return Forbid();
             return Page(
                 "Customers",
                 "Trusted by Growing Organizations",

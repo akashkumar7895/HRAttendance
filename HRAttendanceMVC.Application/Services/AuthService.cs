@@ -13,12 +13,23 @@ namespace HRAttendanceMVC.Application.Services
         private static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
 
         private readonly IUserRepository _userRepository;
+        private readonly IEmployeeRepository? _employeeRepository;
         private readonly TimeProvider _timeProvider;
 
-        public AuthService(IUserRepository userRepository, TimeProvider? timeProvider = null)
+        public AuthService(
+            IUserRepository userRepository,
+            TimeProvider? timeProvider = null,
+            IEmployeeRepository? employeeRepository = null)
         {
             _userRepository = userRepository;
             _timeProvider = timeProvider ?? TimeProvider.System;
+            _employeeRepository = employeeRepository;
+        }
+
+        private static string NormalizeName(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+            return string.Join(' ', value.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         }
 
         public async Task<User?> LoginAsync(LoginDto loginDto, CancellationToken cancellationToken = default)
@@ -97,6 +108,21 @@ namespace HRAttendanceMVC.Application.Services
                 await _userRepository.UpdateUserAsync(user, cancellationToken);
             }
 
+            if (string.Equals(user.Role, DomainStatusNames.RoleEmployee, StringComparison.OrdinalIgnoreCase)
+                && _employeeRepository != null)
+            {
+                var employee = await _employeeRepository.GetByEmailAsync(user.Email, cancellationToken);
+                if (employee == null || !employee.IsActive)
+                {
+                    return new AuthLoginResult
+                    {
+                        IsSuccess = false,
+                        User = user,
+                        ErrorMessage = "Your account is not registered or active in HR Employee records. Please contact HR."
+                    };
+                }
+            }
+
             return new AuthLoginResult
             {
                 IsSuccess = true,
@@ -119,19 +145,49 @@ namespace HRAttendanceMVC.Application.Services
                 return (false, "This email is already registered.");
             }
 
+            var effectiveRole = string.IsNullOrWhiteSpace(signupDto.Role)
+                ? DomainStatusNames.RoleEmployee
+                : signupDto.Role;
+
+            var canonicalName = signupDto.Name.Trim();
+            var resolvedCompany = string.IsNullOrWhiteSpace(signupDto.CompanyName)
+                ? null
+                : signupDto.CompanyName.Trim();
+            int? resolvedOrgAdminId = null;
+
+            if (string.Equals(effectiveRole, DomainStatusNames.RoleEmployee, StringComparison.OrdinalIgnoreCase)
+                && _employeeRepository != null)
+            {
+                var employee = await _employeeRepository.GetByEmailAsync(normalizedEmail, cancellationToken);
+                if (employee == null || !employee.IsActive)
+                {
+                    return (false, "Signup is only allowed for active employees registered under HR. Please ask HR to add your email first.");
+                }
+
+                if (!string.Equals(NormalizeName(canonicalName), NormalizeName(employee.FullName), StringComparison.OrdinalIgnoreCase))
+                {
+                    return (false, "Your entered Name does not match the HR Employee record for this Email. Please enter the exact name added by HR.");
+                }
+
+                canonicalName = employee.FullName.Trim();
+                resolvedOrgAdminId = employee.HrUserId > 0 ? employee.HrUserId : null;
+                if (string.IsNullOrWhiteSpace(resolvedCompany) && employee.HrUserId > 0)
+                {
+                    var hrUser = await _userRepository.GetByIdAsync(employee.HrUserId, cancellationToken);
+                    resolvedCompany = hrUser?.CompanyName;
+                }
+            }
+
             string passwordHash = BCrypt.Net.BCrypt.HashPassword(signupDto.Password);
 
             var newUser = new User
             {
-                Name = signupDto.Name.Trim(),
+                Name = canonicalName,
                 Email = normalizedEmail,
                 PasswordHash = passwordHash,
-                Role = string.IsNullOrWhiteSpace(signupDto.Role)
-                    ? DomainStatusNames.RoleEmployee
-                    : signupDto.Role,
-                CompanyName = string.IsNullOrWhiteSpace(signupDto.CompanyName)
-                    ? null
-                    : signupDto.CompanyName.Trim(),
+                Role = effectiveRole,
+                CompanyName = resolvedCompany,
+                OrganizationAdminId = resolvedOrgAdminId,
                 IsBlocked = false,
                 CreatedAt = _timeProvider.GetUtcNow().UtcDateTime,
                 SecurityStamp = Guid.NewGuid().ToString("N")

@@ -9,14 +9,22 @@
     int totalCount = ViewBag.TotalCount ?? (Model?.Count() ?? 0);
     int presentCount = ViewBag.PresentCount ?? 0;
     int absentCount = ViewBag.AbsentCount ?? 0;
+    bool isEmployeeRole = User.IsInRole("Employee");
+    bool isHrOrAdmin = User.IsInRole("HR") || User.IsInRole("Admin");
+    TimeSpan officeEndTime = ViewBag.OfficeEndTime is TimeSpan ts ? ts : new TimeSpan(18, 30, 0);
+    DateTime serverNow = ViewBag.ServerNow is DateTime sn ? sn : HRAttendanceMVC.Domain.Helpers.TimeHelper.Now;
+    string officeEndLabel = DateTime.Today.Add(officeEndTime).ToString("hh:mm tt");
     
     string monthName;
+    DateTime defaultFromDate;
     try
     {
-        monthName = new DateTime(selectedYear, selectedMonth, 1).ToString("MMMM");
+        defaultFromDate = new DateTime(selectedYear, selectedMonth, 1);
+        monthName = defaultFromDate.ToString("MMMM");
     }
     catch
     {
+        defaultFromDate = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
         monthName = DateTime.Today.ToString("MMMM");
     }
 }
@@ -186,6 +194,26 @@
                     </a>
                 </div>
             </form>
+
+            <!-- From - To CSV (Excel) Export Bar -->
+            <hr class="my-3" />
+            <form method="get" asp-action="ExportCsv" class="row g-2 align-items-end">
+                <input type="hidden" name="search" value="@search" />
+                <input type="hidden" name="status" value="@status" />
+                <div class="col-6 col-md-3">
+                    <label class="form-label small fw-semibold text-muted mb-1">From Date</label>
+                    <input type="date" name="fromDate" value="@defaultFromDate.ToString("yyyy-MM-dd")" class="form-control form-control-sm" required />
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label small fw-semibold text-muted mb-1">To Date</label>
+                    <input type="date" name="toDate" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control form-control-sm" required />
+                </div>
+                <div class="col-12 col-md-6 d-flex justify-content-md-end">
+                    <button type="submit" class="btn btn-success btn-sm px-3 fw-semibold">
+                        <i class="fa-solid fa-download me-1"></i> From - To CSV
+                    </button>
+                </div>
+            </form>
         </div>
     </div>
 
@@ -347,9 +375,55 @@
                                         @(string.IsNullOrWhiteSpace(x.Remarks) ? "-" : x.Remarks)
                                     </span>
                                 </td>
-                                <td>
-                                    <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
-                                    <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('Delete attendance?');">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button></form>
+                                <td class="text-nowrap">
+                                    @if (isEmployeeRole)
+                                    {
+                                        bool isAfterCutoff = x.AttendanceDate.Date < serverNow.Date || (x.AttendanceDate.Date == serverNow.Date && serverNow.TimeOfDay > officeEndTime);
+                                        bool canEdit = !isAfterCutoff || x.AllowEmployeeEdit;
+                                        bool canDelete = !isAfterCutoff;
+
+                                        if (canEdit)
+                                        {
+                                            <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
+                                            if (isAfterCutoff && x.AllowEmployeeEdit)
+                                            {
+                                                <span class="badge bg-info-subtle text-info border border-info-subtle ms-1">HR Permitted</span>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Locked after office hours (@officeEndLabel). Contact HR for edit permission.">
+                                                <i class="fa-solid fa-lock me-1"></i>Edit
+                                            </button>
+                                        }
+
+                                        if (canDelete)
+                                        {
+                                            <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('Delete attendance?');">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button></form>
+                                        }
+                                        else
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Cannot delete attendance after office hours (@officeEndLabel).">
+                                                Delete
+                                            </button>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
+                                        @if (isHrOrAdmin)
+                                        {
+                                            <form asp-action="ToggleEmployeeEditPermission" asp-route-id="@x.Id" method="post" class="d-inline">
+                                                @Html.AntiForgeryToken()
+                                                <button type="submit"
+                                                        class="btn btn-sm @(x.AllowEmployeeEdit ? "btn-info text-white" : "btn-outline-info")"
+                                                        title="@(x.AllowEmployeeEdit ? "Click to revoke employee edit permission" : "Allow employee to edit after office hours")">
+                                                    @(x.AllowEmployeeEdit ? "Edit Permitted" : "Allow Edit")
+                                                </button>
+                                            </form>
+                                        }
+                                        <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('Delete attendance?');">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button></form>
+                                    }
                                 </td>
                             </tr>
                             index++;

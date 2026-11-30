@@ -20,7 +20,7 @@
                     <td>@x.TotalDays</td>
                     <td>
                         <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
-                        <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('Delete this leave type?');">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button></form>
+                        <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('@(User.IsInRole("SuperAdmin") || User.IsInRole("Admin") ? "Delete this leave type and any linked leave requests?" : "Delete this leave type?")');">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button></form>
                     </td>
                 </tr>
             }

@@ -119,10 +119,17 @@ public class AppDbContext : DbContext
             entity.Property(x => x.Deductions).HasColumnType("decimal(18,2)");
             entity.Property(x => x.Status).HasMaxLength(20).IsRequired();
             entity.Property(x => x.Remarks).HasMaxLength(500);
+            entity.Property(x => x.CustomFieldsJson).HasColumnType("nvarchar(max)");
             entity.Property(x => x.RowVersion).IsRowVersion();
 
             entity.Ignore(x => x.NetSalary);
             entity.Ignore(x => x.MonthName);
+            entity.Ignore(x => x.SlipNo);
+            entity.Ignore(x => x.CustomFields);
+            entity.Ignore(x => x.CustomEarningsTotal);
+            entity.Ignore(x => x.CustomDeductionsTotal);
+            entity.Ignore(x => x.TotalEarnings);
+            entity.Ignore(x => x.TotalDeductions);
         });
 
         modelBuilder.Entity<SystemSetting>(entity =>

@@ -34,6 +34,8 @@ namespace HRAttendanceMVC.Domain.Entities
 
         public int? CreatedByUserId { get; set; }
 
+        public int? OrganizationAdminId { get; set; }
+
         public int FailedLoginAttempts { get; set; } = 0;
 
         public DateTime? LockoutEndUtc { get; set; }

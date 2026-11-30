@@ -50,13 +50,13 @@
                     @* </li> *@
 
 
-                    @if (User.IsInRole("SuperAdmin") || User.IsInRole("Admin") || User.IsInRole("HR") || User.IsInRole("Employee"))
+                    @if (User.IsInRole("Admin") || User.IsInRole("HR") || User.IsInRole("Employee"))
                     {
                     <li class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle color_pink" href="javascript:void(0);" role="button" aria-expanded="false">Product</a>
 
                         <ul class="dropdown-menu">
-                            @if (User.IsInRole("SuperAdmin") || User.IsInRole("Admin") || User.IsInRole("HR"))
+                            @if (User.IsInRole("Admin") || User.IsInRole("HR"))
                             {
                                 @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees))
                                 {
@@ -95,21 +95,33 @@
                     </li>
                     }
 
+                    @if (User.IsInRole("Admin"))
+                    {
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle color_pink fw-semibold" href="javascript:void(0);" role="button" aria-expanded="false">Organization</a>
+                        <ul class="dropdown-menu">
+                            <li><a class="dropdown-item" asp-controller="Admin" asp-action="Index">Admin Panel</a></li>
+                            <li><a class="dropdown-item" asp-controller="Admin" asp-action="Hrs">Manage HRs</a></li>
+                            <li><a class="dropdown-item" asp-controller="Admin" asp-action="CreateHr">Create HR</a></li>
+                            <li><a class="dropdown-item" asp-controller="Admin" asp-action="Invitations">Invite HR</a></li>
+                            <li><hr class="dropdown-divider" /></li>
+                            <li><a class="dropdown-item" asp-controller="Admin" asp-action="EmployeeAccounts">Employee Logins</a></li>
+                        </ul>
+                    </li>
+                    }
+
                     @if (User.IsInRole("SuperAdmin"))
                     {
                     <li class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle color_pink fw-semibold" href="javascript:void(0);" role="button" aria-expanded="false">Super Admin</a>
                         <ul class="dropdown-menu">
-                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Index">Control Panel</a></li>
-                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Admins">Manage Admins</a></li>
-                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Hrs">Manage HR Accounts</a></li>
-                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Companies">All Companies Data</a></li>
-                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="RolesAndPermissions">Roles &amp; Permissions</a></li>
-                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Settings">System Settings</a></li>
-                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Reports">System Reports</a></li>
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Index">Owner Control Panel</a></li>
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="SuperAdmins">Manage SuperAdmins</a></li>
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Admins">Client Org Admins</a></li>
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Companies">Client Organizations</a></li>
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Invitations">Invite Org Admin</a></li>
                             <li><hr class="dropdown-divider" /></li>
-                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Users">All Users Directory</a></li>
-                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Invitations">Invite HR / Admin</a></li>
+                            <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="Settings">System Settings</a></li>
                             <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="AuditLogs">Security Audit Logs</a></li>
                             <li><a class="dropdown-item" asp-controller="SuperAdmin" asp-action="ContactMessages">Contact Inquiries</a></li>
                         </ul>
@@ -141,6 +153,8 @@
                     @*     </ul> *@
                     @* </li> *@
 
+                    @if (!User.IsInRole("Employee"))
+                    {
                     <!-- HR Customers Dropdown -->
                     <li class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle color_pink" href="javascript:void(0);" role="button" aria-expanded="false">
@@ -154,12 +168,16 @@
                             <li><a class="dropdown-item" asp-controller="Footer" asp-action="OnboardingOffboarding">Onboarding / Offboarding</a></li>
                         </ul>
                     </li>
+                    }
 
                     <!-- Company Dropdown -->
                     <li class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle color_pink" href="javascript:void(0);" role="button" aria-expanded="false">Company</a>
                         <ul class="dropdown-menu">
-                            <li><a class="dropdown-item" asp-controller="Footer" asp-action="Engage">Engage</a></li>
+                            @if (!User.IsInRole("Employee"))
+                            {
+                                <li><a class="dropdown-item" asp-controller="Footer" asp-action="Engage">Engage</a></li>
+                            }
                             <li><a class="dropdown-item" asp-controller="Footer" asp-action="About">About</a></li>
                             @* <li><a class="dropdown-item" asp-controller="Footer" asp-action="Customers">Customers</a></li> *@
                             @* <li><a class="dropdown-item" asp-controller="Footer" asp-action="Partners">Partners</a></li> *@
@@ -251,8 +269,10 @@
     <main class="container p-4">
         @RenderBody()
 
-        <footer class="footer-section">
+        <footer class="footer-section @(User.Identity?.IsAuthenticated == true ? "footer-compact" : "")">
 
+            @if (User.Identity?.IsAuthenticated != true)
+            {
             <div class="footer-grid">
 
                 <!-- Product -->
@@ -473,6 +493,7 @@
                 </div>
 
             </div>
+            }
 
 
             <!-- Footer Bottom -->

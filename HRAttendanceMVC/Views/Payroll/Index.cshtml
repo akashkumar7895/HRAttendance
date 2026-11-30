@@ -54,7 +54,7 @@ else
         <div class="col-md-3">
             <div class="card border-0 shadow-sm text-center py-3">
                 <div class="text-success fs-3 fw-bold">
-                    ₹@Model.Sum(p => p.BasicSalary + p.HRA + p.OtherAllowances - p.Deductions).ToString("N0")
+                    ₹@Model.Sum(p => p.NetSalary).ToString("N0")
                 </div>
                 <div class="text-muted small">Total Net Salary</div>
             </div>
@@ -70,6 +70,7 @@ else
                 <thead class="table-light">
                     <tr>
                         <th>#</th>
+                        <th>Slip No</th>
                         <th>Employee</th>
                         <th>Month / Year</th>
                         <th class="text-end">Basic</th>
@@ -85,12 +86,29 @@ else
                     @{ int i = 1; }
                     @foreach (var p in Model)
                     {
-                        decimal net = p.BasicSalary + p.HRA + p.OtherAllowances - p.Deductions;
+                        decimal net = p.NetSalary;
+                        decimal totalAllowances = p.OtherAllowances + p.CustomEarningsTotal;
+                        decimal totalDeductions = p.Deductions + p.CustomDeductionsTotal;
                         <tr>
                             <td class="text-muted">@(i++)</td>
                             <td>
+                                <span class="badge bg-success-subtle text-success border border-success-subtle font-monospace">@p.SlipNo</span>
+                            </td>
+                            <td>
                                 <div class="fw-semibold">@p.Employee?.FullName</div>
                                 <small class="text-muted">@p.Employee?.EmployeeCode</small>
+                                @if (p.CustomFields.Count > 0)
+                                {
+                                    <div class="d-flex flex-wrap gap-1 mt-1">
+                                        @foreach (var cf in p.CustomFields)
+                                        {
+                                            bool isDed = string.Equals(cf.Type, "Deduction", StringComparison.OrdinalIgnoreCase);
+                                            <span class="badge @(isDed ? "bg-danger-subtle text-danger border border-danger-subtle" : "bg-success-subtle text-success border border-success-subtle")" style="font-size: 0.7rem;">
+                                                @(isDed ? "-" : "+") @cf.Name: ₹@cf.Amount.ToString("N0")
+                                            </span>
+                                        }
+                                    </div>
+                                }
                             </td>
                             <td>
                                 <span class="badge bg-light text-dark border">
@@ -99,8 +117,8 @@ else
                             </td>
                             <td class="text-end">₹@p.BasicSalary.ToString("N2")</td>
                             <td class="text-end">₹@p.HRA.ToString("N2")</td>
-                            <td class="text-end">₹@p.OtherAllowances.ToString("N2")</td>
-                            <td class="text-end text-danger">-₹@p.Deductions.ToString("N2")</td>
+                            <td class="text-end">₹@totalAllowances.ToString("N2")</td>
+                            <td class="text-end text-danger">-₹@totalDeductions.ToString("N2")</td>
                             <td class="text-end fw-bold text-success">₹@net.ToString("N2")</td>
                             <td class="text-center">
                                 @if (p.Status == "Paid")
@@ -120,13 +138,25 @@ else
                                        title="View Slip">
                                         <i class="bi bi-eye"></i>
                                     </a>
-                                    <a class="btn btn-sm btn-outline-danger"
-                                       asp-action="Details"
-                                       asp-route-id="@p.Id"
-                                       asp-route-download="true"
-                                       title="Download Payslip as PDF">
-                                        <i class="bi bi-file-earmark-pdf"></i>
-                                    </a>
+                                    @if (p.Status == "Paid")
+                                    {
+                                        <a class="btn btn-sm btn-outline-danger"
+                                           asp-action="Details"
+                                           asp-route-id="@p.Id"
+                                           asp-route-download="true"
+                                           title="Download Payslip as PDF">
+                                            <i class="bi bi-file-earmark-pdf"></i>
+                                        </a>
+                                    }
+                                    else
+                                    {
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-secondary"
+                                                disabled
+                                                title="Salary is Pending. Mark as Paid to download payslip.">
+                                            <i class="bi bi-file-earmark-pdf"></i>
+                                        </button>
+                                    }
                                     <a class="btn btn-sm btn-outline-primary"
                                        asp-action="Edit"
                                        asp-route-id="@p.Id"

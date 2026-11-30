@@ -66,5 +66,33 @@ namespace HRAttendanceMVC.Domain.Helpers
             var perms = ParsePermissions(permClaim, role);
             return perms.Contains(permission);
         }
+
+        public static int ResolveOrganizationId(string? role, int userId, int? organizationAdminId, int? createdByUserId = null)
+        {
+            if (string.Equals(role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
+                return 0;
+
+            if (string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase))
+                return organizationAdminId ?? userId;
+
+            if (string.Equals(role, "HR", StringComparison.OrdinalIgnoreCase))
+                return organizationAdminId ?? createdByUserId ?? userId;
+
+            return organizationAdminId ?? 0;
+        }
+
+        public static int? GetOrganizationScopeId(ClaimsPrincipal user)
+        {
+            if (user.IsInRole("SuperAdmin"))
+                return null;
+
+            if (int.TryParse(user.FindFirst("OrgId")?.Value, out var orgId) && orgId > 0)
+                return orgId;
+
+            if (int.TryParse(user.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var userId) && userId > 0)
+                return userId;
+
+            return null;
+        }
     }
 }

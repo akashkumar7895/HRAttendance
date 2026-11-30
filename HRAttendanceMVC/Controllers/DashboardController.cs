@@ -1,5 +1,6 @@
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Domain.Enities;
+using HRAttendanceMVC.Domain.Helpers;
 using HRAttendanceMVC.Infrastructure.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -31,18 +32,12 @@ public class DashboardController : Controller
 
         if (User.IsInRole("SuperAdmin"))
         {
-            var summary = await _dashboardService.GetDashboardSummaryAsync(null);
-            ViewBag.Employees = summary.ActiveEmployees;
-            ViewBag.TodayPresent = summary.TodayPresent;
-            ViewBag.TodayAbsent = Math.Max(0, summary.ActiveEmployees - summary.TodayPresent);
-            ViewBag.PendingLeaves = summary.PendingLeaves;
-            ViewBag.TotalLeaveTypes = summary.TotalLeaveTypes;
-            ViewBag.EmployeeData = null; // Punch Station is only for employees
+            return RedirectToAction("Index", "SuperAdmin");
         }
         else if (User.IsInRole("Admin") || User.IsInRole("HR"))
         {
-            int hrId = int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
-            var summary = await _dashboardService.GetDashboardSummaryAsync(hrId > 0 ? hrId : null);
+            int? orgId = PermissionConstants.GetOrganizationScopeId(User);
+            var summary = await _dashboardService.GetDashboardSummaryAsync(orgId);
             ViewBag.Employees = summary.ActiveEmployees;
             ViewBag.TodayPresent = summary.TodayPresent;
             ViewBag.TodayAbsent = Math.Max(0, summary.ActiveEmployees - summary.TodayPresent);

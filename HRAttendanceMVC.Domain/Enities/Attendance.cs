@@ -38,6 +38,8 @@ public class Attendance
     [StringLength(100)]
     public string? DeviceId { get; set; }
 
+    public bool AllowEmployeeEdit { get; set; } = false;
+
     [Timestamp]
     public byte[]? RowVersion { get; set; }
 }

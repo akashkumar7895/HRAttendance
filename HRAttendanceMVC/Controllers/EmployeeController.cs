@@ -1,5 +1,7 @@
+using HRAttendanceMVC.Application.Abstractions;
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Domain.Enities;
+using HRAttendanceMVC.Domain.Enums;
 using HRAttendanceMVC.Domain.Helpers;
 using HRAttendanceMVC.Helpers;
 using Microsoft.AspNetCore.Authorization;
@@ -8,23 +10,45 @@ using System.Security.Claims;
 
 namespace HRAttendanceMVC.Controllers;
 
-[Authorize(Roles = "SuperAdmin,Admin,HR")]
+[Authorize(Roles = "Admin,HR")]
 [RequirePermission(PermissionConstants.Employees)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class EmployeeController : Controller
 {
     private readonly IEmployeeService _employeeService;
     private readonly IAuditLogService _auditLogService;
+    private readonly IUserRepository? _userRepository;
 
-    public EmployeeController(IEmployeeService employeeService, IAuditLogService auditLogService)
+    public EmployeeController(
+        IEmployeeService employeeService,
+        IAuditLogService auditLogService,
+        IUserRepository? userRepository = null)
     {
         _employeeService = employeeService;
         _auditLogService = auditLogService;
+        _userRepository = userRepository;
+    }
+
+    private async Task SyncLinkedEmployeeUserNameAsync(string email, string fullName)
+    {
+        if (_userRepository == null || string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(fullName))
+            return;
+
+        var linkedUser = await _userRepository.GetByEmailAsync(email);
+        if (linkedUser != null
+            && string.Equals(linkedUser.Role, DomainStatusNames.RoleEmployee, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(linkedUser.Name, fullName.Trim(), StringComparison.Ordinal))
+        {
+            linkedUser.Name = fullName.Trim();
+            await _userRepository.UpdateUserAsync(linkedUser);
+        }
     }
 
     private bool IsSuperAdmin => User.IsInRole("SuperAdmin");
-    private int CurrentHrUserId => int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
-    private int? EffectiveHrScopeId => (!IsSuperAdmin && CurrentHrUserId > 0) ? CurrentHrUserId : null;
+    private bool IsAdminOrSuperAdmin => IsSuperAdmin || User.IsInRole("Admin");
+    private int CurrentActorUserId => int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
+    private int CurrentHrUserId => PermissionConstants.GetOrganizationScopeId(User) ?? CurrentActorUserId;
+    private int? EffectiveHrScopeId => PermissionConstants.GetOrganizationScopeId(User);
 
     public async Task<IActionResult> Index()
     {
@@ -56,9 +80,11 @@ public class EmployeeController : Controller
             return View(employee);
         }
 
+        await SyncLinkedEmployeeUserNameAsync(employee.Email, employee.FullName);
+
         await _auditLogService.LogAsync(
             "EmployeeCreated",
-            userId: CurrentHrUserId > 0 ? CurrentHrUserId : null,
+            userId: CurrentActorUserId > 0 ? CurrentActorUserId : null,
             actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
             actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
             entityType: "Employee",
@@ -107,9 +133,11 @@ public class EmployeeController : Controller
             return View(employee);
         }
 
+        await SyncLinkedEmployeeUserNameAsync(employee.Email, employee.FullName);
+
         await _auditLogService.LogAsync(
             "EmployeeUpdated",
-            userId: CurrentHrUserId > 0 ? CurrentHrUserId : null,
+            userId: CurrentActorUserId > 0 ? CurrentActorUserId : null,
             actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
             actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
             entityType: "Employee",
@@ -129,7 +157,7 @@ public class EmployeeController : Controller
         if (employee == null) return NotFound();
         if (!IsSuperAdmin && CurrentHrUserId > 0 && employee.HrUserId != CurrentHrUserId) return NotFound();
 
-        var result = IsSuperAdmin
+        var result = IsAdminOrSuperAdmin
             ? await _employeeService.ForceDeleteEmployeeAsync(id)
             : await _employeeService.DeleteEmployeeAsync(id);
 
@@ -141,7 +169,7 @@ public class EmployeeController : Controller
         {
             await _auditLogService.LogAsync(
                 "EmployeeDeleted",
-                userId: CurrentHrUserId > 0 ? CurrentHrUserId : null,
+                userId: CurrentActorUserId > 0 ? CurrentActorUserId : null,
                 actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
                 actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
                 entityType: "Employee",

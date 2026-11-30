@@ -1,0 +1,181 @@
+@model HRAttendanceMVC.Application.DTOs.OrgAdminDashboardViewModel
+@{
+    ViewData["Title"] = "Organization Admin Panel";
+}
+
+<div class="container-fluid px-0">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <div>
+            <h2 class="mb-1 fw-bold">
+                <i class="bi bi-building-gear me-2" style="color:#9602cb;"></i>@Model.OrganizationName — Admin Control Panel
+            </h2>
+            <small class="text-muted">Manage your organization's HR team, employee accounts, and all HR operations.</small>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a asp-action="CreateHr" class="btn btn-purple">
+                <i class="bi bi-person-plus-fill me-1"></i> Create HR
+            </a>
+            <a asp-action="Invitations" class="btn btn-outline-primary">
+                <i class="bi bi-envelope-plus-fill me-1"></i> Invite HR
+            </a>
+            <a asp-action="EmployeeAccounts" class="btn btn-outline-dark">
+                <i class="bi bi-people-fill me-1"></i> Employee Logins
+            </a>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card p-3 h-100">
+                <span class="text-muted small">HR Accounts</span>
+                <h3 class="fw-bold mb-0 mt-1 text-primary">@Model.TotalHrs</h3>
+                <small class="text-muted">@Model.ActiveHrs active</small>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card p-3 h-100">
+                <span class="text-muted small">Active Employees</span>
+                <h3 class="fw-bold mb-0 mt-1 text-success">@Model.ActiveEmployees</h3>
+                <small class="text-muted">of @Model.TotalEmployees total</small>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card p-3 h-100">
+                <span class="text-muted small">Employee Logins</span>
+                <h3 class="fw-bold mb-0 mt-1" style="color:#9602cb;">@Model.EmployeeLoginsCount</h3>
+                <small class="text-muted">portal users</small>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card p-3 h-100">
+                <span class="text-muted small">Today Present</span>
+                <h3 class="fw-bold mb-0 mt-1 text-info">@Model.TodayPresent</h3>
+                <small class="text-muted">checked in</small>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card p-3 h-100">
+                <span class="text-muted small">Pending Leaves</span>
+                <h3 class="fw-bold mb-0 mt-1 text-warning">@Model.PendingLeaves</h3>
+                <small class="text-muted">awaiting review</small>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="card p-3 h-100">
+                <span class="text-muted small">Payroll Records</span>
+                <h3 class="fw-bold mb-0 mt-1 text-dark">@Model.TotalPayrolls</h3>
+                <small class="text-muted">total slips</small>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-md-4 col-lg-3 col-6">
+            <a asp-action="Hrs" class="card p-3 text-decoration-none text-dark h-100">
+                <div class="fw-bold"><i class="bi bi-person-badge-fill me-2 text-primary"></i>Manage HRs</div>
+                <small class="text-muted mt-1">Create, edit, block, or delete company HR accounts</small>
+            </a>
+        </div>
+        <div class="col-md-4 col-lg-3 col-6">
+            <a asp-action="EmployeeAccounts" class="card p-3 text-decoration-none text-dark h-100">
+                <div class="fw-bold"><i class="bi bi-person-check-fill me-2 text-success"></i>Employee Logins</div>
+                <small class="text-muted mt-1">Create, block, or delete employee portal logins</small>
+            </a>
+        </div>
+        <div class="col-md-4 col-lg-3 col-6">
+            <a asp-controller="Employee" asp-action="Index" class="card p-3 text-decoration-none text-dark h-100">
+                <div class="fw-bold"><i class="bi bi-people-fill me-2" style="color:#9602cb;"></i>Employees Directory</div>
+                <small class="text-muted mt-1">Add, edit, and manage workforce records</small>
+            </a>
+        </div>
+        <div class="col-md-4 col-lg-3 col-6">
+            <a asp-controller="Attendance" asp-action="Index" class="card p-3 text-decoration-none text-dark h-100">
+                <div class="fw-bold"><i class="bi bi-calendar2-check-fill me-2 text-info"></i>Attendance</div>
+                <small class="text-muted mt-1">Daily attendance, biometric &amp; CSV export</small>
+            </a>
+        </div>
+        <div class="col-md-4 col-lg-3 col-6">
+            <a asp-controller="LeaveRequest" asp-action="Index" class="card p-3 text-decoration-none text-dark h-100">
+                <div class="fw-bold"><i class="bi bi-calendar-range-fill me-2 text-warning"></i>Leave Requests</div>
+                <small class="text-muted mt-1">Approve, reject, and manage company leaves</small>
+            </a>
+        </div>
+        <div class="col-md-4 col-lg-3 col-6">
+            <a asp-controller="LeaveType" asp-action="Index" class="card p-3 text-decoration-none text-dark h-100">
+                <div class="fw-bold"><i class="bi bi-tags-fill me-2 text-secondary"></i>Leave Types</div>
+                <small class="text-muted mt-1">Configure leave quotas &amp; policies</small>
+            </a>
+        </div>
+        <div class="col-md-4 col-lg-3 col-6">
+            <a asp-controller="Payroll" asp-action="Index" class="card p-3 text-decoration-none text-dark h-100">
+                <div class="fw-bold"><i class="bi bi-cash-coin me-2 text-success"></i>Payroll &amp; Payslips</div>
+                <small class="text-muted mt-1">Generate salaries, custom fields &amp; payslips</small>
+            </a>
+        </div>
+        <div class="col-md-4 col-lg-3 col-6">
+            <a asp-action="Invitations" class="card p-3 text-decoration-none text-dark h-100">
+                <div class="fw-bold"><i class="bi bi-envelope-plus-fill me-2 text-danger"></i>Invite HR</div>
+                <small class="text-muted mt-1">Send 48-hour HR onboarding links</small>
+            </a>
+        </div>
+    </div>
+
+    <div class="card p-3">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h5 class="mb-0 fw-bold">Organization HR Accounts</h5>
+            <a asp-action="Hrs" class="btn btn-sm btn-outline-primary">View All HRs</a>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Permissions</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.RecentHrs.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="5" class="text-center text-muted py-4">No HR accounts added yet. Click <strong>Create HR</strong> to add your first HR.</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var hr in Model.RecentHrs)
+                        {
+                            var perms = HRAttendanceMVC.Domain.Helpers.PermissionConstants.ParsePermissions(hr.Permissions, hr.Role);
+                            <tr>
+                                <td class="fw-semibold">@hr.Name</td>
+                                <td>@hr.Email</td>
+                                <td><span class="badge bg-light text-dark border">@perms.Count modules</span></td>
+                                <td>
+                                    @if (hr.IsBlocked)
+                                    {
+                                        <span class="badge bg-dark">Blocked</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-success">Active</span>
+                                    }
+                                </td>
+                                <td class="text-nowrap">
+                                    <a asp-action="EditHr" asp-route-id="@hr.Id" class="btn btn-sm btn-outline-primary">Edit</a>
+                                    <form asp-action="ToggleBlockHr" asp-route-id="@hr.Id" method="post" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <button type="submit" class="btn btn-sm @(hr.IsBlocked ? "btn-outline-success" : "btn-outline-warning")">
+                                            @(hr.IsBlocked ? "Unblock" : "Block")
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

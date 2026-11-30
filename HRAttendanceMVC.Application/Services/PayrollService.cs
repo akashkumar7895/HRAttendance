@@ -45,6 +45,7 @@ public class PayrollService : IPayrollService
 
         payroll.CreatedAt = TimeHelper.NowFrom(_timeProvider);
         payroll.Status = DomainStatusNames.PayrollPending;
+        payroll.CustomFieldsJson = Payroll.NormalizeCustomFieldsJson(payroll.CustomFieldsJson);
 
         await _unitOfWork.Payrolls.AddAsync(payroll);
         await _unitOfWork.SaveChangesAsync();
@@ -82,6 +83,7 @@ public class PayrollService : IPayrollService
         existing.OtherAllowances = payroll.OtherAllowances;
         existing.Deductions = payroll.Deductions;
         existing.Remarks = payroll.Remarks;
+        existing.CustomFieldsJson = Payroll.NormalizeCustomFieldsJson(payroll.CustomFieldsJson);
 
         _unitOfWork.Payrolls.Update(existing);
         await _unitOfWork.SaveChangesAsync();

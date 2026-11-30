@@ -1,4 +1,5 @@
 ﻿using System.Security.Claims;
+using HRAttendanceMVC.Application.Abstractions;
 using HRAttendanceMVC.Application.DTOs;
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Domain.Enums;
@@ -17,17 +18,23 @@ namespace HRAttendanceMVC.Controllers
         private readonly ISystemSettingService _systemSettingService;
         private readonly IAuditLogService _auditLogService;
         private readonly IHrInvitationService _invitationService;
+        private readonly IEmployeeService? _employeeService;
+        private readonly IUserRepository? _userRepository;
 
         public AccountController(
             IAuthService authService,
             ISystemSettingService systemSettingService,
             IAuditLogService auditLogService,
-            IHrInvitationService invitationService)
+            IHrInvitationService invitationService,
+            IEmployeeService? employeeService = null,
+            IUserRepository? userRepository = null)
         {
             _authService = authService;
             _systemSettingService = systemSettingService;
             _auditLogService = auditLogService;
             _invitationService = invitationService;
+            _employeeService = employeeService;
+            _userRepository = userRepository;
         }
 
         private string? ClientIp => HttpContext.Connection.RemoteIpAddress?.ToString();
@@ -98,15 +105,34 @@ namespace HRAttendanceMVC.Controllers
             var effectiveRole = string.IsNullOrWhiteSpace(user.Role) ? DomainStatusNames.RoleEmployee : user.Role;
             var effectivePermissions = user.Permissions ?? PermissionConstants.GetDefaultPermissionsForRole(effectiveRole);
             var securityStamp = string.IsNullOrWhiteSpace(user.SecurityStamp) ? "default" : user.SecurityStamp;
+            var effectiveOrgId = PermissionConstants.ResolveOrganizationId(effectiveRole, user.Id, user.OrganizationAdminId, user.CreatedByUserId);
+
+            var displayName = user.Name ?? string.Empty;
+            if (string.Equals(effectiveRole, DomainStatusNames.RoleEmployee, StringComparison.OrdinalIgnoreCase)
+                && _employeeService != null
+                && !string.IsNullOrWhiteSpace(user.Email))
+            {
+                var empProfile = await _employeeService.GetEmployeeByEmailAsync(user.Email);
+                if (empProfile != null && !string.IsNullOrWhiteSpace(empProfile.FullName))
+                {
+                    displayName = empProfile.FullName.Trim();
+                    if (!string.Equals(user.Name, displayName, StringComparison.Ordinal) && _userRepository != null)
+                    {
+                        user.Name = displayName;
+                        await _userRepository.UpdateUserAsync(user, cancellationToken);
+                    }
+                }
+            }
 
             var claims = new List<Claim>
             {
                 new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
-                new Claim(ClaimTypes.Name, user.Name ?? string.Empty),
+                new Claim(ClaimTypes.Name, displayName),
                 new Claim(ClaimTypes.Email, user.Email ?? string.Empty),
                 new Claim(ClaimTypes.Role, effectiveRole),
                 new Claim("Permissions", effectivePermissions),
                 new Claim("CompanyName", user.CompanyName ?? string.Empty),
+                new Claim("OrgId", effectiveOrgId.ToString()),
                 new Claim("SecurityStamp", securityStamp)
             };
 
@@ -132,7 +158,12 @@ namespace HRAttendanceMVC.Controllers
                 ipAddress: ClientIp,
                 cancellationToken: cancellationToken);
 
-            TempData["Success"] = $"Welcome back, {user.Name}";
+            TempData["Success"] = $"Welcome back, {displayName}";
+
+            if (string.Equals(effectiveRole, DomainStatusNames.RoleSuperAdmin, StringComparison.OrdinalIgnoreCase))
+            {
+                return RedirectToAction("Index", "SuperAdmin");
+            }
 
             return RedirectToAction("Index", "Dashboard");
         }

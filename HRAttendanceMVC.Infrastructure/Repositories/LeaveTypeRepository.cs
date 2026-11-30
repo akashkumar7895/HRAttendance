@@ -36,4 +36,17 @@ public class LeaveTypeRepository : Repository<LeaveType>, ILeaveTypeRepository
         if (hrUserId.HasValue) query = query.Where(x => x.HrUserId == hrUserId.Value);
         return await query.CountAsync(cancellationToken);
     }
+
+    public async Task<bool> ForceDeleteWithRequestsAsync(int leaveTypeId, CancellationToken cancellationToken = default)
+    {
+        var leaveType = await Context.LeaveTypes.FirstOrDefaultAsync(l => l.Id == leaveTypeId, cancellationToken);
+        if (leaveType == null) return false;
+
+        var requests = await Context.LeaveRequests.Where(r => r.LeaveTypeId == leaveTypeId).ToListAsync(cancellationToken);
+        if (requests.Count > 0) Context.LeaveRequests.RemoveRange(requests);
+
+        Context.LeaveTypes.Remove(leaveType);
+        await Context.SaveChangesAsync(cancellationToken);
+        return true;
+    }
 }

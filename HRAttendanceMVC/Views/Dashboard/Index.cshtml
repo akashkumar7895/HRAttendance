@@ -31,10 +31,19 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
         <!-- =========================
         STATISTICS
         ========================== -->
+        @{
+            var todayIso = HRAttendanceMVC.Domain.Helpers.TimeHelper.Today.ToString("yyyy-MM-dd");
+            bool canManageEmployees = (User.IsInRole("Admin") || User.IsInRole("HR"))
+                && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees);
+            bool canManageLeaveTypes = (User.IsInRole("Admin") || User.IsInRole("HR"))
+                && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.LeaveTypes);
+        }
         <div class="stats-container" >
 
             <!-- Active Employees -->
-            <div class="stat-box stat-green">
+            <a asp-controller="@(canManageEmployees ? "Employee" : "Attendance")"
+               asp-action="Index"
+               class="stat-box stat-green">
 
                 <div class="stat-icon">
                     <i class="fa-solid fa-users"></i>
@@ -45,11 +54,15 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                     <p>Active Employees</p>
                 </div>
 
-            </div>
+            </a>
 
 
             <!-- Today Present -->
-            <div class="stat-box stat-blue">
+            <a asp-controller="Attendance"
+               asp-action="Index"
+               asp-route-date="@todayIso"
+               asp-route-status="Present"
+               class="stat-box stat-blue">
 
                 <div class="stat-icon">
                     <i class="fa-solid fa-user-check"></i>
@@ -60,9 +73,14 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                     <p>Today Present</p>
                 </div>
 
-            </div>
+            </a>
+
             <!-- Today Absent -->
-            <div class="stat-box stat-red">
+            <a asp-controller="Attendance"
+               asp-action="Index"
+               asp-route-date="@todayIso"
+               asp-route-status="Absent"
+               class="stat-box stat-red">
 
                 <div class="stat-icon">
                     <i class="fa-solid fa-user-xmark"></i>
@@ -73,10 +91,13 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                     <p>Today Absent</p>
                 </div>
 
-            </div>
+            </a>
 
             <!-- Pending Leaves -->
-            <div class="stat-box stat-yellow">
+            <a asp-controller="LeaveRequest"
+               asp-action="Index"
+               asp-route-status="Pending"
+               class="stat-box stat-yellow">
 
                 <div class="stat-icon">
                     <i class="fa-solid fa-calendar-days"></i>
@@ -87,11 +108,13 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                     <p>Pending Leaves</p>
                 </div>
 
-            </div>
+            </a>
 
 
             <!-- Leave Types -->
-            <div class="stat-box stat-purple">
+            <a asp-controller="@(canManageLeaveTypes ? "LeaveType" : "LeaveRequest")"
+               asp-action="@(canManageLeaveTypes ? "Index" : "Create")"
+               class="stat-box stat-purple">
 
                 <div class="stat-icon">
                     <i class="fa-solid fa-file-lines"></i>
@@ -102,7 +125,7 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                     <p>Leave Types</p>
                 </div>
 
-            </div>
+            </a>
 
         </div>
 
@@ -127,7 +150,19 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                     </a>
                 }
 
-                @if ((User.IsInRole("SuperAdmin") || User.IsInRole("Admin") || User.IsInRole("HR")) && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees))
+                @if (User.IsInRole("Admin"))
+                {
+                    <a asp-controller="Admin"
+                       asp-action="Index"
+                       class="primary-action">
+
+                        <i class="fa-solid fa-building-user"></i>
+                        Organization Panel
+
+                    </a>
+                }
+
+                @if ((User.IsInRole("Admin") || User.IsInRole("HR")) && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees))
                 {
                     <a asp-controller="Employee"
                        asp-action="Create"
@@ -367,7 +402,9 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
     <!-- =========================
          NAVOS SECTION
     ========================== -->
-    <section class="navos-card" id="navosCard">
+    @if (User.Identity?.IsAuthenticated != true)
+    {
+        <section class="navos-card" id="navosCard">
 
         <!-- 1. DEFAULT VIEW (EXACTLY AS SHOWN IN SCREENSHOT WITH CENTER PLAY BUTTON) -->
         <div class="navos-content-wrap" id="navosDefaultView" onclick="playNavosVideo(event)">
@@ -517,7 +554,8 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
 
         </div>
 
-    </section>
+        </section>
+    }
     <!-- =========================
          QUICK ACTIONS
     ========================== -->
@@ -540,8 +578,23 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                         </div>
 
                         <div>
-                            <h4>Super Admin Panel</h4>
-                            <p>System overview &amp; governance</p>
+                            <h4>Owner Control Panel</h4>
+                            <p>Manage owners &amp; client orgs</p>
+                        </div>
+
+                    </a>
+
+                    <a asp-controller="SuperAdmin"
+                       asp-action="SuperAdmins"
+                       class="quick-card">
+
+                        <div class="quick-card-icon">
+                            <i class="fa-solid fa-user-shield"></i>
+                        </div>
+
+                        <div>
+                            <h4>Manage SuperAdmins</h4>
+                            <p>Add or manage platform owners</p>
                         </div>
 
                     </a>
@@ -555,23 +608,8 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                         </div>
 
                         <div>
-                            <h4>Manage Admins</h4>
-                            <p>Create, edit, block &amp; delete Admins</p>
-                        </div>
-
-                    </a>
-
-                    <a asp-controller="SuperAdmin"
-                       asp-action="Hrs"
-                       class="quick-card">
-
-                        <div class="quick-card-icon">
-                            <i class="fa-solid fa-users-gear"></i>
-                        </div>
-
-                        <div>
-                            <h4>Manage HR Accounts</h4>
-                            <p>Control all HR accounts</p>
+                            <h4>Client Org Admins</h4>
+                            <p>Create &amp; manage client Admins</p>
                         </div>
 
                     </a>
@@ -585,23 +623,8 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                         </div>
 
                         <div>
-                            <h4>All Companies Data</h4>
-                            <p>View company-wise records</p>
-                        </div>
-
-                    </a>
-
-                    <a asp-controller="SuperAdmin"
-                       asp-action="RolesAndPermissions"
-                       class="quick-card">
-
-                        <div class="quick-card-icon">
-                            <i class="fa-solid fa-key"></i>
-                        </div>
-
-                        <div>
-                            <h4>Roles &amp; Permissions</h4>
-                            <p>Manage user roles &amp; modules</p>
+                            <h4>Client Organizations</h4>
+                            <p>View subscribed organizations</p>
                         </div>
 
                     </a>
@@ -620,40 +643,58 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                         </div>
 
                     </a>
+                }
 
-                    <a asp-controller="SuperAdmin"
-                       asp-action="Reports"
+                @if (User.IsInRole("Admin"))
+                {
+                    <a asp-controller="Admin"
+                       asp-action="Index"
                        class="quick-card">
 
                         <div class="quick-card-icon">
-                            <i class="fa-solid fa-chart-pie"></i>
+                            <i class="fa-solid fa-building-user"></i>
                         </div>
 
                         <div>
-                            <h4>System Reports</h4>
-                            <p>Complete reports &amp; CSV export</p>
+                            <h4>Organization Panel</h4>
+                            <p>Control HRs &amp; employee logins</p>
                         </div>
 
                     </a>
 
-                    <a asp-controller="SuperAdmin"
-                       asp-action="ContactMessages"
+                    <a asp-controller="Admin"
+                       asp-action="Hrs"
                        class="quick-card">
 
                         <div class="quick-card-icon">
-                            <i class="fa-solid fa-envelope-open-text"></i>
+                            <i class="fa-solid fa-users-gear"></i>
                         </div>
 
                         <div>
-                            <h4>Contact Inquiries</h4>
-                            <p>Review submitted website messages</p>
+                            <h4>Manage HR Accounts</h4>
+                            <p>Create, edit &amp; control company HRs</p>
+                        </div>
+
+                    </a>
+
+                    <a asp-controller="Admin"
+                       asp-action="EmployeeAccounts"
+                       class="quick-card">
+
+                        <div class="quick-card-icon">
+                            <i class="fa-solid fa-id-card"></i>
+                        </div>
+
+                        <div>
+                            <h4>Employee Logins</h4>
+                            <p>Create &amp; manage employee accounts</p>
                         </div>
 
                     </a>
                 }
 
                 <!-- Add Employee -->
-                @if ((User.IsInRole("SuperAdmin") || User.IsInRole("Admin") || User.IsInRole("HR")) && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees))
+                @if ((User.IsInRole("Admin") || User.IsInRole("HR")) && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees))
                 {
                     <a asp-controller="Employee"
                        asp-action="Create"
@@ -718,7 +759,9 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
 
 
    
-    <section class="image-features-section">
+    @if (User.Identity?.IsAuthenticated != true)
+    {
+        <section class="image-features-section">
 
         <div class="image-features-header">
             <h2>What makes <span>33,000+ companies</span> back HR</h2>
@@ -851,9 +894,10 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                 <a href="#" class="know-more">Know More</a>
             </div>
 
-        </div>
+            </div>
 
-    </section>
+        </section>
+    }
 
 </div>
 

@@ -30,6 +30,9 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("AllowEmployeeEdit")
+                        .HasColumnType("bit");
+
                     b.Property<DateTime>("AttendanceDate")
                         .HasColumnType("datetime2");
 
@@ -597,6 +600,9 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("CustomFieldsJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<decimal>("Deductions")
                         .HasColumnType("decimal(18,2)");
 
@@ -730,6 +736,9 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
 
+                    b.Property<int?>("OrganizationAdminId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -844,6 +853,9 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
+
+                    b.Property<int?>("OrganizationAdminId")
+                        .HasColumnType("int");
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()

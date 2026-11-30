@@ -95,19 +95,38 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 
                     var currentRole = context.Principal?.FindFirst(ClaimTypes.Role)?.Value ?? "";
                     var currentPerms = context.Principal?.FindFirst("Permissions")?.Value ?? "";
+                    var currentName = context.Principal?.FindFirst(ClaimTypes.Name)?.Value ?? "";
+                    var currentOrgId = context.Principal?.FindFirst("OrgId")?.Value ?? "";
                     var effectivePerms = user.Permissions ?? PermissionConstants.GetDefaultPermissionsForRole(user.Role);
+                    var effectiveName = user.Name ?? string.Empty;
+                    var effectiveOrgId = PermissionConstants.ResolveOrganizationId(user.Role, user.Id, user.OrganizationAdminId, user.CreatedByUserId).ToString();
+
+                    if (string.Equals(user.Role, DomainStatusNames.RoleEmployee, StringComparison.OrdinalIgnoreCase)
+                        && !string.IsNullOrWhiteSpace(user.Email))
+                    {
+                        var normalizedEmail = user.Email.Trim().ToLower();
+                        var empProfile = await db.Employees.AsNoTracking()
+                            .FirstOrDefaultAsync(e => e.Email.ToLower() == normalizedEmail);
+                        if (empProfile != null && !string.IsNullOrWhiteSpace(empProfile.FullName))
+                        {
+                            effectiveName = empProfile.FullName.Trim();
+                        }
+                    }
 
                     if (!string.Equals(currentRole, user.Role, StringComparison.Ordinal)
-                        || !string.Equals(currentPerms, effectivePerms, StringComparison.Ordinal))
+                        || !string.Equals(currentPerms, effectivePerms, StringComparison.Ordinal)
+                        || !string.Equals(currentName, effectiveName, StringComparison.Ordinal)
+                        || !string.Equals(currentOrgId, effectiveOrgId, StringComparison.Ordinal))
                     {
                         var claims = new List<Claim>
                         {
                             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
-                            new Claim(ClaimTypes.Name, user.Name ?? string.Empty),
+                            new Claim(ClaimTypes.Name, effectiveName),
                             new Claim(ClaimTypes.Email, user.Email ?? string.Empty),
                             new Claim(ClaimTypes.Role, user.Role),
                             new Claim("Permissions", effectivePerms),
                             new Claim("CompanyName", user.CompanyName ?? string.Empty),
+                            new Claim("OrgId", effectiveOrgId),
                             new Claim("SecurityStamp", userStamp)
                         };
                         var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
@@ -232,43 +251,36 @@ using (var scope = app.Services.CreateScope())
             db.SaveChanges();
         }
 
-        var empEmail = app.Configuration["DefaultAccountsSeed:EmployeeEmail"] ?? "employee@hrattendance.com";
-        if (!db.Users.Any(u => u.Email == empEmail))
-        {
-            var empName = app.Configuration["DefaultAccountsSeed:EmployeeName"] ?? "Default Employee";
-            var empPassword = app.Configuration["DefaultAccountsSeed:EmployeePassword"] ?? "Employee@123";
+        var legacyDefaultEmpEmail = (app.Configuration["DefaultAccountsSeed:EmployeeEmail"] ?? "employee@hrattendance.com").Trim().ToLowerInvariant();
+        var legacyDefaultEmployees = db.Employees
+            .Where(e => e.Email.ToLower() == legacyDefaultEmpEmail
+                && e.FirstName == "Default"
+                && e.LastName == "Employee")
+            .ToList();
 
-            db.Users.Add(new HRAttendanceMVC.Domain.Entities.User
-            {
-                Name = empName,
-                Email = empEmail,
-                CompanyName = adminUser?.CompanyName ?? "Default Company",
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword(empPassword),
-                Role = DomainStatusNames.RoleEmployee,
-                Permissions = PermissionConstants.GetDefaultPermissionsForRole(DomainStatusNames.RoleEmployee),
-                SecurityStamp = Guid.NewGuid().ToString("N")
-            });
+        if (legacyDefaultEmployees.Count > 0)
+        {
+            var legacyEmpIds = legacyDefaultEmployees.Select(e => e.Id).ToList();
+            var legacyAtt = db.Attendances.Where(a => legacyEmpIds.Contains(a.EmployeeId)).ToList();
+            if (legacyAtt.Count > 0) db.Attendances.RemoveRange(legacyAtt);
+
+            var legacyLeaves = db.LeaveRequests.Where(l => legacyEmpIds.Contains(l.EmployeeId)).ToList();
+            if (legacyLeaves.Count > 0) db.LeaveRequests.RemoveRange(legacyLeaves);
+
+            var legacyPayrolls = db.Payrolls.Where(p => legacyEmpIds.Contains(p.EmployeeId)).ToList();
+            if (legacyPayrolls.Count > 0) db.Payrolls.RemoveRange(legacyPayrolls);
+
+            db.Employees.RemoveRange(legacyDefaultEmployees);
             db.SaveChanges();
         }
 
-        if (!db.Employees.Any(e => e.Email.ToLower() == empEmail.ToLower()))
+        if (!db.Employees.Any(e => e.Email.ToLower() == legacyDefaultEmpEmail))
         {
-            var empCode = app.Configuration["DefaultAccountsSeed:EmployeeCode"] ?? "EMP001";
-            var ownerId = adminUser?.Id ?? db.Users.OrderBy(u => u.Id).Select(u => u.Id).FirstOrDefault();
-            if (ownerId > 0)
+            var legacyDefaultEmpUser = db.Users
+                .FirstOrDefault(u => u.Email.ToLower() == legacyDefaultEmpEmail && u.Role == DomainStatusNames.RoleEmployee);
+            if (legacyDefaultEmpUser != null)
             {
-                db.Employees.Add(new HRAttendanceMVC.Domain.Enities.Employee
-                {
-                    EmployeeCode = empCode,
-                    FirstName = "Default",
-                    LastName = "Employee",
-                    Email = empEmail,
-                    Department = "General",
-                    Designation = "Staff",
-                    JoiningDate = DateTime.Today,
-                    IsActive = true,
-                    HrUserId = ownerId
-                });
+                db.Users.Remove(legacyDefaultEmpUser);
                 db.SaveChanges();
             }
         }

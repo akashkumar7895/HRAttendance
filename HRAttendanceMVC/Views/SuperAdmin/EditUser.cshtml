@@ -38,10 +38,8 @@
                     <div class="col-md-6">
                         <label asp-for="Role" class="form-label">Account Role</label>
                         <select asp-for="Role" class="form-select">
-                            <option value="Admin">Admin</option>
-                            <option value="HR">HR</option>
-                            <option value="Employee">Employee</option>
-                            <option value="SuperAdmin">SuperAdmin</option>
+                            <option value="Admin">Organization Admin</option>
+                            <option value="SuperAdmin">SuperAdmin (Owner)</option>
                         </select>
                         <span asp-validation-for="Role" class="text-danger small"></span>
                     </div>

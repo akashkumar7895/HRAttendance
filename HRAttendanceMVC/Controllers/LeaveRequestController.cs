@@ -10,7 +10,7 @@ using System.Security.Claims;
 
 namespace HRAttendanceMVC.Controllers;
 
-[Authorize(Roles = "SuperAdmin,Admin,HR,Employee")]
+[Authorize(Roles = "Admin,HR,Employee")]
 [RequirePermission(PermissionConstants.LeaveRequests)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class LeaveRequestController : Controller
@@ -38,8 +38,9 @@ public class LeaveRequestController : Controller
     // ---------- helpers ----------
     private bool IsEmployeeRole => User.IsInRole("Employee");
     private bool IsSuperAdmin => User.IsInRole("SuperAdmin");
-    private int CurrentHrUserId => int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
-    private int? EffectiveHrScopeId => (!IsSuperAdmin && !IsEmployeeRole && CurrentHrUserId > 0) ? CurrentHrUserId : null;
+    private int CurrentActorUserId => int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
+    private int CurrentHrUserId => PermissionConstants.GetOrganizationScopeId(User) ?? 0;
+    private int? EffectiveHrScopeId => (!IsSuperAdmin && !IsEmployeeRole) ? PermissionConstants.GetOrganizationScopeId(User) : null;
 
     private async Task<int?> GetMyEmployeeIdAsync()
     {
@@ -50,25 +51,90 @@ public class LeaveRequestController : Controller
     }
     // ----------------------------------
 
-    public async Task<IActionResult> Index()
+    public async Task<IActionResult> Index(string? status = null)
     {
         var data = await _leaveRequestService.GetAllLeaveRequestsAsync(EffectiveHrScopeId);
 
         if (IsEmployeeRole)
         {
             var myId = await GetMyEmployeeIdAsync();
-            var mine = myId.HasValue
+            data = myId.HasValue
                 ? data.Where(x => x.EmployeeId == myId.Value).ToList()
                 : new List<LeaveRequest>();
-            return View(mine);
         }
-
-        if (!IsSuperAdmin && CurrentHrUserId > 0)
+        else if (!IsSuperAdmin && CurrentHrUserId > 0)
         {
             data = data.Where(x => x.Employee != null && x.Employee.HrUserId == CurrentHrUserId).ToList();
         }
 
+        if (!string.IsNullOrWhiteSpace(status) && !string.Equals(status, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            data = data.Where(x => string.Equals(x.Status, status.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
         return View(data);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> ExportCsv(DateTime? fromDate, DateTime? toDate, string? status)
+    {
+        var today = TimeHelper.Today;
+        var start = (fromDate ?? new DateTime(today.Year, today.Month, 1)).Date;
+        var end = (toDate ?? today).Date;
+        if (end < start)
+        {
+            (start, end) = (end, start);
+        }
+        var endExclusive = end.AddDays(1);
+
+        var data = await _leaveRequestService.GetAllLeaveRequestsAsync(EffectiveHrScopeId);
+
+        if (IsEmployeeRole)
+        {
+            var myId = await GetMyEmployeeIdAsync();
+            data = myId.HasValue
+                ? data.Where(x => x.EmployeeId == myId.Value).ToList()
+                : new List<LeaveRequest>();
+        }
+        else if (!IsSuperAdmin && CurrentHrUserId > 0)
+        {
+            data = data.Where(x => x.Employee != null && x.Employee.HrUserId == CurrentHrUserId).ToList();
+        }
+
+        // Filter leaves overlapping the selected From-To date range
+        var filtered = data
+            .Where(x => x.ToDate.Date >= start && x.FromDate.Date < endExclusive)
+            .ToList();
+
+        if (!string.IsNullOrWhiteSpace(status) && !string.Equals(status, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            filtered = filtered
+                .Where(x => string.Equals(x.Status, status.Trim(), StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        var headers = new[]
+        {
+            "Employee Code", "Employee Name", "Department",
+            "Leave Type", "From Date", "To Date", "Total Days", "Reason", "Status", "Applied On"
+        };
+
+        var csvBytes = CsvExportHelper.BuildCsv(filtered, headers, x => new[]
+        {
+            x.Employee?.EmployeeCode ?? "",
+            x.Employee?.FullName ?? "",
+            x.Employee?.Department ?? "",
+            x.LeaveType?.Name ?? "",
+            x.FromDate.ToString("yyyy-MM-dd"),
+            x.ToDate.ToString("yyyy-MM-dd"),
+            x.TotalDays.ToString(),
+            x.Reason ?? "",
+            x.Status,
+            x.CreatedAt.ToString("yyyy-MM-dd HH:mm")
+        });
+
+        var fileName = $"LeaveRequests_{start:yyyy-MM-dd}_to_{end:yyyy-MM-dd}.csv";
+        return File(csvBytes, "text/csv; charset=utf-8", fileName);
     }
 
     public async Task<IActionResult> Create()
@@ -131,7 +197,7 @@ public class LeaveRequestController : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    [Authorize(Roles = "SuperAdmin,Admin,HR")]
+    [Authorize(Roles = "Admin,HR")]
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> UpdateStatus(int id, string status, string? returnUrl = null)
     {
@@ -157,7 +223,7 @@ public class LeaveRequestController : Controller
         {
             await _auditLogService.LogAsync(
                 "LeaveStatusUpdated",
-                userId: CurrentHrUserId > 0 ? CurrentHrUserId : null,
+                userId: CurrentActorUserId > 0 ? CurrentActorUserId : null,
                 actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
                 actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
                 entityType: "LeaveRequest",
@@ -171,7 +237,7 @@ public class LeaveRequestController : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    [Authorize(Roles = "SuperAdmin,Admin,HR")]
+    [Authorize(Roles = "Admin,HR")]
     public async Task<IActionResult> Edit(int id, string? returnUrl = null)
     {
         var req = await _leaveRequestService.GetLeaveRequestByIdAsync(id);
@@ -184,7 +250,7 @@ public class LeaveRequestController : Controller
         return View(req);
     }
 
-    [Authorize(Roles = "SuperAdmin,Admin,HR")]
+    [Authorize(Roles = "Admin,HR")]
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Edit(int id, LeaveRequest model, string? returnUrl = null)
     {
@@ -229,7 +295,7 @@ public class LeaveRequestController : Controller
 
         await _auditLogService.LogAsync(
             "LeaveRequestUpdated",
-            userId: CurrentHrUserId > 0 ? CurrentHrUserId : null,
+            userId: CurrentActorUserId > 0 ? CurrentActorUserId : null,
             actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
             actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
             entityType: "LeaveRequest",
@@ -242,7 +308,7 @@ public class LeaveRequestController : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    [Authorize(Roles = "SuperAdmin,Admin,HR")]
+    [Authorize(Roles = "Admin,HR")]
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Delete(int id, string? returnUrl = null)
     {
@@ -260,7 +326,7 @@ public class LeaveRequestController : Controller
         {
             await _auditLogService.LogAsync(
                 "LeaveRequestDeleted",
-                userId: CurrentHrUserId > 0 ? CurrentHrUserId : null,
+                userId: CurrentActorUserId > 0 ? CurrentActorUserId : null,
                 actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
                 actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
                 entityType: "LeaveRequest",

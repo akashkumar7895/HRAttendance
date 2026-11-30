@@ -17,7 +17,6 @@ namespace HRAttendanceMVC.Controllers;
 public class SuperAdminController : Controller
 {
     private readonly IUserRepository _userRepository;
-    private readonly IDashboardService _dashboardService;
     private readonly IContactService _contactService;
     private readonly ISystemSettingService _systemSettingService;
     private readonly IAuditLogService _auditLogService;
@@ -26,7 +25,6 @@ public class SuperAdminController : Controller
 
     public SuperAdminController(
         IUserRepository userRepository,
-        IDashboardService dashboardService,
         IContactService contactService,
         ISystemSettingService systemSettingService,
         IAuditLogService auditLogService,
@@ -34,7 +32,6 @@ public class SuperAdminController : Controller
         AppDbContext db)
     {
         _userRepository = userRepository;
-        _dashboardService = dashboardService;
         _contactService = contactService;
         _systemSettingService = systemSettingService;
         _auditLogService = auditLogService;
@@ -55,65 +52,57 @@ public class SuperAdminController : Controller
     {
         return returnTo switch
         {
+            "SuperAdmins" => RedirectToAction(nameof(SuperAdmins)),
             "Admins" => RedirectToAction(nameof(Admins)),
-            "Hrs" => RedirectToAction(nameof(Hrs)),
-            "RolesAndPermissions" => RedirectToAction(nameof(RolesAndPermissions)),
-            _ => RedirectToAction(nameof(Users))
+            _ => RedirectToAction(nameof(Admins))
         };
     }
 
     // =========================================================================
-    // 1. SUPER ADMIN CONTROL PANEL
+    // 1. SUPER ADMIN (OWNER) CONTROL PANEL
     // =========================================================================
     public async Task<IActionResult> Index(CancellationToken cancellationToken = default)
     {
         var users = await _userRepository.GetAllUsersAsync(cancellationToken);
-        var summary = await _dashboardService.GetDashboardSummaryAsync(null);
         var settings = await _systemSettingService.GetSettingsAsync();
         var totalEmployees = await _db.Employees.AsNoTracking().CountAsync(cancellationToken);
-        var totalPayrolls = await _db.Payrolls.AsNoTracking().CountAsync(cancellationToken);
         var totalMessages = await _db.ContactMessages.AsNoTracking().CountAsync(cancellationToken);
 
-        var empCountsByHr = await _db.Employees
+        var empCountsByOrg = await _db.Employees
             .AsNoTracking()
             .GroupBy(e => e.HrUserId)
-            .Select(g => new { HrUserId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.HrUserId, x => x.Count, cancellationToken);
+            .Select(g => new { OrgId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.OrgId, x => x.Count, cancellationToken);
 
-        var leaveTypeCountsByHr = await _db.LeaveTypes
-            .AsNoTracking()
-            .GroupBy(l => l.HrUserId)
-            .Select(g => new { HrUserId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.HrUserId, x => x.Count, cancellationToken);
-
-        var payrollCountsByHr = await _db.Payrolls
-            .AsNoTracking()
-            .GroupBy(p => p.HrUserId)
-            .Select(g => new { HrUserId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.HrUserId, x => x.Count, cancellationToken);
-
-        var adminAndHrUsers = users
-            .Where(u => u.Role == DomainStatusNames.RoleAdmin || u.Role == DomainStatusNames.RoleHR)
-            .OrderBy(u => u.Role)
-            .ThenBy(u => u.Name)
+        var admins = users
+            .Where(u => u.Role == DomainStatusNames.RoleAdmin)
+            .OrderBy(u => u.Name)
             .ToList();
 
-        var hrOverviews = adminAndHrUsers
-            .Select(u => new HrAccountOverviewDto
+        var hrCountByOrg = users
+            .Where(u => u.Role == DomainStatusNames.RoleHR)
+            .GroupBy(u => PermissionConstants.ResolveOrganizationId(u.Role, u.Id, u.OrganizationAdminId, u.CreatedByUserId))
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var adminOverviews = admins
+            .Select(u =>
             {
-                UserId = u.Id,
-                Name = u.Name,
-                Email = u.Email,
-                Role = u.Role,
-                CompanyName = NormalizeCompanyDisplay(u),
-                IsBlocked = u.IsBlocked,
-                EmployeeCount = empCountsByHr.GetValueOrDefault(u.Id, 0),
-                LeaveTypeCount = leaveTypeCountsByHr.GetValueOrDefault(u.Id, 0),
-                PayrollCount = payrollCountsByHr.GetValueOrDefault(u.Id, 0)
+                var orgId = PermissionConstants.ResolveOrganizationId(u.Role, u.Id, u.OrganizationAdminId, u.CreatedByUserId);
+                return new HrAccountOverviewDto
+                {
+                    UserId = u.Id,
+                    Name = u.Name,
+                    Email = u.Email,
+                    Role = u.Role,
+                    CompanyName = NormalizeCompanyDisplay(u),
+                    IsBlocked = u.IsBlocked,
+                    EmployeeCount = empCountsByOrg.GetValueOrDefault(orgId, 0),
+                    LeaveTypeCount = hrCountByOrg.GetValueOrDefault(orgId, 0) // Used to display HR count in org overview
+                };
             })
             .ToList();
 
-        var companyCount = adminAndHrUsers
+        var companyCount = admins
             .Select(NormalizeCompanyDisplay)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Count();
@@ -122,31 +111,125 @@ public class SuperAdminController : Controller
         {
             TotalUsers = users.Count,
             TotalSuperAdmins = users.Count(u => u.Role == DomainStatusNames.RoleSuperAdmin),
-            TotalAdmins = users.Count(u => u.Role == DomainStatusNames.RoleAdmin),
-            BlockedUsers = users.Count(u => u.IsBlocked),
+            TotalAdmins = admins.Count,
+            BlockedUsers = users.Count(u => u.IsBlocked && (u.Role == DomainStatusNames.RoleAdmin || u.Role == DomainStatusNames.RoleSuperAdmin)),
             TotalHrUsers = users.Count(u => u.Role == DomainStatusNames.RoleHR),
             TotalEmployeeUsers = users.Count(u => u.Role == DomainStatusNames.RoleEmployee),
-            TotalCompanies = Math.Max(companyCount, 1),
+            TotalCompanies = companyCount,
             TotalEmployees = totalEmployees,
-            ActiveEmployees = summary.ActiveEmployees,
-            TodayPresent = summary.TodayPresent,
-            PendingLeaves = summary.PendingLeaves,
-            TotalLeaveTypes = summary.TotalLeaveTypes,
-            TotalPayrolls = totalPayrolls,
             TotalContactMessages = totalMessages,
             MaintenanceMode = settings.MaintenanceMode,
-            HrOverviews = hrOverviews
+            HrOverviews = adminOverviews
         };
 
         return View(vm);
     }
 
     // =========================================================================
-    // 2. MANAGE ALL ADMIN ACCOUNTS
+    // 2. MANAGE SUPER ADMIN (OWNER) ACCOUNTS
+    // =========================================================================
+    public async Task<IActionResult> SuperAdmins(string? search, string? status, CancellationToken cancellationToken = default)
+    {
+        var owners = await _userRepository.GetUsersByRoleAsync(DomainStatusNames.RoleSuperAdmin, cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLowerInvariant();
+            owners = owners.Where(u =>
+                u.Name.ToLower().Contains(term) ||
+                u.Email.ToLower().Contains(term)).ToList();
+        }
+
+        if (status == "Active")
+            owners = owners.Where(u => !u.IsBlocked).ToList();
+        else if (status == "Blocked")
+            owners = owners.Where(u => u.IsBlocked).ToList();
+
+        ViewBag.Search = search ?? string.Empty;
+        ViewBag.Status = status ?? "All";
+        ViewBag.CurrentUserId = CurrentUserId;
+        return View(owners);
+    }
+
+    [HttpGet]
+    public IActionResult CreateSuperAdmin()
+    {
+        return View(new CreateUserDto
+        {
+            Role = DomainStatusNames.RoleSuperAdmin,
+            CompanyName = "System",
+            SelectedPermissions = PermissionConstants.AllModules.Select(m => m.Key).ToList()
+        });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateSuperAdmin(CreateUserDto dto, CancellationToken cancellationToken = default)
+    {
+        dto.Role = DomainStatusNames.RoleSuperAdmin;
+        ModelState.Remove(nameof(CreateUserDto.Role));
+
+        if (!ModelState.IsValid)
+        {
+            return View(dto);
+        }
+
+        if (!PasswordPolicyHelper.IsStrong(dto.Password, out var policyError))
+        {
+            ModelState.AddModelError(nameof(CreateUserDto.Password), policyError);
+            return View(dto);
+        }
+
+        var normalizedEmail = dto.Email.Trim();
+        if (await _userRepository.UserExistsAsync(normalizedEmail, cancellationToken))
+        {
+            ModelState.AddModelError(nameof(CreateUserDto.Email), "This email is already registered.");
+            return View(dto);
+        }
+
+        var owner = new User
+        {
+            Name = dto.Name.Trim(),
+            Email = normalizedEmail,
+            CompanyName = string.IsNullOrWhiteSpace(dto.CompanyName) ? "System" : dto.CompanyName.Trim(),
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password),
+            Role = DomainStatusNames.RoleSuperAdmin,
+            Permissions = PermissionConstants.GetDefaultPermissionsForRole(DomainStatusNames.RoleSuperAdmin),
+            IsBlocked = false,
+            CreatedAt = DateTime.UtcNow,
+            CreatedByUserId = CurrentUserId > 0 ? CurrentUserId : null,
+            SecurityStamp = Guid.NewGuid().ToString("N")
+        };
+
+        await _userRepository.AddUserAsync(owner, cancellationToken);
+        await _auditLogService.LogAsync(
+            "SuperAdminCreated",
+            CurrentUserId, CurrentEmail, DomainStatusNames.RoleSuperAdmin,
+            "User", owner.Id.ToString(),
+            $"Created SuperAdmin owner '{owner.Email}'.",
+            ClientIp, cancellationToken);
+
+        TempData["Success"] = $"SuperAdmin owner '{owner.Name}' created successfully.";
+        return RedirectToAction(nameof(SuperAdmins));
+    }
+
+    // =========================================================================
+    // 3. MANAGE CLIENT ORGANIZATION ADMIN ACCOUNTS
     // =========================================================================
     public async Task<IActionResult> Admins(string? search, string? status, CancellationToken cancellationToken = default)
     {
         var admins = await _userRepository.GetUsersByRoleAsync(DomainStatusNames.RoleAdmin, cancellationToken);
+        var allUsers = await _userRepository.GetAllUsersAsync(cancellationToken);
+
+        var hrCountByOrg = allUsers
+            .Where(u => u.Role == DomainStatusNames.RoleHR)
+            .GroupBy(u => PermissionConstants.ResolveOrganizationId(u.Role, u.Id, u.OrganizationAdminId, u.CreatedByUserId))
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var empCountByOrg = await _db.Employees.AsNoTracking()
+            .GroupBy(e => e.HrUserId)
+            .Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Key, x => x.Count, cancellationToken);
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -162,6 +245,8 @@ public class SuperAdminController : Controller
         else if (status == "Blocked")
             admins = admins.Where(u => u.IsBlocked).ToList();
 
+        ViewBag.HrCounts = hrCountByOrg;
+        ViewBag.EmployeeCounts = empCountByOrg;
         ViewBag.Search = search ?? string.Empty;
         ViewBag.Status = status ?? "All";
         ViewBag.CurrentUserId = CurrentUserId;
@@ -184,6 +269,11 @@ public class SuperAdminController : Controller
     {
         dto.Role = DomainStatusNames.RoleAdmin;
         ModelState.Remove(nameof(CreateUserDto.Role));
+
+        if (string.IsNullOrWhiteSpace(dto.CompanyName))
+        {
+            ModelState.AddModelError(nameof(CreateUserDto.CompanyName), "Organization / Company Name is required.");
+        }
 
         if (!ModelState.IsValid)
         {
@@ -211,13 +301,14 @@ public class SuperAdminController : Controller
         {
             Name = dto.Name.Trim(),
             Email = normalizedEmail,
-            CompanyName = string.IsNullOrWhiteSpace(dto.CompanyName) ? null : dto.CompanyName.Trim(),
+            CompanyName = dto.CompanyName!.Trim(),
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password),
             Role = DomainStatusNames.RoleAdmin,
             Permissions = permissionsCsv,
             IsBlocked = false,
             CreatedAt = DateTime.UtcNow,
             CreatedByUserId = CurrentUserId > 0 ? CurrentUserId : null,
+            OrganizationAdminId = null, // Root Admin of this client organization
             SecurityStamp = Guid.NewGuid().ToString("N")
         };
 
@@ -226,164 +317,21 @@ public class SuperAdminController : Controller
             "AdminCreated",
             CurrentUserId, CurrentEmail, DomainStatusNames.RoleSuperAdmin,
             "User", admin.Id.ToString(),
-            $"Created Admin '{admin.Email}' for company '{admin.CompanyName ?? "Default"}'.",
+            $"Created Organization Admin '{admin.Email}' for organization '{admin.CompanyName}'.",
             ClientIp, cancellationToken);
 
-        TempData["Success"] = $"Admin account '{admin.Name}' created successfully.";
+        TempData["Success"] = $"Organization Admin '{admin.Name}' created for '{admin.CompanyName}'.";
         return RedirectToAction(nameof(Admins));
     }
 
     // =========================================================================
-    // 3. MANAGE ALL HR ACCOUNTS
+    // 4. EDIT / BLOCK / DELETE OWNER & CLIENT ORG ADMIN ACCOUNTS
     // =========================================================================
-    public async Task<IActionResult> Hrs(string? search, string? status, CancellationToken cancellationToken = default)
-    {
-        var hrs = await _userRepository.GetUsersByRoleAsync(DomainStatusNames.RoleHR, cancellationToken);
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim().ToLowerInvariant();
-            hrs = hrs.Where(u =>
-                u.Name.ToLower().Contains(term) ||
-                u.Email.ToLower().Contains(term) ||
-                (u.CompanyName != null && u.CompanyName.ToLower().Contains(term))).ToList();
-        }
-
-        if (status == "Active")
-            hrs = hrs.Where(u => !u.IsBlocked).ToList();
-        else if (status == "Blocked")
-            hrs = hrs.Where(u => u.IsBlocked).ToList();
-
-        ViewBag.EmployeeCounts = await _db.Employees.AsNoTracking()
-            .GroupBy(e => e.HrUserId)
-            .Select(g => new { g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Key, x => x.Count, cancellationToken);
-        ViewBag.LeaveTypeCounts = await _db.LeaveTypes.AsNoTracking()
-            .GroupBy(l => l.HrUserId)
-            .Select(g => new { g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Key, x => x.Count, cancellationToken);
-        ViewBag.PayrollCounts = await _db.Payrolls.AsNoTracking()
-            .GroupBy(p => p.HrUserId)
-            .Select(g => new { g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Key, x => x.Count, cancellationToken);
-
-        ViewBag.Search = search ?? string.Empty;
-        ViewBag.Status = status ?? "All";
-        return View(hrs);
-    }
-
-    // =========================================================================
-    // 4. GENERAL USER & ACCOUNT MANAGEMENT
-    // =========================================================================
-    public async Task<IActionResult> Users(string? role, string? search, string? status, int page = 1, CancellationToken cancellationToken = default)
-    {
-        var users = await _userRepository.GetAllUsersAsync(cancellationToken);
-
-        if (!string.IsNullOrWhiteSpace(role) && !string.Equals(role, "All", StringComparison.OrdinalIgnoreCase))
-        {
-            users = users.Where(u => string.Equals(u.Role, role, StringComparison.OrdinalIgnoreCase)).ToList();
-        }
-
-        if (status == "Active")
-            users = users.Where(u => !u.IsBlocked).ToList();
-        else if (status == "Blocked")
-            users = users.Where(u => u.IsBlocked).ToList();
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim().ToLowerInvariant();
-            users = users.Where(u =>
-                u.Name.ToLower().Contains(term) ||
-                u.Email.ToLower().Contains(term) ||
-                (u.CompanyName != null && u.CompanyName.ToLower().Contains(term))).ToList();
-        }
-
-        const int pageSize = 25;
-        page = Math.Max(1, page);
-        var paged = users.Skip((page - 1) * pageSize).Take(pageSize).ToList();
-
-        ViewBag.SelectedRole = role ?? "All";
-        ViewBag.Status = status ?? "All";
-        ViewBag.Search = search ?? string.Empty;
-        ViewBag.CurrentUserId = CurrentUserId;
-        ViewBag.PageNumber = page;
-        ViewBag.TotalPages = Math.Max(1, (int)Math.Ceiling(users.Count / (double)pageSize));
-        ViewBag.TotalCount = users.Count;
-
-        return View(paged);
-    }
-
-    [HttpGet]
-    public IActionResult CreateUser(string? role = "HR")
-    {
-        var validRole = PermissionConstants.AllRoles.Contains(role ?? "") ? role! : DomainStatusNames.RoleHR;
-        return View(new CreateUserDto
-        {
-            Role = validRole,
-            SelectedPermissions = PermissionConstants.ParsePermissions(null, validRole).ToList()
-        });
-    }
-
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> CreateUser(CreateUserDto dto, CancellationToken cancellationToken = default)
-    {
-        if (!ModelState.IsValid)
-        {
-            return View(dto);
-        }
-
-        if (!PasswordPolicyHelper.IsStrong(dto.Password, out var policyError))
-        {
-            ModelState.AddModelError(nameof(CreateUserDto.Password), policyError);
-            return View(dto);
-        }
-
-        var normalizedEmail = dto.Email.Trim();
-        if (await _userRepository.UserExistsAsync(normalizedEmail, cancellationToken))
-        {
-            ModelState.AddModelError(nameof(CreateUserDto.Email), "This email is already registered.");
-            return View(dto);
-        }
-
-        var permissionsCsv = dto.SelectedPermissions.Count > 0
-            ? string.Join(",", dto.SelectedPermissions.Distinct(StringComparer.OrdinalIgnoreCase))
-            : PermissionConstants.GetDefaultPermissionsForRole(dto.Role);
-
-        var user = new User
-        {
-            Name = dto.Name.Trim(),
-            Email = normalizedEmail,
-            CompanyName = string.IsNullOrWhiteSpace(dto.CompanyName) ? null : dto.CompanyName.Trim(),
-            PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password),
-            Role = dto.Role,
-            Permissions = permissionsCsv,
-            IsBlocked = false,
-            CreatedAt = DateTime.UtcNow,
-            CreatedByUserId = CurrentUserId > 0 ? CurrentUserId : null,
-            SecurityStamp = Guid.NewGuid().ToString("N")
-        };
-
-        await _userRepository.AddUserAsync(user, cancellationToken);
-        await _auditLogService.LogAsync(
-            "UserCreated",
-            CurrentUserId, CurrentEmail, DomainStatusNames.RoleSuperAdmin,
-            "User", user.Id.ToString(),
-            $"Created {user.Role} account '{user.Email}'.",
-            ClientIp, cancellationToken);
-
-        TempData["Success"] = $"{user.Role} account created for {user.Name}.";
-
-        if (user.Role == DomainStatusNames.RoleAdmin) return RedirectToAction(nameof(Admins));
-        if (user.Role == DomainStatusNames.RoleHR) return RedirectToAction(nameof(Hrs));
-        return RedirectToAction(nameof(Users));
-    }
-
     [HttpGet]
     public async Task<IActionResult> EditUser(int id, string? returnTo = null, CancellationToken cancellationToken = default)
     {
         var user = await _userRepository.GetByIdAsync(id, cancellationToken);
-        if (user == null)
+        if (user == null || (user.Role != DomainStatusNames.RoleAdmin && user.Role != DomainStatusNames.RoleSuperAdmin))
         {
             return NotFound();
         }
@@ -397,7 +345,7 @@ public class SuperAdminController : Controller
             Role = user.Role,
             IsBlocked = user.IsBlocked,
             SelectedPermissions = PermissionConstants.ParsePermissions(user.Permissions, user.Role).ToList(),
-            ReturnTo = returnTo
+            ReturnTo = returnTo ?? (user.Role == DomainStatusNames.RoleSuperAdmin ? "SuperAdmins" : "Admins")
         };
 
         return View(dto);
@@ -412,13 +360,18 @@ public class SuperAdminController : Controller
             return BadRequest();
         }
 
+        if (dto.Role != DomainStatusNames.RoleAdmin && dto.Role != DomainStatusNames.RoleSuperAdmin)
+        {
+            ModelState.AddModelError(nameof(EditUserDto.Role), "SuperAdmin can only manage SuperAdmin and Organization Admin accounts.");
+        }
+
         if (!ModelState.IsValid)
         {
             return View(dto);
         }
 
         var user = await _userRepository.GetByIdAsync(id, cancellationToken);
-        if (user == null)
+        if (user == null || (user.Role != DomainStatusNames.RoleAdmin && user.Role != DomainStatusNames.RoleSuperAdmin))
         {
             return NotFound();
         }
@@ -459,7 +412,9 @@ public class SuperAdminController : Controller
         user.CompanyName = string.IsNullOrWhiteSpace(dto.CompanyName) ? null : dto.CompanyName.Trim();
         user.Role = dto.Role;
         user.IsBlocked = dto.IsBlocked;
-        user.Permissions = string.Join(",", dto.SelectedPermissions.Distinct(StringComparer.OrdinalIgnoreCase));
+        user.Permissions = dto.Role == DomainStatusNames.RoleSuperAdmin
+            ? PermissionConstants.GetDefaultPermissionsForRole(DomainStatusNames.RoleSuperAdmin)
+            : string.Join(",", dto.SelectedPermissions.Distinct(StringComparer.OrdinalIgnoreCase));
 
         if (!string.IsNullOrWhiteSpace(dto.NewPassword))
         {
@@ -494,7 +449,7 @@ public class SuperAdminController : Controller
         }
 
         var user = await _userRepository.GetByIdAsync(id, cancellationToken);
-        if (user == null)
+        if (user == null || (user.Role != DomainStatusNames.RoleAdmin && user.Role != DomainStatusNames.RoleSuperAdmin))
         {
             TempData["Error"] = "Account not found.";
             return RedirectToReturnTarget(returnTo);
@@ -539,9 +494,9 @@ public class SuperAdminController : Controller
         }
 
         var user = await _userRepository.GetByIdAsync(id, cancellationToken);
-        if (user == null)
+        if (user == null || (user.Role != DomainStatusNames.RoleAdmin && user.Role != DomainStatusNames.RoleSuperAdmin))
         {
-            TempData["Error"] = "User not found.";
+            TempData["Error"] = "Account not found.";
             return RedirectToReturnTarget(returnTo);
         }
 
@@ -558,10 +513,11 @@ public class SuperAdminController : Controller
         bool hasEmployees = await _db.Employees.AnyAsync(e => e.HrUserId == id, cancellationToken);
         bool hasLeaveTypes = await _db.LeaveTypes.AnyAsync(l => l.HrUserId == id, cancellationToken);
         bool hasPayrolls = await _db.Payrolls.AnyAsync(p => p.HrUserId == id, cancellationToken);
+        bool hasOrgMembers = await _db.Users.AnyAsync(u => u.OrganizationAdminId == id && u.Id != id, cancellationToken);
 
-        if ((hasEmployees || hasLeaveTypes || hasPayrolls) && !forceCascade)
+        if ((hasEmployees || hasLeaveTypes || hasPayrolls || hasOrgMembers) && !forceCascade)
         {
-            TempData["Error"] = $"Cannot delete '{user.Name}' because employees, leave types, or payroll records are linked to this account.";
+            TempData["Error"] = $"Cannot delete '{user.Name}' because organization data or HR/employee accounts are linked.";
             return RedirectToReturnTarget(returnTo);
         }
 
@@ -569,10 +525,16 @@ public class SuperAdminController : Controller
         {
             await using var tx = await _db.Database.BeginTransactionAsync(cancellationToken);
 
-            var empIds = await _db.Employees.Where(e => e.HrUserId == id).Select(e => e.Id).ToListAsync(cancellationToken);
-            var leaveTypeIds = await _db.LeaveTypes.Where(l => l.HrUserId == id).Select(l => l.Id).ToListAsync(cancellationToken);
+            var orgMemberIds = await _db.Users
+                .Where(u => u.OrganizationAdminId == id && u.Id != id)
+                .Select(u => u.Id)
+                .ToListAsync(cancellationToken);
+            var orgOwnerIds = orgMemberIds.Append(id).ToHashSet();
 
-            var payrolls = await _db.Payrolls.Where(p => p.HrUserId == id || empIds.Contains(p.EmployeeId)).ToListAsync(cancellationToken);
+            var empIds = await _db.Employees.Where(e => orgOwnerIds.Contains(e.HrUserId)).Select(e => e.Id).ToListAsync(cancellationToken);
+            var leaveTypeIds = await _db.LeaveTypes.Where(l => orgOwnerIds.Contains(l.HrUserId)).Select(l => l.Id).ToListAsync(cancellationToken);
+
+            var payrolls = await _db.Payrolls.Where(p => orgOwnerIds.Contains(p.HrUserId) || empIds.Contains(p.EmployeeId)).ToListAsync(cancellationToken);
             if (payrolls.Count > 0) _db.Payrolls.RemoveRange(payrolls);
 
             var leaveRequests = await _db.LeaveRequests.Where(l => empIds.Contains(l.EmployeeId) || leaveTypeIds.Contains(l.LeaveTypeId)).ToListAsync(cancellationToken);
@@ -581,32 +543,35 @@ public class SuperAdminController : Controller
             var attendances = await _db.Attendances.Where(a => empIds.Contains(a.EmployeeId)).ToListAsync(cancellationToken);
             if (attendances.Count > 0) _db.Attendances.RemoveRange(attendances);
 
-            var employees = await _db.Employees.Where(e => e.HrUserId == id).ToListAsync(cancellationToken);
+            var employees = await _db.Employees.Where(e => orgOwnerIds.Contains(e.HrUserId)).ToListAsync(cancellationToken);
             if (employees.Count > 0) _db.Employees.RemoveRange(employees);
 
-            var leaveTypes = await _db.LeaveTypes.Where(l => l.HrUserId == id).ToListAsync(cancellationToken);
+            var leaveTypes = await _db.LeaveTypes.Where(l => orgOwnerIds.Contains(l.HrUserId)).ToListAsync(cancellationToken);
             if (leaveTypes.Count > 0) _db.LeaveTypes.RemoveRange(leaveTypes);
 
-            var announcements = await _db.CompanyAnnouncements.Where(a => a.HrUserId == id).ToListAsync(cancellationToken);
+            var announcements = await _db.CompanyAnnouncements.Where(a => a.HrUserId.HasValue && orgOwnerIds.Contains(a.HrUserId.Value)).ToListAsync(cancellationToken);
             if (announcements.Count > 0) _db.CompanyAnnouncements.RemoveRange(announcements);
 
-            var events = await _db.CompanyEvents.Where(e => e.HrUserId == id).ToListAsync(cancellationToken);
+            var events = await _db.CompanyEvents.Where(e => e.HrUserId.HasValue && orgOwnerIds.Contains(e.HrUserId.Value)).ToListAsync(cancellationToken);
             if (events.Count > 0) _db.CompanyEvents.RemoveRange(events);
 
-            var celebrations = await _db.EmployeeCelebrations.Where(c => c.HrUserId == id).ToListAsync(cancellationToken);
+            var celebrations = await _db.EmployeeCelebrations.Where(c => c.HrUserId.HasValue && orgOwnerIds.Contains(c.HrUserId.Value)).ToListAsync(cancellationToken);
             if (celebrations.Count > 0) _db.EmployeeCelebrations.RemoveRange(celebrations);
 
-            var posts = await _db.EngagementPosts.Where(p => p.HrUserId == id).ToListAsync(cancellationToken);
+            var posts = await _db.EngagementPosts.Where(p => p.HrUserId.HasValue && orgOwnerIds.Contains(p.HrUserId.Value)).ToListAsync(cancellationToken);
             if (posts.Count > 0) _db.EngagementPosts.RemoveRange(posts);
 
-            var onboarding = await _db.OnboardingRecords.Where(o => o.HrUserId == id).ToListAsync(cancellationToken);
+            var onboarding = await _db.OnboardingRecords.Where(o => o.HrUserId.HasValue && orgOwnerIds.Contains(o.HrUserId.Value)).ToListAsync(cancellationToken);
             if (onboarding.Count > 0) _db.OnboardingRecords.RemoveRange(onboarding);
 
-            var offboarding = await _db.OffboardingRecords.Where(o => o.HrUserId == id).ToListAsync(cancellationToken);
+            var offboarding = await _db.OffboardingRecords.Where(o => o.HrUserId.HasValue && orgOwnerIds.Contains(o.HrUserId.Value)).ToListAsync(cancellationToken);
             if (offboarding.Count > 0) _db.OffboardingRecords.RemoveRange(offboarding);
 
-            var invites = await _db.HrInvitations.Where(i => i.InvitedByUserId == id).ToListAsync(cancellationToken);
+            var invites = await _db.HrInvitations.Where(i => orgOwnerIds.Contains(i.InvitedByUserId) || i.OrganizationAdminId == id).ToListAsync(cancellationToken);
             if (invites.Count > 0) _db.HrInvitations.RemoveRange(invites);
+
+            var orgMembers = await _db.Users.Where(u => u.OrganizationAdminId == id && u.Id != id).ToListAsync(cancellationToken);
+            if (orgMembers.Count > 0) _db.Users.RemoveRange(orgMembers);
 
             var trackedUser = await _db.Users.FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
             if (trackedUser != null) _db.Users.Remove(trackedUser);
@@ -620,7 +585,7 @@ public class SuperAdminController : Controller
         }
 
         await _auditLogService.LogAsync(
-            forceCascade && (hasEmployees || hasLeaveTypes || hasPayrolls) ? "UserCascadeDeleted" : "UserDeleted",
+            forceCascade && (hasEmployees || hasLeaveTypes || hasPayrolls || hasOrgMembers) ? "UserCascadeDeleted" : "UserDeleted",
             CurrentUserId, CurrentEmail, DomainStatusNames.RoleSuperAdmin,
             "User", id.ToString(),
             $"Deleted {user.Role} '{user.Email}' (Cascade={forceCascade}).",
@@ -631,7 +596,7 @@ public class SuperAdminController : Controller
     }
 
     // =========================================================================
-    // 5. ALL COMPANIES DATA OVERVIEW & DRILLDOWN
+    // 5. CLIENT ORGANIZATIONS OVERVIEW (Aggregate Metrics Only - No Private HR Data)
     // =========================================================================
     public async Task<IActionResult> Companies(string? search, CancellationToken cancellationToken = default)
     {
@@ -649,134 +614,8 @@ public class SuperAdminController : Controller
         return View(companies);
     }
 
-    public async Task<IActionResult> CompanyDetails(string? companyKey, CancellationToken cancellationToken = default)
-    {
-        var normalizedKey = string.IsNullOrWhiteSpace(companyKey) ? "Default Company" : companyKey.Trim();
-        var users = await _userRepository.GetAllUsersAsync(cancellationToken);
-
-        var owners = users
-            .Where(u => (u.Role == DomainStatusNames.RoleAdmin || u.Role == DomainStatusNames.RoleHR || u.Role == DomainStatusNames.RoleSuperAdmin)
-                && string.Equals(NormalizeCompanyDisplay(u), normalizedKey, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-
-        var ownerIds = owners.Select(o => o.Id).ToHashSet();
-
-        var employees = await _db.Employees
-            .AsNoTracking()
-            .Where(e => ownerIds.Contains(e.HrUserId))
-            .OrderBy(e => e.FirstName)
-            .ToListAsync(cancellationToken);
-
-        var empIds = employees.Select(e => e.Id).ToHashSet();
-
-        var recentAttendances = await _db.Attendances
-            .Include(a => a.Employee)
-            .AsNoTracking()
-            .Where(a => empIds.Contains(a.EmployeeId))
-            .OrderByDescending(a => a.AttendanceDate)
-            .Take(50)
-            .ToListAsync(cancellationToken);
-
-        var leaveRequests = await _db.LeaveRequests
-            .Include(l => l.Employee)
-            .Include(l => l.LeaveType)
-            .AsNoTracking()
-            .Where(l => empIds.Contains(l.EmployeeId))
-            .OrderByDescending(l => l.FromDate)
-            .Take(50)
-            .ToListAsync(cancellationToken);
-
-        var payrolls = await _db.Payrolls
-            .Include(p => p.Employee)
-            .AsNoTracking()
-            .Where(p => ownerIds.Contains(p.HrUserId) || empIds.Contains(p.EmployeeId))
-            .OrderByDescending(p => p.Year)
-            .ThenByDescending(p => p.Month)
-            .Take(50)
-            .ToListAsync(cancellationToken);
-
-        return View(new CompanyDetailsViewModel
-        {
-            CompanyName = normalizedKey,
-            Owners = owners,
-            Employees = employees,
-            RecentAttendances = recentAttendances,
-            LeaveRequests = leaveRequests,
-            Payrolls = payrolls
-        });
-    }
-
     // =========================================================================
-    // 6. USER ROLES & PERMISSIONS MANAGEMENT
-    // =========================================================================
-    public async Task<IActionResult> RolesAndPermissions(string? role, string? search, CancellationToken cancellationToken = default)
-    {
-        var users = await _userRepository.GetAllUsersAsync(cancellationToken);
-
-        if (!string.IsNullOrWhiteSpace(role) && !string.Equals(role, "All", StringComparison.OrdinalIgnoreCase))
-        {
-            users = users.Where(u => string.Equals(u.Role, role, StringComparison.OrdinalIgnoreCase)).ToList();
-        }
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim().ToLowerInvariant();
-            users = users.Where(u => u.Name.ToLower().Contains(term) || u.Email.ToLower().Contains(term)).ToList();
-        }
-
-        ViewBag.SelectedRole = role ?? "All";
-        ViewBag.Search = search ?? string.Empty;
-        ViewBag.CurrentUserId = CurrentUserId;
-        return View(users);
-    }
-
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> UpdateUserRolePermissions(int userId, string role, List<string>? permissions, CancellationToken cancellationToken = default)
-    {
-        if (!PermissionConstants.AllRoles.Contains(role))
-        {
-            TempData["Error"] = "Invalid role selected.";
-            return RedirectToAction(nameof(RolesAndPermissions));
-        }
-
-        var user = await _userRepository.GetByIdAsync(userId, cancellationToken);
-        if (user == null)
-        {
-            TempData["Error"] = "User not found.";
-            return RedirectToAction(nameof(RolesAndPermissions));
-        }
-
-        if (user.Role == DomainStatusNames.RoleSuperAdmin && role != DomainStatusNames.RoleSuperAdmin)
-        {
-            var superAdminCount = await _db.Users.CountAsync(u => u.Role == DomainStatusNames.RoleSuperAdmin, cancellationToken);
-            if (superAdminCount <= 1)
-            {
-                TempData["Error"] = "At least one SuperAdmin must remain in the system.";
-                return RedirectToAction(nameof(RolesAndPermissions));
-            }
-        }
-
-        user.Role = role;
-        user.Permissions = role == DomainStatusNames.RoleSuperAdmin
-            ? PermissionConstants.GetDefaultPermissionsForRole(DomainStatusNames.RoleSuperAdmin)
-            : string.Join(",", (permissions ?? new List<string>()).Distinct(StringComparer.OrdinalIgnoreCase));
-        user.SecurityStamp = Guid.NewGuid().ToString("N");
-
-        await _userRepository.UpdateUserAsync(user, cancellationToken);
-        await _auditLogService.LogAsync(
-            "RolePermissionsUpdated",
-            CurrentUserId, CurrentEmail, DomainStatusNames.RoleSuperAdmin,
-            "User", user.Id.ToString(),
-            $"Set Role={user.Role}, Permissions={user.Permissions} for '{user.Email}'.",
-            ClientIp, cancellationToken);
-
-        TempData["Success"] = $"Updated role and permissions for '{user.Name}'.";
-        return RedirectToAction(nameof(RolesAndPermissions));
-    }
-
-    // =========================================================================
-    // 7. SYSTEM SETTINGS MANAGEMENT
+    // 6. SYSTEM SETTINGS MANAGEMENT
     // =========================================================================
     [HttpGet]
     public async Task<IActionResult> Settings()
@@ -810,163 +649,35 @@ public class SuperAdminController : Controller
     }
 
     // =========================================================================
-    // 8. COMPLETE SYSTEM REPORTS (DB-Side Aggregations)
-    // =========================================================================
-    [HttpGet]
-    public async Task<IActionResult> Reports(DateTime? fromDate, DateTime? toDate, int? hrUserId, CancellationToken cancellationToken = default)
-    {
-        var start = (fromDate ?? new DateTime(TimeHelper.Today.Year, TimeHelper.Today.Month, 1)).Date;
-        var end = (toDate ?? TimeHelper.Today).Date;
-        if (end < start) (start, end) = (end, start);
-        var endExclusive = end.AddDays(1);
-
-        var allUsers = await _userRepository.GetAllUsersAsync(cancellationToken);
-        var hrAndAdmins = allUsers.Where(u => u.Role == DomainStatusNames.RoleAdmin || u.Role == DomainStatusNames.RoleHR).OrderBy(u => u.Name).ToList();
-
-        var empQuery = _db.Employees.AsNoTracking().AsQueryable();
-        var attQuery = _db.Attendances.AsNoTracking()
-            .Where(a => a.AttendanceDate >= start && a.AttendanceDate < endExclusive);
-        var leaveQuery = _db.LeaveRequests.AsNoTracking()
-            .Where(l => l.FromDate < endExclusive && l.ToDate >= start);
-        var payrollQuery = _db.Payrolls.AsNoTracking().AsQueryable();
-
-        if (hrUserId.HasValue && hrUserId.Value > 0)
-        {
-            empQuery = empQuery.Where(e => e.HrUserId == hrUserId.Value);
-            attQuery = attQuery.Where(a => a.Employee != null && a.Employee.HrUserId == hrUserId.Value);
-            leaveQuery = leaveQuery.Where(l => l.Employee != null && l.Employee.HrUserId == hrUserId.Value);
-            payrollQuery = payrollQuery.Where(p => p.HrUserId == hrUserId.Value || (p.Employee != null && p.Employee.HrUserId == hrUserId.Value));
-        }
-
-        // DB-side scalar aggregations
-        var totalEmployees = await empQuery.CountAsync(cancellationToken);
-        var activeEmployees = await empQuery.CountAsync(e => e.IsActive, cancellationToken);
-
-        var attCountsByStatus = await attQuery
-            .GroupBy(a => a.Status)
-            .Select(g => new { Status = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Status, x => x.Count, cancellationToken);
-
-        var biometricPunches = await attQuery.CountAsync(a => a.PunchSource != null && a.PunchSource.Contains("Biometric"), cancellationToken);
-        var totalAttLogs = attCountsByStatus.Values.Sum();
-
-        var leaveCountsByStatus = await leaveQuery
-            .GroupBy(l => l.Status)
-            .Select(g => new { Status = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Status, x => x.Count, cancellationToken);
-
-        var payrollTotals = await payrollQuery
-            .GroupBy(_ => 1)
-            .Select(g => new
-            {
-                Count = g.Count(),
-                PaidCount = g.Count(p => p.Status == DomainStatusNames.PayrollPaid),
-                Basic = g.Sum(p => p.BasicSalary),
-                Hra = g.Sum(p => p.HRA),
-                Other = g.Sum(p => p.OtherAllowances),
-                Deductions = g.Sum(p => p.Deductions)
-            })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        var deptEmployees = await empQuery
-            .GroupBy(e => string.IsNullOrWhiteSpace(e.Department) ? "General" : e.Department.Trim())
-            .Select(g => new
-            {
-                Department = g.Key,
-                Total = g.Count(),
-                Active = g.Count(e => e.IsActive)
-            })
-            .ToListAsync(cancellationToken);
-
-        var deptPresent = await attQuery
-            .Where(a => a.Employee != null && a.Status == DomainStatusNames.AttendancePresent)
-            .GroupBy(a => string.IsNullOrWhiteSpace(a.Employee!.Department) ? "General" : a.Employee.Department.Trim())
-            .Select(g => new { Department = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Department, x => x.Count, cancellationToken);
-
-        var deptAbsent = await attQuery
-            .Where(a => a.Employee != null && a.Status == DomainStatusNames.AttendanceAbsent)
-            .GroupBy(a => string.IsNullOrWhiteSpace(a.Employee!.Department) ? "General" : a.Employee.Department.Trim())
-            .Select(g => new { Department = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Department, x => x.Count, cancellationToken);
-
-        var deptLeaves = await leaveQuery
-            .Where(l => l.Employee != null)
-            .GroupBy(l => string.IsNullOrWhiteSpace(l.Employee!.Department) ? "General" : l.Employee.Department.Trim())
-            .Select(g => new { Department = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.Department, x => x.Count, cancellationToken);
-
-        var deptBreakdown = deptEmployees
-            .Select(d => new DepartmentReportRow
-            {
-                Department = d.Department,
-                TotalEmployees = d.Total,
-                ActiveEmployees = d.Active,
-                PresentLogs = deptPresent.GetValueOrDefault(d.Department, 0),
-                AbsentLogs = deptAbsent.GetValueOrDefault(d.Department, 0),
-                LeaveRequests = deptLeaves.GetValueOrDefault(d.Department, 0)
-            })
-            .OrderByDescending(d => d.TotalEmployees)
-            .ToList();
-
-        var totalGross = payrollTotals != null ? (payrollTotals.Basic + payrollTotals.Hra + payrollTotals.Other) : 0m;
-        var totalDed = payrollTotals?.Deductions ?? 0m;
-
-        var vm = new SystemReportsViewModel
-        {
-            FromDate = start,
-            ToDate = end,
-            SelectedHrUserId = hrUserId,
-            HrAndAdminUsers = hrAndAdmins,
-            TotalUsers = allUsers.Count,
-            TotalSuperAdmins = allUsers.Count(u => u.Role == DomainStatusNames.RoleSuperAdmin),
-            TotalAdmins = allUsers.Count(u => u.Role == DomainStatusNames.RoleAdmin),
-            TotalHrs = allUsers.Count(u => u.Role == DomainStatusNames.RoleHR),
-            TotalEmployeeAccounts = allUsers.Count(u => u.Role == DomainStatusNames.RoleEmployee),
-            BlockedUsersCount = allUsers.Count(u => u.IsBlocked),
-            TotalEmployees = totalEmployees,
-            ActiveEmployees = activeEmployees,
-            InactiveEmployees = totalEmployees - activeEmployees,
-            TotalAttendanceLogs = totalAttLogs,
-            PresentLogs = attCountsByStatus.GetValueOrDefault(DomainStatusNames.AttendancePresent, 0),
-            AbsentLogs = attCountsByStatus.GetValueOrDefault(DomainStatusNames.AttendanceAbsent, 0),
-            HalfDayLogs = attCountsByStatus.GetValueOrDefault(DomainStatusNames.AttendanceHalfDay, 0),
-            LeaveLogs = attCountsByStatus.GetValueOrDefault(DomainStatusNames.AttendanceLeave, 0),
-            WfhLogs = attCountsByStatus.GetValueOrDefault(DomainStatusNames.AttendanceWfh, 0),
-            BiometricPunches = biometricPunches,
-            WebPortalPunches = totalAttLogs - biometricPunches,
-            TotalLeaveRequests = leaveCountsByStatus.Values.Sum(),
-            ApprovedLeaves = leaveCountsByStatus.GetValueOrDefault(DomainStatusNames.LeaveApproved, 0),
-            PendingLeaves = leaveCountsByStatus.GetValueOrDefault(DomainStatusNames.LeavePending, 0),
-            RejectedLeaves = leaveCountsByStatus.GetValueOrDefault(DomainStatusNames.LeaveRejected, 0),
-            TotalPayrollRecords = payrollTotals?.Count ?? 0,
-            PaidPayrollCount = payrollTotals?.PaidCount ?? 0,
-            PendingPayrollCount = (payrollTotals?.Count ?? 0) - (payrollTotals?.PaidCount ?? 0),
-            TotalGrossSalary = totalGross,
-            TotalDeductions = totalDed,
-            TotalNetPayout = totalGross - totalDed,
-            DepartmentBreakdown = deptBreakdown,
-            CompanyBreakdown = await BuildCompanyOverviewsAsync(cancellationToken)
-        };
-
-        return View(vm);
-    }
-
-    // =========================================================================
-    // 9. HR / ADMIN INVITATIONS
+    // 7. CLIENT ORGANIZATION ADMIN INVITATIONS
     // =========================================================================
     [HttpGet]
     public async Task<IActionResult> Invitations(CancellationToken cancellationToken = default)
     {
-        var invitations = await _invitationService.GetRecentInvitationsAsync(30, cancellationToken);
-        return View(invitations);
+        var allInvites = await _invitationService.GetRecentInvitationsAsync(50, cancellationToken);
+        var adminInvites = allInvites.Where(i => i.Role == DomainStatusNames.RoleAdmin).Take(30).ToList();
+        return View(adminInvites);
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> CreateInvitation(string name, string email, string? companyName, string role, CancellationToken cancellationToken = default)
+    public async Task<IActionResult> CreateInvitation(string name, string email, string? companyName, CancellationToken cancellationToken = default)
     {
-        var result = await _invitationService.CreateInvitationAsync(name, email, companyName, role, CurrentUserId, cancellationToken);
+        if (string.IsNullOrWhiteSpace(companyName))
+        {
+            TempData["Error"] = "Organization / Company Name is required when inviting a client Admin.";
+            return RedirectToAction(nameof(Invitations));
+        }
+
+        var result = await _invitationService.CreateInvitationAsync(
+            name,
+            email,
+            companyName,
+            DomainStatusNames.RoleAdmin,
+            CurrentUserId,
+            cancellationToken,
+            organizationAdminId: null);
+
         if (!result.Success)
         {
             TempData["Error"] = result.Message;
@@ -978,17 +689,17 @@ public class SuperAdminController : Controller
         TempData["Success"] = result.Message;
 
         await _auditLogService.LogAsync(
-            "HrInvited",
+            "OrgAdminInvited",
             CurrentUserId, CurrentEmail, DomainStatusNames.RoleSuperAdmin,
             "HrInvitation", null,
-            $"Invited '{email}' as {role}.",
+            $"Invited '{email}' as Organization Admin for '{companyName.Trim()}'.",
             ClientIp, cancellationToken);
 
         return RedirectToAction(nameof(Invitations));
     }
 
     // =========================================================================
-    // 10. SECURITY AUDIT LOGS
+    // 8. SECURITY AUDIT LOGS
     // =========================================================================
     [HttpGet]
     public async Task<IActionResult> AuditLogs(int page = 1, string? actionFilter = null, string? search = null, CancellationToken cancellationToken = default)
@@ -1000,7 +711,7 @@ public class SuperAdminController : Controller
     }
 
     // =========================================================================
-    // 11. CONTACT INQUIRIES INBOX
+    // 9. CONTACT INQUIRIES INBOX
     // =========================================================================
     [HttpGet]
     public async Task<IActionResult> ContactMessages()
@@ -1023,48 +734,27 @@ public class SuperAdminController : Controller
     private async Task<List<CompanyOverviewDto>> BuildCompanyOverviewsAsync(CancellationToken cancellationToken = default)
     {
         var users = await _userRepository.GetAllUsersAsync(cancellationToken);
-        var owners = users.Where(u => u.Role == DomainStatusNames.RoleAdmin || u.Role == DomainStatusNames.RoleHR || u.Role == DomainStatusNames.RoleSuperAdmin).ToList();
+        var admins = users.Where(u => u.Role == DomainStatusNames.RoleAdmin).ToList();
+        var hrs = users.Where(u => u.Role == DomainStatusNames.RoleHR).ToList();
         var employees = await _db.Employees.AsNoTracking().Select(e => new { e.Id, e.HrUserId, e.IsActive }).ToListAsync(cancellationToken);
 
-        var todayStart = TimeHelper.Today;
-        var todayEnd = todayStart.AddDays(1);
-        var todayPresentEmpIds = (await _db.Attendances.AsNoTracking()
-            .Where(a => a.AttendanceDate >= todayStart && a.AttendanceDate < todayEnd
-                && (a.Status == DomainStatusNames.AttendancePresent || a.Status == DomainStatusNames.AttendanceHalfDay || a.Status == DomainStatusNames.AttendanceWfh))
-            .Select(a => a.EmployeeId)
-            .ToListAsync(cancellationToken)).ToHashSet();
-
-        var pendingLeaveEmpIds = await _db.LeaveRequests.AsNoTracking()
-            .Where(l => l.Status == DomainStatusNames.LeavePending)
-            .Select(l => l.EmployeeId)
-            .ToListAsync(cancellationToken);
-
-        var payrolls = await _db.Payrolls.AsNoTracking()
-            .Select(p => new { p.HrUserId, p.EmployeeId, Net = p.BasicSalary + p.HRA + p.OtherAllowances - p.Deductions })
-            .ToListAsync(cancellationToken);
-
-        return owners
+        return admins
             .GroupBy(NormalizeCompanyDisplay, StringComparer.OrdinalIgnoreCase)
             .Select(g =>
             {
-                var ownerIds = g.Select(u => u.Id).ToHashSet();
-                var compEmps = employees.Where(e => ownerIds.Contains(e.HrUserId)).ToList();
-                var compEmpIds = compEmps.Select(e => e.Id).ToHashSet();
-                var compPayrolls = payrolls.Where(p => ownerIds.Contains(p.HrUserId) || compEmpIds.Contains(p.EmployeeId)).ToList();
+                var orgIds = g.Select(u => PermissionConstants.ResolveOrganizationId(u.Role, u.Id, u.OrganizationAdminId, u.CreatedByUserId)).ToHashSet();
+                var orgHrs = hrs.Where(h => orgIds.Contains(PermissionConstants.ResolveOrganizationId(h.Role, h.Id, h.OrganizationAdminId, h.CreatedByUserId))).ToList();
+                var compEmps = employees.Where(e => orgIds.Contains(e.HrUserId)).ToList();
 
                 return new CompanyOverviewDto
                 {
                     CompanyKey = g.Key,
                     CompanyName = g.Key,
-                    AdminCount = g.Count(u => u.Role == DomainStatusNames.RoleAdmin),
-                    HrCount = g.Count(u => u.Role == DomainStatusNames.RoleHR),
-                    OwnerNames = g.Select(u => $"{u.Name} ({u.Role})").ToList(),
+                    AdminCount = g.Count(),
+                    HrCount = orgHrs.Count,
+                    OwnerNames = g.Select(u => $"{u.Name} ({u.Email})").ToList(),
                     TotalEmployees = compEmps.Count,
-                    ActiveEmployees = compEmps.Count(e => e.IsActive),
-                    TodayPresent = compEmps.Count(e => todayPresentEmpIds.Contains(e.Id)),
-                    PendingLeaves = pendingLeaveEmpIds.Count(empId => compEmpIds.Contains(empId)),
-                    TotalPayrolls = compPayrolls.Count,
-                    TotalNetPayroll = compPayrolls.Sum(p => p.Net)
+                    ActiveEmployees = compEmps.Count(e => e.IsActive)
                 };
             })
             .OrderByDescending(c => c.TotalEmployees)

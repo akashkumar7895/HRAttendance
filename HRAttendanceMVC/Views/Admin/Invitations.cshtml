@@ -1,0 +1,75 @@
+@model IEnumerable<HRAttendanceMVC.Domain.Entities.HrInvitation>
+@{
+    ViewData["Title"] = "Invite HR";
+    var inviteUrl = TempData["InviteUrl"] as string;
+}
+
+<div class="container-fluid px-0">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h2 class="mb-0 fw-bold"><i class="bi bi-envelope-plus-fill me-2" style="color:#9602cb;"></i>Invite Company HR</h2>
+            <small class="text-muted">Generate secure 48-hour onboarding links so your HR can set their own password.</small>
+        </div>
+        <a asp-action="Index" class="btn btn-secondary">Back to Panel</a>
+    </div>
+
+    @if (!string.IsNullOrEmpty(inviteUrl))
+    {
+        <div class="alert alert-success">
+            <div class="fw-bold mb-1">HR Invitation Link Ready (share securely with your HR):</div>
+            <input type="text" class="form-control form-control-sm" value="@inviteUrl" readonly onclick="this.select();" />
+        </div>
+    }
+
+    <div class="card p-4 mb-4 w-100">
+        <h5 class="fw-bold mb-3">Send New HR Invitation</h5>
+        <form asp-action="CreateInvitation" method="post" class="row g-3 align-items-end">
+            @Html.AntiForgeryToken()
+            <div class="col-md-5">
+                <label class="form-label">HR Full Name</label>
+                <input type="text" name="name" class="form-control" placeholder="e.g. Priya Verma" required />
+            </div>
+            <div class="col-md-5">
+                <label class="form-label">Email Address</label>
+                <input type="email" name="email" class="form-control" placeholder="hr@company.com" required />
+            </div>
+            <div class="col-md-2">
+                <button type="submit" class="btn btn-purple w-100">Generate Invite</button>
+            </div>
+        </form>
+    </div>
+
+    <div class="table-responsive card">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Expires (UTC)</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (!Model.Any())
+                {
+                    <tr><td colspan="4" class="text-center text-muted py-4">No HR invitations sent yet.</td></tr>
+                }
+                else
+                {
+                    @foreach (var inv in Model)
+                    {
+                        var statusBadge = inv.AcceptedAtUtc.HasValue
+                            ? ("Accepted", "bg-success")
+                            : (inv.ExpiresAtUtc < DateTime.UtcNow ? ("Expired", "bg-secondary") : ("Pending", "bg-warning text-dark"));
+                        <tr>
+                            <td class="fw-semibold">@inv.Name</td>
+                            <td>@inv.Email</td>
+                            <td class="small text-muted">@inv.ExpiresAtUtc.ToString("dd-MMM-yyyy HH:mm")</td>
+                            <td><span class="badge @statusBadge.Item2">@statusBadge.Item1</span></td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

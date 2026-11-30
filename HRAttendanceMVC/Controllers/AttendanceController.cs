@@ -10,30 +10,63 @@ using System.Security.Claims;
 
 namespace HRAttendanceMVC.Controllers;
 
-[Authorize(Roles = "SuperAdmin,Admin,HR,Employee")]
+[Authorize(Roles = "Admin,HR,Employee")]
 [RequirePermission(PermissionConstants.Attendance)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class AttendanceController : Controller
 {
     private readonly IAttendanceService _attendanceService;
     private readonly IEmployeeService _employeeService;
-    private readonly AppDbContext _db;             
+    private readonly AppDbContext _db;
+    private readonly ISystemSettingService? _systemSettingService;
+    private readonly TimeProvider _timeProvider;
+    private readonly IAuditLogService? _auditLogService;
 
     public AttendanceController(
         IAttendanceService attendanceService,
         IEmployeeService employeeService,
-        AppDbContext db)                           
+        AppDbContext db,
+        ISystemSettingService? systemSettingService = null,
+        TimeProvider? timeProvider = null,
+        IAuditLogService? auditLogService = null)
     {
         _attendanceService = attendanceService;
         _employeeService = employeeService;
-        _db = db;                                   
+        _db = db;
+        _systemSettingService = systemSettingService;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _auditLogService = auditLogService;
     }
 
     // ---------- helpers ----------
     private bool IsEmployeeRole => User.IsInRole("Employee");
     private bool IsSuperAdmin => User.IsInRole("SuperAdmin");
-    private int CurrentHrUserId => int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
-    private int? EffectiveHrScopeId => (!IsSuperAdmin && !IsEmployeeRole && CurrentHrUserId > 0) ? CurrentHrUserId : null;
+    private int CurrentHrUserId => PermissionConstants.GetOrganizationScopeId(User) ?? 0;
+    private int? EffectiveHrScopeId => (!IsSuperAdmin && !IsEmployeeRole) ? PermissionConstants.GetOrganizationScopeId(User) : null;
+
+    private async Task<TimeSpan> GetOfficeEndTimeAsync()
+    {
+        var shiftEndStr = _systemSettingService != null
+            ? (await _systemSettingService.GetSettingsAsync()).DefaultShiftEnd
+            : (await _db.SystemSettings.AsNoTracking().FirstOrDefaultAsync())?.DefaultShiftEnd;
+
+        return TimeSpan.TryParse(shiftEndStr, out var parsed) ? parsed : new TimeSpan(18, 30, 0);
+    }
+
+    private bool IsAfterOfficeCutoff(DateTime attendanceDate, TimeSpan officeEndTime)
+    {
+        var now = TimeHelper.NowFrom(_timeProvider);
+        var date = attendanceDate.Date;
+        return date < now.Date || (date == now.Date && now.TimeOfDay > officeEndTime);
+    }
+
+    private bool CanEmployeeModify(Attendance item, TimeSpan officeEndTime, bool isDelete)
+    {
+        if (!IsAfterOfficeCutoff(item.AttendanceDate, officeEndTime))
+            return true;
+
+        return !isDelete && item.AllowEmployeeEdit;
+    }
 
     private async Task<int?> GetMyEmployeeIdAsync()
     {
@@ -154,8 +187,90 @@ public class AttendanceController : Controller
             .ToDictionaryAsync(x => x.Date, x => (x.Present, x.Absent));
 
         ViewBag.DailyCounts = dailyCounts;
+        ViewBag.OfficeEndTime = await GetOfficeEndTimeAsync();
+        ViewBag.ServerNow = TimeHelper.NowFrom(_timeProvider);
 
         return View(list);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> ExportCsv(DateTime? fromDate, DateTime? toDate, string? search, string? status)
+    {
+        var today = TimeHelper.Today;
+        var start = (fromDate ?? new DateTime(today.Year, today.Month, 1)).Date;
+        var end = (toDate ?? today).Date;
+        if (end < start)
+        {
+            (start, end) = (end, start);
+        }
+        var endExclusive = end.AddDays(1);
+
+        var query = _db.Attendances
+            .Include(x => x.Employee)
+            .AsNoTracking()
+            .Where(x => x.AttendanceDate >= start && x.AttendanceDate < endExclusive);
+
+        if (IsEmployeeRole)
+        {
+            var myId = await GetMyEmployeeIdAsync();
+            if (!myId.HasValue)
+            {
+                query = query.Where(_ => false);
+            }
+            else
+            {
+                query = query.Where(x => x.EmployeeId == myId.Value);
+            }
+        }
+        else if (!IsSuperAdmin && CurrentHrUserId > 0)
+        {
+            query = query.Where(x => x.Employee != null && x.Employee.HrUserId == CurrentHrUserId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            query = query.Where(x => x.Status == status);
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLower();
+            query = query.Where(x =>
+                (x.Employee != null && (
+                    (x.Employee.FirstName + " " + x.Employee.LastName).ToLower().Contains(term) ||
+                    x.Employee.EmployeeCode.ToLower().Contains(term) ||
+                    x.Employee.Department.ToLower().Contains(term)
+                )) ||
+                x.Status.ToLower().Contains(term) ||
+                (x.Remarks != null && x.Remarks.ToLower().Contains(term)));
+        }
+
+        var rows = await query
+            .OrderByDescending(x => x.AttendanceDate)
+            .ThenBy(x => x.Employee != null ? x.Employee.FirstName : "")
+            .ToListAsync();
+
+        var headers = new[]
+        {
+            "Employee Code", "Employee Name", "Department",
+            "Attendance Date", "Status", "Check In", "Check Out", "Punch Source", "Remarks"
+        };
+
+        var csvBytes = Helpers.CsvExportHelper.BuildCsv(rows, headers, x => new[]
+        {
+            x.Employee?.EmployeeCode ?? "",
+            x.Employee?.FullName ?? "",
+            x.Employee?.Department ?? "",
+            x.AttendanceDate.ToString("yyyy-MM-dd"),
+            x.Status,
+            TimeHelper.Format12(x.CheckIn) ?? "",
+            TimeHelper.Format12(x.CheckOut) ?? "",
+            string.IsNullOrWhiteSpace(x.PunchSource) ? "Web Portal" : x.PunchSource,
+            x.Remarks ?? ""
+        });
+
+        var fileName = $"Attendance_{start:yyyy-MM-dd}_to_{end:yyyy-MM-dd}.csv";
+        return File(csvBytes, "text/csv; charset=utf-8", fileName);
     }
 
     public async Task<IActionResult> Create(DateTime? date, int? employeeId)
@@ -260,6 +375,17 @@ public class AttendanceController : Controller
         var existing = await _attendanceService.GetAttendanceByEmployeeAndDateAsync(attendance.EmployeeId, attendance.AttendanceDate);
         if (existing != null)
         {
+            if (IsEmployeeRole)
+            {
+                var officeEndTime = await GetOfficeEndTimeAsync();
+                if (!CanEmployeeModify(existing, officeEndTime, isDelete: false))
+                {
+                    ModelState.AddModelError(string.Empty, $"Attendance is locked after office hours ({DateTime.Today.Add(officeEndTime):hh:mm tt}). Contact HR for edit permission.");
+                    await LoadEmployeesAsync();
+                    return View(attendance);
+                }
+            }
+
             existing.Status = attendance.Status;
             if (attendance.Status == "Absent")
             {
@@ -318,6 +444,15 @@ public class AttendanceController : Controller
         {
             var myId = await GetMyEmployeeIdAsync();
             if (!myId.HasValue || attendance.EmployeeId != myId.Value) return NotFound();
+
+            var officeEndTime = await GetOfficeEndTimeAsync();
+            if (!CanEmployeeModify(attendance, officeEndTime, isDelete: false))
+            {
+                TempData["Error"] = $"You cannot edit attendance after office hours ({DateTime.Today.Add(officeEndTime):hh:mm tt}) unless HR grants edit permission.";
+                if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+                    return LocalRedirect(returnUrl);
+                return RedirectToAction(nameof(Index), new { month = attendance.AttendanceDate.Month, year = attendance.AttendanceDate.Year });
+            }
         }
         else if (!IsSuperAdmin && CurrentHrUserId > 0)
         {
@@ -341,7 +476,17 @@ public class AttendanceController : Controller
             var existing = await _attendanceService.GetAttendanceByIdAsync(id);
             if (!myId.HasValue || existing == null || existing.EmployeeId != myId.Value) return NotFound();
 
+            var officeEndTime = await GetOfficeEndTimeAsync();
+            if (!CanEmployeeModify(existing, officeEndTime, isDelete: false))
+            {
+                TempData["Error"] = $"You cannot edit attendance after office hours ({DateTime.Today.Add(officeEndTime):hh:mm tt}) unless HR grants edit permission.";
+                if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+                    return LocalRedirect(returnUrl);
+                return RedirectToAction(nameof(Index), new { month = existing.AttendanceDate.Month, year = existing.AttendanceDate.Year });
+            }
+
             attendance.EmployeeId = myId.Value;
+            attendance.AttendanceDate = existing.AttendanceDate.Date;
             ModelState.Remove(nameof(Attendance.EmployeeId));
         }
         else if (!IsSuperAdmin && CurrentHrUserId > 0)
@@ -395,6 +540,15 @@ public class AttendanceController : Controller
         {
             var myId = await GetMyEmployeeIdAsync();
             if (!myId.HasValue || item.EmployeeId != myId.Value) return NotFound();
+
+            var officeEndTime = await GetOfficeEndTimeAsync();
+            if (!CanEmployeeModify(item, officeEndTime, isDelete: true))
+            {
+                TempData["Error"] = $"You cannot delete attendance after office hours ({DateTime.Today.Add(officeEndTime):hh:mm tt}).";
+                if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+                    return LocalRedirect(returnUrl);
+                return RedirectToAction(nameof(Index), new { month = item.AttendanceDate.Month, year = item.AttendanceDate.Year });
+            }
         }
         else if (!IsSuperAdmin && CurrentHrUserId > 0)
         {
@@ -410,6 +564,46 @@ public class AttendanceController : Controller
         else
         {
             TempData["Success"] = result.Message;
+        }
+
+        if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+            return LocalRedirect(returnUrl);
+        return RedirectToAction(nameof(Index), new { month = item.AttendanceDate.Month, year = item.AttendanceDate.Year });
+    }
+
+    [Authorize(Roles = "Admin,HR")]
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> ToggleEmployeeEditPermission(int id, string? returnUrl = null)
+    {
+        var item = await _attendanceService.GetAttendanceByIdAsync(id);
+        if (item == null) return NotFound();
+
+        if (!IsSuperAdmin && CurrentHrUserId > 0)
+        {
+            var emp = await _employeeService.GetEmployeeByIdAsync(item.EmployeeId);
+            if (emp == null || emp.HrUserId != CurrentHrUserId) return NotFound();
+        }
+
+        bool allow = !item.AllowEmployeeEdit;
+        var result = await _attendanceService.SetEmployeeEditPermissionAsync(id, allow);
+        if (result.Success)
+        {
+            if (_auditLogService != null)
+            {
+                await _auditLogService.LogAsync(
+                    allow ? "AttendanceEditGranted" : "AttendanceEditRevoked",
+                    userId: int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var uid) ? uid : null,
+                    actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
+                    actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
+                    entityType: "Attendance",
+                    entityId: id.ToString(),
+                    details: $"{(allow ? "Granted" : "Revoked")} employee edit permission for attendance #{id}.");
+            }
+            TempData["Success"] = result.Message;
+        }
+        else
+        {
+            TempData["Error"] = result.Message;
         }
 
         if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))

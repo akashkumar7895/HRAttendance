@@ -9,7 +9,7 @@ using System.Security.Claims;
 
 namespace HRAttendanceMVC.Controllers;
 
-[Authorize(Roles = "SuperAdmin,Admin,HR")]
+[Authorize(Roles = "Admin,HR")]
 [RequirePermission(PermissionConstants.Payroll)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class PayrollController : Controller
@@ -26,9 +26,13 @@ public class PayrollController : Controller
     }
 
     private bool IsSuperAdmin => User.IsInRole("SuperAdmin");
-    private int CurrentHrUserId =>
+    private int CurrentActorUserId =>
         int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
-    private int? EffectiveHrScopeId => (!IsSuperAdmin && CurrentHrUserId > 0) ? CurrentHrUserId : null;
+    private int CurrentHrUserId => PermissionConstants.GetOrganizationScopeId(User) ?? CurrentActorUserId;
+    private int? EffectiveHrScopeId => PermissionConstants.GetOrganizationScopeId(User);
+    private bool CanAccessPayroll(Payroll payroll) =>
+        IsSuperAdmin || CurrentHrUserId <= 0 || payroll.HrUserId == CurrentHrUserId
+        || (payroll.Employee != null && payroll.Employee.HrUserId == CurrentHrUserId);
 
     // ================================================================
     // INDEX - List all payroll records
@@ -59,9 +63,7 @@ public class PayrollController : Controller
     public async Task<IActionResult> Create(Payroll payroll)
     {
         // Remove computed/nav properties from validation
-        ModelState.Remove(nameof(Payroll.Employee));
-        ModelState.Remove(nameof(Payroll.NetSalary));
-        ModelState.Remove(nameof(Payroll.MonthName));
+        ClearComputedPayrollModelState();
 
         if (IsSuperAdmin)
         {
@@ -102,7 +104,7 @@ public class PayrollController : Controller
         if (payroll == null)
             return NotFound();
 
-        if (!IsSuperAdmin && CurrentHrUserId > 0 && payroll.HrUserId != CurrentHrUserId)
+        if (!CanAccessPayroll(payroll))
             return NotFound();
 
         await PopulateDropdownsAsync(payroll.EmployeeId);
@@ -118,13 +120,11 @@ public class PayrollController : Controller
     {
         if (id != payroll.Id) return BadRequest();
 
-        ModelState.Remove(nameof(Payroll.Employee));
-        ModelState.Remove(nameof(Payroll.NetSalary));
-        ModelState.Remove(nameof(Payroll.MonthName));
+        ClearComputedPayrollModelState();
 
         var existing = await _payrollService.GetPayrollByIdAsync(id);
         if (existing == null) return NotFound();
-        if (!IsSuperAdmin && CurrentHrUserId > 0 && existing.HrUserId != CurrentHrUserId) return NotFound();
+        if (!CanAccessPayroll(existing)) return NotFound();
         payroll.HrUserId = existing.HrUserId;
 
         if (!ModelState.IsValid)
@@ -159,7 +159,7 @@ public class PayrollController : Controller
         if (payroll == null)
             return NotFound();
 
-        if (!IsSuperAdmin && CurrentHrUserId > 0 && payroll.HrUserId != CurrentHrUserId)
+        if (!CanAccessPayroll(payroll))
             return NotFound();
 
         var result = await _payrollService.DeletePayrollAsync(id);
@@ -167,7 +167,7 @@ public class PayrollController : Controller
         {
             await _auditLogService.LogAsync(
                 "PayrollDeleted",
-                userId: CurrentHrUserId > 0 ? CurrentHrUserId : null,
+                userId: CurrentActorUserId > 0 ? CurrentActorUserId : null,
                 actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
                 actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
                 entityType: "Payroll",
@@ -191,7 +191,7 @@ public class PayrollController : Controller
         if (payroll == null)
             return NotFound();
 
-        if (!IsSuperAdmin && CurrentHrUserId > 0 && payroll.HrUserId != CurrentHrUserId)
+        if (!CanAccessPayroll(payroll))
             return NotFound();
 
         var result = await _payrollService.MarkAsPaidAsync(id);
@@ -199,7 +199,7 @@ public class PayrollController : Controller
         {
             await _auditLogService.LogAsync(
                 "PayrollPaid",
-                userId: CurrentHrUserId > 0 ? CurrentHrUserId : null,
+                userId: CurrentActorUserId > 0 ? CurrentActorUserId : null,
                 actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
                 actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
                 entityType: "Payroll",
@@ -222,11 +222,34 @@ public class PayrollController : Controller
         if (payroll == null)
             return NotFound();
 
-        if (!IsSuperAdmin && CurrentHrUserId > 0 && payroll.HrUserId != CurrentHrUserId)
+        if (!CanAccessPayroll(payroll))
             return NotFound();
 
-        ViewBag.AutoDownload = download;
+        bool isPaid = string.Equals(payroll.Status, HRAttendanceMVC.Domain.Enums.DomainStatusNames.PayrollPaid, StringComparison.OrdinalIgnoreCase);
+        if (download && !isPaid)
+        {
+            TempData["Error"] = "Salary slip cannot be downloaded while status is Pending. Mark it as Paid first.";
+            ViewBag.AutoDownload = false;
+        }
+        else
+        {
+            ViewBag.AutoDownload = download;
+        }
+
         return View(payroll);
+    }
+
+    private void ClearComputedPayrollModelState()
+    {
+        ModelState.Remove(nameof(Payroll.Employee));
+        ModelState.Remove(nameof(Payroll.NetSalary));
+        ModelState.Remove(nameof(Payroll.MonthName));
+        ModelState.Remove(nameof(Payroll.SlipNo));
+        ModelState.Remove(nameof(Payroll.CustomFields));
+        ModelState.Remove(nameof(Payroll.CustomEarningsTotal));
+        ModelState.Remove(nameof(Payroll.CustomDeductionsTotal));
+        ModelState.Remove(nameof(Payroll.TotalEarnings));
+        ModelState.Remove(nameof(Payroll.TotalDeductions));
     }
 
     // ================================================================

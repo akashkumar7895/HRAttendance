@@ -170,4 +170,342 @@ public class AttendanceAndEmployeeTests
         Assert.Null(await service.GetEmployeeByIdAsync(e1.Data.Id));
         Assert.False(db.Attendances.Any(a => a.EmployeeId == e1.Data.Id));
     }
+
+    [Fact]
+    public async Task AttendanceController_ExportCsv_FiltersByDateRangeAndTenantScope()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr1 = TestDbFactory.CreateUser("hr1.attcsv@test.local", DomainStatusNames.RoleHR);
+        var hr2 = TestDbFactory.CreateUser("hr2.attcsv@test.local", DomainStatusNames.RoleHR);
+        db.Users.AddRange(hr1, hr2);
+        await db.SaveChangesAsync();
+
+        var emp1 = new Employee { EmployeeCode = "AC1", FirstName = "Riya", LastName = "Sen", Email = "riya@test.local", Department = "HR", Designation = "Exec", JoiningDate = DateTime.Today, HrUserId = hr1.Id };
+        var emp2 = new Employee { EmployeeCode = "AC2", FirstName = "Secret", LastName = "Other", Email = "secret@test.local", Department = "HR", Designation = "Exec", JoiningDate = DateTime.Today, HrUserId = hr2.Id };
+        db.Employees.AddRange(emp1, emp2);
+        await db.SaveChangesAsync();
+
+        db.Attendances.AddRange(
+            new Attendance { EmployeeId = emp1.Id, AttendanceDate = new DateTime(2026, 11, 15), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 30, 0), Remarks = "InRange" },
+            new Attendance { EmployeeId = emp1.Id, AttendanceDate = new DateTime(2026, 10, 15), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 30, 0), Remarks = "OutOfRange" },
+            new Attendance { EmployeeId = emp2.Id, AttendanceDate = new DateTime(2026, 11, 15), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 30, 0), Remarks = "OtherTenant" }
+        );
+        await db.SaveChangesAsync();
+
+        var uow = new UnitOfWork(db);
+        var controller = new HRAttendanceMVC.Controllers.AttendanceController(
+            new AttendanceService(uow),
+            new EmployeeService(uow),
+            db);
+
+        var hrPrincipal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+        {
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, hr1.Id.ToString()),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Email, hr1.Email),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, DomainStatusNames.RoleHR)
+        }, "CookieAuth"));
+        controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
+        {
+            HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = hrPrincipal }
+        };
+
+        var result = await controller.ExportCsv(new DateTime(2026, 11, 1), new DateTime(2026, 11, 30), null, null);
+        var file = Assert.IsType<Microsoft.AspNetCore.Mvc.FileContentResult>(result);
+        Assert.Equal("text/csv; charset=utf-8", file.ContentType);
+
+        var text = System.Text.Encoding.UTF8.GetString(file.FileContents);
+        Assert.Contains("Riya Sen", text);
+        Assert.Contains("InRange", text);
+        Assert.DoesNotContain("OutOfRange", text);
+        Assert.DoesNotContain("OtherTenant", text);
+    }
+
+    [Fact]
+    public async Task EmployeeController_AdminDelete_ForceDeletesEmployeeWithRelatedRecords()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var admin = TestDbFactory.CreateUser("admin.del@test.local", DomainStatusNames.RoleAdmin);
+        db.Users.Add(admin);
+        await db.SaveChangesAsync();
+
+        var emp = new Employee
+        {
+            EmployeeCode = "DEL01",
+            FirstName = "Vikram",
+            LastName = "Joshi",
+            Email = "vikram@test.local",
+            Department = "Ops",
+            Designation = "Lead",
+            JoiningDate = DateTime.Today,
+            HrUserId = admin.Id
+        };
+        var leaveType = new LeaveType { Name = "Casual", HrUserId = admin.Id };
+        db.Employees.Add(emp);
+        db.LeaveTypes.Add(leaveType);
+        await db.SaveChangesAsync();
+
+        db.Attendances.Add(new Attendance { EmployeeId = emp.Id, AttendanceDate = DateTime.Today, Status = DomainStatusNames.AttendancePresent });
+        db.LeaveRequests.Add(new LeaveRequest { EmployeeId = emp.Id, LeaveTypeId = leaveType.Id, FromDate = DateTime.Today, ToDate = DateTime.Today, Status = DomainStatusNames.LeavePending });
+        db.Payrolls.Add(new Payroll { EmployeeId = emp.Id, HrUserId = admin.Id, Month = 11, Year = 2026, BasicSalary = 30000m });
+        await db.SaveChangesAsync();
+
+        var uow = new UnitOfWork(db);
+        var auditService = new AuditLogService(new AuditLogRepository(db), new FakeTimeProvider(DateTimeOffset.UtcNow));
+        var controller = new HRAttendanceMVC.Controllers.EmployeeController(new EmployeeService(uow), auditService, new UserRepository(db));
+
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+            {
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, admin.Id.ToString()),
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Email, admin.Email),
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, DomainStatusNames.RoleAdmin)
+            }, "CookieAuth"))
+        };
+        controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = http };
+        controller.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(http, new NoOpTempDataProvider());
+
+        var result = await controller.Delete(emp.Id);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(result);
+        Assert.Null(await db.Employees.FindAsync(emp.Id));
+        Assert.False(db.Attendances.Any(a => a.EmployeeId == emp.Id));
+        Assert.False(db.LeaveRequests.Any(l => l.EmployeeId == emp.Id));
+        Assert.False(db.Payrolls.Any(p => p.EmployeeId == emp.Id));
+    }
+
+    [Fact]
+    public async Task Employee_Can_Edit_And_Delete_Current_Day_Attendance_Before_Office_End_Time()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr = TestDbFactory.CreateUser("hr1@test.com", "HR");
+        var user = TestDbFactory.CreateUser("emp1@test.com", "Employee");
+        db.Users.AddRange(hr, user);
+        await db.SaveChangesAsync();
+
+        var emp = new Employee
+        {
+            EmployeeCode = "E001",
+            FirstName = "Emp",
+            LastName = "One",
+            Email = "emp1@test.com",
+            Department = "IT",
+            Designation = "Developer",
+            HrUserId = hr.Id
+        };
+        db.Employees.Add(emp);
+        await db.SaveChangesAsync();
+
+        // 2026-11-30 08:30:00Z == 14:00:00 IST (before 18:30 office cutoff)
+        var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 11, 30, 8, 30, 0, TimeSpan.Zero));
+        var att = new Attendance
+        {
+            EmployeeId = emp.Id,
+            AttendanceDate = new DateTime(2026, 11, 30),
+            Status = "Present",
+            CheckIn = new TimeSpan(9, 30, 0)
+        };
+        db.Attendances.Add(att);
+        await db.SaveChangesAsync();
+
+        var controller = CreateAttendanceController(db, fakeTime, user.Id, "emp1@test.com", "Employee");
+
+        var editGet = await controller.Edit(att.Id);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(editGet);
+
+        var updated = new Attendance
+        {
+            Id = att.Id,
+            EmployeeId = emp.Id,
+            AttendanceDate = new DateTime(2026, 11, 30),
+            Status = "Present",
+            CheckIn = new TimeSpan(9, 30, 0),
+            CheckOut = new TimeSpan(17, 45, 0),
+            Remarks = "Updated before office end"
+        };
+        var editPost = await controller.Edit(att.Id, updated);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(editPost);
+        Assert.Equal("Updated before office end", (await db.Attendances.FindAsync(att.Id))!.Remarks);
+
+        var deletePost = await controller.Delete(att.Id);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(deletePost);
+        Assert.Null(await db.Attendances.FindAsync(att.Id));
+    }
+
+    [Fact]
+    public async Task Employee_Cannot_Edit_Or_Delete_After_Office_End_Time_Without_HR_Permission()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr = TestDbFactory.CreateUser("hr2@test.com", "HR");
+        var user = TestDbFactory.CreateUser("emp2@test.com", "Employee");
+        db.Users.AddRange(hr, user);
+        await db.SaveChangesAsync();
+
+        var emp = new Employee
+        {
+            EmployeeCode = "E002",
+            FirstName = "Emp",
+            LastName = "Two",
+            Email = "emp2@test.com",
+            Department = "IT",
+            Designation = "Developer",
+            HrUserId = hr.Id
+        };
+        db.Employees.Add(emp);
+        await db.SaveChangesAsync();
+
+        // 2026-11-30 13:30:00Z == 19:00:00 IST (after default 18:30 office cutoff)
+        var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 11, 30, 13, 30, 0, TimeSpan.Zero));
+        var att = new Attendance
+        {
+            EmployeeId = emp.Id,
+            AttendanceDate = new DateTime(2026, 11, 30),
+            Status = "Present",
+            CheckIn = new TimeSpan(9, 30, 0),
+            Remarks = "Original"
+        };
+        db.Attendances.Add(att);
+        await db.SaveChangesAsync();
+
+        var controller = CreateAttendanceController(db, fakeTime, user.Id, "emp2@test.com", "Employee");
+
+        var editGet = await controller.Edit(att.Id);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(editGet);
+
+        var editPost = await controller.Edit(att.Id, new Attendance
+        {
+            Id = att.Id,
+            EmployeeId = emp.Id,
+            AttendanceDate = new DateTime(2026, 11, 30),
+            Status = "Absent",
+            Remarks = "Tampered"
+        });
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(editPost);
+        Assert.Equal("Original", (await db.Attendances.FindAsync(att.Id))!.Remarks);
+
+        var deletePost = await controller.Delete(att.Id);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(deletePost);
+        Assert.NotNull(await db.Attendances.FindAsync(att.Id));
+    }
+
+    [Fact]
+    public async Task HR_Can_Grant_Edit_Permission_After_Office_Hours_While_Delete_Remains_Blocked()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var empUser = TestDbFactory.CreateUser("emp3@test.com", "Employee");
+        var hrUser = TestDbFactory.CreateUser("hr3@test.com", "HR");
+        db.Users.AddRange(empUser, hrUser);
+        await db.SaveChangesAsync();
+
+        var emp = new Employee
+        {
+            EmployeeCode = "E003",
+            FirstName = "Emp",
+            LastName = "Three",
+            Email = "emp3@test.com",
+            Department = "HR",
+            Designation = "Associate",
+            HrUserId = hrUser.Id
+        };
+        db.Employees.Add(emp);
+        await db.SaveChangesAsync();
+
+        // Verify ToggleEmployeeEditPermission is restricted to Admin,HR
+        var method = typeof(HRAttendanceMVC.Controllers.AttendanceController).GetMethod(nameof(HRAttendanceMVC.Controllers.AttendanceController.ToggleEmployeeEditPermission));
+        var authAttr = method!.GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), inherit: false)
+            .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>()
+            .FirstOrDefault();
+        Assert.NotNull(authAttr);
+        Assert.Equal("Admin,HR", authAttr!.Roles);
+
+        // 2026-11-30 14:00:00Z == 19:30:00 IST (after 18:30 office cutoff)
+        var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 11, 30, 14, 0, 0, TimeSpan.Zero));
+        var att = new Attendance
+        {
+            EmployeeId = emp.Id,
+            AttendanceDate = new DateTime(2026, 11, 30),
+            Status = "Present",
+            CheckIn = new TimeSpan(9, 30, 0),
+            Remarks = "Initial"
+        };
+        db.Attendances.Add(att);
+        await db.SaveChangesAsync();
+
+        var hrController = CreateAttendanceController(db, fakeTime, hrUser.Id, "hr3@test.com", "HR");
+        var toggleResult = await hrController.ToggleEmployeeEditPermission(att.Id);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(toggleResult);
+        Assert.True((await db.Attendances.FindAsync(att.Id))!.AllowEmployeeEdit);
+
+        var empController = CreateAttendanceController(db, fakeTime, empUser.Id, "emp3@test.com", "Employee");
+
+        var editGet = await empController.Edit(att.Id);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(editGet);
+
+        var editPost = await empController.Edit(att.Id, new Attendance
+        {
+            Id = att.Id,
+            EmployeeId = emp.Id,
+            AttendanceDate = new DateTime(2026, 11, 29), // attempted date change should be ignored for Employee
+            Status = "Present",
+            CheckIn = new TimeSpan(9, 30, 0),
+            CheckOut = new TimeSpan(19, 15, 0),
+            Remarks = "HR approved correction"
+        });
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(editPost);
+        var saved = await db.Attendances.FindAsync(att.Id);
+        Assert.Equal("HR approved correction", saved!.Remarks);
+        Assert.Equal(new DateTime(2026, 11, 30), saved.AttendanceDate.Date);
+
+        // Delete must remain blocked for Employee even when AllowEmployeeEdit is true
+        var deletePost = await empController.Delete(att.Id);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(deletePost);
+        Assert.NotNull(await db.Attendances.FindAsync(att.Id));
+    }
+
+    private static HRAttendanceMVC.Controllers.AttendanceController CreateAttendanceController(
+        HRAttendanceMVC.Infrastructure.Data.AppDbContext db,
+        FakeTimeProvider fakeTime,
+        int userId,
+        string email,
+        string role)
+    {
+        var uow = new UnitOfWork(db);
+        var attService = new AttendanceService(uow, fakeTime);
+        var empService = new EmployeeService(uow);
+        var settingRepo = new SystemSettingRepository(db);
+        var settingService = new SystemSettingService(settingRepo);
+
+        var controller = new HRAttendanceMVC.Controllers.AttendanceController(
+            attService,
+            empService,
+            db,
+            settingService,
+            fakeTime);
+
+        var claims = new List<System.Security.Claims.Claim>
+        {
+            new(System.Security.Claims.ClaimTypes.NameIdentifier, userId.ToString()),
+            new(System.Security.Claims.ClaimTypes.Email, email),
+            new(System.Security.Claims.ClaimTypes.Role, role)
+        };
+        var identity = new System.Security.Claims.ClaimsIdentity(claims, "TestAuth");
+        var httpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(identity)
+        };
+        controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
+        {
+            HttpContext = httpContext
+        };
+        controller.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(
+            httpContext,
+            new NoOpTempDataProvider());
+
+        return controller;
+    }
+
+    private sealed class NoOpTempDataProvider : Microsoft.AspNetCore.Mvc.ViewFeatures.ITempDataProvider
+    {
+        public IDictionary<string, object> LoadTempData(Microsoft.AspNetCore.Http.HttpContext context) => new Dictionary<string, object>();
+        public void SaveTempData(Microsoft.AspNetCore.Http.HttpContext context, IDictionary<string, object> values) { }
+    }
 }

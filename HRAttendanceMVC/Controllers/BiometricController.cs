@@ -182,20 +182,18 @@ public class BiometricController : ControllerBase
     }
 
     /// <summary>
-    /// Authorized Test Simulator for HR / Admin / SuperAdmin only.
+    /// Authorized Test Simulator for Admin / HR only.
     /// Anonymous users cannot trigger attendance creation via simulation.
     /// </summary>
     [HttpPost("simulate")]
-    [Authorize(Roles = "SuperAdmin,Admin,HR")]
+    [Authorize(Roles = "Admin,HR")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> SimulateTestPunch([FromForm] string? employeeCode, [FromForm] string? punchType)
     {
         string empCode = employeeCode ?? "1";
         DateTime now = TimeHelper.Now;
 
-        int? hrScope = User.IsInRole("SuperAdmin")
-            ? null
-            : (int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id) && id > 0 ? id : null);
+        int? hrScope = PermissionConstants.GetOrganizationScopeId(User);
 
         var result = await _attendanceService.RecordBiometricPunchAsync(empCode, now, punchType, "REALTIME Bio-Device (Authorized Sim)", hrScope);
 

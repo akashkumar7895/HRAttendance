@@ -8,7 +8,7 @@ using System.Security.Claims;
 
 namespace HRAttendanceMVC.Controllers;
 
-[Authorize(Roles = "SuperAdmin,Admin,HR")]
+[Authorize(Roles = "Admin,HR")]
 [RequirePermission(PermissionConstants.LeaveTypes)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class LeaveTypeController : Controller
@@ -21,8 +21,9 @@ public class LeaveTypeController : Controller
     }
 
     private bool IsSuperAdmin => User.IsInRole("SuperAdmin");
-    private int CurrentHrUserId => int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
-    private int? EffectiveHrScopeId => (!IsSuperAdmin && CurrentHrUserId > 0) ? CurrentHrUserId : null;
+    private bool IsAdminOrSuperAdmin => IsSuperAdmin || User.IsInRole("Admin");
+    private int CurrentHrUserId => PermissionConstants.GetOrganizationScopeId(User) ?? 0;
+    private int? EffectiveHrScopeId => PermissionConstants.GetOrganizationScopeId(User);
 
     public async Task<IActionResult> Index()
     {
@@ -100,7 +101,9 @@ public class LeaveTypeController : Controller
         if (item == null) return NotFound();
         if (!IsSuperAdmin && CurrentHrUserId > 0 && item.HrUserId != CurrentHrUserId) return NotFound();
 
-        var result = await _leaveTypeService.DeleteLeaveTypeAsync(id);
+        var result = IsAdminOrSuperAdmin
+            ? await _leaveTypeService.ForceDeleteLeaveTypeAsync(id)
+            : await _leaveTypeService.DeleteLeaveTypeAsync(id);
         if (!result.Success)
         {
             TempData["Error"] = result.Message;

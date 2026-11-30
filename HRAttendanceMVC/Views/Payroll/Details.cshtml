@@ -3,11 +3,40 @@
 
 @{
     ViewData["Title"] = $"Payslip - {Model.Employee?.FullName} ({Model.MonthName})";
-    decimal gross = Model.BasicSalary + Model.HRA + Model.OtherAllowances;
-    decimal net = gross - Model.Deductions;
+    decimal gross = Model.TotalEarnings;
+    decimal totalDeductions = Model.TotalDeductions;
+    decimal net = Model.NetSalary;
     string netInWords = NumberToWordsHelper.ToIndianRupeesWords(net);
-    string payslipNo = $"PS-{Model.Year}{Model.Month:D2}-{Model.Id:D4}";
+    string payslipNo = Model.SlipNo;
+    bool isPaid = string.Equals(Model.Status, "Paid", StringComparison.OrdinalIgnoreCase);
     string safeFilename = $"Payslip_{Model.Employee?.EmployeeCode}_{Model.MonthName.Replace(" ", "_")}.pdf";
+
+    var earningRows = new List<(string Label, decimal Amount)>
+    {
+        ("Basic Salary", Model.BasicSalary),
+        ("House Rent Allowance (HRA)", Model.HRA),
+        ("Other Allowances", Model.OtherAllowances)
+    };
+    earningRows.AddRange(Model.CustomFields
+        .Where(f => !string.Equals(f.Type, "Deduction", StringComparison.OrdinalIgnoreCase))
+        .Select(f => (f.Name, f.Amount)));
+
+    var deductionRows = new List<(string Label, decimal Amount)>
+    {
+        ("Deductions / Loss of Pay (LOP)", Model.Deductions)
+    };
+    var customDeductions = Model.CustomFields
+        .Where(f => string.Equals(f.Type, "Deduction", StringComparison.OrdinalIgnoreCase))
+        .ToList();
+    if (customDeductions.Count > 0)
+    {
+        deductionRows.AddRange(customDeductions.Select(f => (f.Name, f.Amount)));
+    }
+    else
+    {
+        deductionRows.Add(("Other Deductions / Tax", 0m));
+    }
+    int maxComponentRows = Math.Max(earningRows.Count, deductionRows.Count);
 }
 
 <!-- Action Buttons Bar (Hidden when Printing) -->
@@ -18,12 +47,24 @@
         </a>
     </div>
     <div class="d-flex gap-2 flex-wrap">
-        <button type="button" class="btn btn-danger fw-semibold shadow-sm" id="btnDownloadPdf" onclick="downloadPayslipPdf()">
-            <i class="bi bi-file-earmark-pdf-fill me-1"></i>Download PDF
-        </button>
-        <button type="button" class="btn btn-outline-dark fw-semibold shadow-sm" onclick="window.print()">
-            <i class="bi bi-printer-fill me-1"></i>Print Slip
-        </button>
+        @if (isPaid)
+        {
+            <button type="button" class="btn btn-danger fw-semibold shadow-sm" id="btnDownloadPdf" onclick="downloadPayslipPdf()">
+                <i class="bi bi-file-earmark-pdf-fill me-1"></i>Download PDF
+            </button>
+            <button type="button" class="btn btn-outline-dark fw-semibold shadow-sm" onclick="window.print()">
+                <i class="bi bi-printer-fill me-1"></i>Print Slip
+            </button>
+        }
+        else
+        {
+            <button type="button" class="btn btn-secondary fw-semibold shadow-sm" id="btnDownloadPdf" disabled title="Salary is Pending. Mark as Paid to download payslip.">
+                <i class="bi bi-file-earmark-pdf-fill me-1"></i>Download PDF (Pending)
+            </button>
+            <button type="button" class="btn btn-outline-secondary fw-semibold shadow-sm" disabled title="Salary is Pending. Mark as Paid to print payslip.">
+                <i class="bi bi-printer-fill me-1"></i>Print Slip
+            </button>
+        }
         <a class="btn btn-outline-primary" asp-action="Edit" asp-route-id="@Model.Id">
             <i class="bi bi-pencil me-1"></i>Edit
         </a>
@@ -43,7 +84,7 @@
                             <div class="bg-success text-white rounded p-2 d-inline-flex align-items-center justify-content-center" style="width: 38px; height: 38px;">
                                 <i class="bi bi-buildings fs-5"></i>
                             </div>
-                            <h3 class="mb-0 fw-bold text-success tracking-wide">HR ATTENDANCE &amp; HRMS</h3>
+                            <h3 class="mb-0 fw-bold text-success tracking-wide">Stamens Software Pvt.Ltd</h3>
                         </div>
                         <p class="text-muted small mb-0 ps-sm-1">
                             Human Resource Management &amp; Employee Payroll Services
@@ -134,31 +175,44 @@
                         </tr>
                     </thead>
                     <tbody class="small">
-                        <tr>
-                            <td>Basic Salary</td>
-                            <td class="text-end border-end font-monospace">₹@Model.BasicSalary.ToString("N2")</td>
-                            <td>Deductions / Loss of Pay (LOP)</td>
-                            <td class="text-end font-monospace text-danger">-₹@Model.Deductions.ToString("N2")</td>
-                        </tr>
-                        <tr>
-                            <td>House Rent Allowance (HRA)</td>
-                            <td class="text-end border-end font-monospace">₹@Model.HRA.ToString("N2")</td>
-                            <td class="text-muted">Other Deductions / Tax</td>
-                            <td class="text-end font-monospace text-muted">₹0.00</td>
-                        </tr>
-                        <tr>
-                            <td>Other Allowances</td>
-                            <td class="text-end border-end font-monospace">₹@Model.OtherAllowances.ToString("N2")</td>
-                            <td></td>
-                            <td></td>
-                        </tr>
+                        @for (int rowIdx = 0; rowIdx < maxComponentRows; rowIdx++)
+                        {
+                            bool hasEarning = rowIdx < earningRows.Count;
+                            bool hasDeduction = rowIdx < deductionRows.Count;
+                            <tr>
+                                @if (hasEarning)
+                                {
+                                    <td>@earningRows[rowIdx].Label</td>
+                                    <td class="text-end border-end font-monospace">₹@earningRows[rowIdx].Amount.ToString("N2")</td>
+                                }
+                                else
+                                {
+                                    <td></td>
+                                    <td class="border-end"></td>
+                                }
+
+                                @if (hasDeduction)
+                                {
+                                    bool isZeroPlaceholder = rowIdx == 1 && customDeductions.Count == 0 && deductionRows[rowIdx].Amount == 0m;
+                                    <td class="@(isZeroPlaceholder ? "text-muted" : "")">@deductionRows[rowIdx].Label</td>
+                                    <td class="text-end font-monospace @(isZeroPlaceholder ? "text-muted" : "text-danger")">
+                                        @(isZeroPlaceholder ? "₹0.00" : $"-₹{deductionRows[rowIdx].Amount:N2}")
+                                    </td>
+                                }
+                                else
+                                {
+                                    <td></td>
+                                    <td></td>
+                                }
+                            </tr>
+                        }
                     </tbody>
                     <tfoot class="fw-bold small">
                         <tr class="table-light">
                             <td class="text-success">Total Earnings (Gross)</td>
                             <td class="text-end text-success border-end font-monospace">₹@gross.ToString("N2")</td>
                             <td class="text-danger">Total Deductions</td>
-                            <td class="text-end text-danger font-monospace">-₹@Model.Deductions.ToString("N2")</td>
+                            <td class="text-end text-danger font-monospace">-₹@totalDeductions.ToString("N2")</td>
                         </tr>
                     </tfoot>
                 </table>
@@ -276,6 +330,12 @@
 <script src="~/js/html2pdf.bundle.min.js"></script>
 <script>
     function downloadPayslipPdf() {
+        @if (!isPaid)
+        {
+            <text>
+            return;
+            </text>
+        }
         const btn = document.getElementById('btnDownloadPdf');
         const originalHtml = btn.innerHTML;
         btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span>Generating PDF...';
@@ -310,8 +370,8 @@
             });
     }
 
-    // Auto-download if ?download=true was in the URL
-    @if (ViewBag.AutoDownload == true)
+    // Auto-download if ?download=true was in the URL and status is Paid
+    @if (ViewBag.AutoDownload == true && isPaid)
     {
         <text>
         window.addEventListener('DOMContentLoaded', function() {

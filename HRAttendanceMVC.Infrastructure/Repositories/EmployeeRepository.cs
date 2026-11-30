@@ -54,7 +54,10 @@ public class EmployeeRepository : Repository<Employee>, IEmployeeRepository
     {
         var normalized = email.Trim().ToLowerInvariant();
         return await DbSet.AsNoTracking()
-            .FirstOrDefaultAsync(x => x.Email.ToLower() == normalized, cancellationToken);
+            .Where(x => x.Email.ToLower() == normalized)
+            .OrderByDescending(x => x.IsActive)
+            .ThenBy(x => x.Id)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     public async Task<Employee?> GetByBiometricIdentifierAsync(string employeeCodeOrId, int? hrUserId = null, CancellationToken cancellationToken = default)

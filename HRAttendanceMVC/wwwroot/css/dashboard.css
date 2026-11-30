@@ -90,6 +90,16 @@ body {
     gap: 13px;
     border-radius: 12px;
     text-align: left;
+    text-decoration: none;
+    color: inherit;
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+    cursor: pointer;
+}
+
+.stat-box:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
+    color: inherit;
 }
 
 .stat-green {
@@ -892,6 +902,17 @@ body {
     padding-top: 50px;
     border-top: 1px solid #eaeaea;
     background: #ffffff;
+}
+
+.footer-section.footer-compact {
+    margin-top: 40px;
+    padding-top: 0;
+    border-top: none;
+}
+
+.footer-section.footer-compact .footer-bottom {
+    padding-top: 20px;
+    border-top: 1px solid #eaeaea;
 }
 
 .footer-grid {

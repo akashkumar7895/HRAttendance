@@ -91,6 +91,14 @@ public class LeaveTypeService : ILeaveTypeService
         return ServiceResult.Ok("Leave type deleted successfully.");
     }
 
+    public async Task<ServiceResult> ForceDeleteLeaveTypeAsync(int id)
+    {
+        var deleted = await _unitOfWork.LeaveTypes.ForceDeleteWithRequestsAsync(id);
+        return deleted
+            ? ServiceResult.Ok("Leave type and linked leave requests deleted successfully.")
+            : ServiceResult.Failed("Leave type not found.");
+    }
+
     public async Task<int> GetTotalLeaveTypesCountAsync(int? hrUserId = null)
     {
         return await _unitOfWork.LeaveTypes.GetCountAsync(hrUserId);

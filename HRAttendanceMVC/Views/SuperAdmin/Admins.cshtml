@@ -1,9 +1,11 @@
 @model IEnumerable<HRAttendanceMVC.Domain.Entities.User>
 @{
-    ViewData["Title"] = "Manage Admin Accounts";
+    ViewData["Title"] = "Manage Client Organization Admins";
     string search = ViewBag.Search as string ?? "";
     string status = ViewBag.Status as string ?? "All";
     int currentUserId = ViewBag.CurrentUserId ?? 0;
+    var hrCounts = ViewBag.HrCounts as Dictionary<int, int> ?? new Dictionary<int, int>();
+    var empCounts = ViewBag.EmployeeCounts as Dictionary<int, int> ?? new Dictionary<int, int>();
 }
 
 <div class="container-fluid px-0">
@@ -51,6 +53,7 @@
                     <th>Name</th>
                     <th>Email</th>
                     <th>Company</th>
+                    <th>HRs / Employees</th>
                     <th>Permissions</th>
                     <th>Status</th>
                     <th>Actions</th>
@@ -60,7 +63,7 @@
                 @if (!Model.Any())
                 {
                     <tr>
-                        <td colspan="7" class="text-center text-muted py-4">No Admin accounts found. Click <strong>Create Admin</strong> to add one.</td>
+                        <td colspan="8" class="text-center text-muted py-4">No Admin accounts found. Click <strong>Create Admin</strong> to add one.</td>
                     </tr>
                 }
                 else
@@ -68,11 +71,16 @@
                     @foreach (var admin in Model)
                     {
                         var perms = HRAttendanceMVC.Domain.Helpers.PermissionConstants.ParsePermissions(admin.Permissions, admin.Role);
+                        var orgId = HRAttendanceMVC.Domain.Helpers.PermissionConstants.ResolveOrganizationId(admin.Role, admin.Id, admin.OrganizationAdminId, admin.CreatedByUserId);
                         <tr>
                             <td>#@admin.Id</td>
                             <td class="fw-semibold">@admin.Name</td>
                             <td>@admin.Email</td>
                             <td>@(string.IsNullOrWhiteSpace(admin.CompanyName) ? "Default Company" : admin.CompanyName)</td>
+                            <td>
+                                <span class="badge bg-primary me-1">@hrCounts.GetValueOrDefault(orgId, 0) HR</span>
+                                <span class="badge bg-secondary">@empCounts.GetValueOrDefault(orgId, 0) Emp</span>
+                            </td>
                             <td>
                                 <span class="badge bg-light text-dark border">@perms.Count modules</span>
                             </td>

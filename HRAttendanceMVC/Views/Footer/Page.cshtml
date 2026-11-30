@@ -542,7 +542,8 @@
 
                     <div class="contact-help-grid">
 
-
+                        @if (!User.IsInRole("Employee"))
+                        {
                         <!-- HR HELP -->
                         <a asp-controller="Footer"
                            asp-action="HrHelp"
@@ -613,6 +614,7 @@
                             </span>
 
                         </a>
+                        }
 
 
                         <!-- ABOUT -->
@@ -2237,9 +2239,12 @@
                             <a asp-controller="Footer" asp-action="ContactUs" class="btn-cta-policy-white">
                                 Contact HR Department <i class="bi bi-arrow-right"></i>
                             </a>
-                            <a asp-controller="Footer" asp-action="HrHelp" class="btn-cta-policy-glass">
-                                HR Help Center
-                            </a>
+                            @if (!User.IsInRole("Employee"))
+                            {
+                                <a asp-controller="Footer" asp-action="HrHelp" class="btn-cta-policy-glass">
+                                    HR Help Center
+                                </a>
+                            }
                         </div>
                     </div>
                 </div>
@@ -2422,7 +2427,7 @@
         var nextHoliday = holidaysList.Where(h => h.EventDate.Date >= DateTime.Today).OrderBy(h => h.EventDate).FirstOrDefault();
         var totalEvents = companyEventsList.Count + holidaysList.Count;
         var totalMilestones = celebrationsList.Count + activeEmployeesList.Count;
-        bool isHr = User.IsInRole("HR") || User.IsInRole("Admin") || User.IsInRole("SuperAdmin");
+        bool isHr = User.IsInRole("HR") || User.IsInRole("Admin");
 
         <!-- =========================================================
              ENGAGE PAGE - DYNAMIC ACTIVITIES, NEWS & EVENTS

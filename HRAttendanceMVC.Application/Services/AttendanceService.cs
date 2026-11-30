@@ -90,6 +90,23 @@ public class AttendanceService : IAttendanceService
         return ServiceResult.Ok("Attendance deleted successfully.");
     }
 
+    public async Task<ServiceResult> SetEmployeeEditPermissionAsync(int id, bool allow)
+    {
+        var existing = await _unitOfWork.Attendances.GetByIdAsync(id);
+        if (existing == null)
+        {
+            return ServiceResult.Failed("Attendance not found.");
+        }
+
+        existing.AllowEmployeeEdit = allow;
+        _unitOfWork.Attendances.Update(existing);
+        await _unitOfWork.SaveChangesAsync();
+
+        return ServiceResult.Ok(allow
+            ? "Employee edit permission granted."
+            : "Employee edit permission revoked.");
+    }
+
     public async Task<int> GetTodayPresentCountAsync(int? hrUserId = null)
     {
         var today = TimeHelper.NowFrom(_timeProvider).Date;

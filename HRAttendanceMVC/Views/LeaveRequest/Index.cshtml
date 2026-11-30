@@ -10,6 +10,32 @@
         <a class="btn btn-primary" asp-action="Create">+ Create Leave</a>
     </div>
 </div>
+<div class="card p-3 mb-3">
+    <form method="get" asp-action="ExportCsv" class="row g-2 align-items-end">
+        <div class="col-6 col-md-3">
+            <label class="form-label small text-muted mb-1">From Date</label>
+            <input type="date" name="fromDate" value="@(new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).ToString("yyyy-MM-dd"))" class="form-control form-control-sm" required />
+        </div>
+        <div class="col-6 col-md-3">
+            <label class="form-label small text-muted mb-1">To Date</label>
+            <input type="date" name="toDate" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control form-control-sm" required />
+        </div>
+        <div class="col-6 col-md-3">
+            <label class="form-label small text-muted mb-1">Status</label>
+            <select name="status" class="form-select form-select-sm">
+                <option value="All">All Statuses</option>
+                <option value="Approved">Approved</option>
+                <option value="Rejected">Rejected</option>
+                <option value="Pending">Pending</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-3 d-flex justify-content-md-end">
+            <button type="submit" class="btn btn-success btn-sm w-100 fw-semibold">
+                <i class="fa-solid fa-download me-1"></i> From - To CSV
+            </button>
+        </div>
+    </form>
+</div>
 <div class="table-responsive card">
     <table class="table table-hover mb-0">
         <thead>

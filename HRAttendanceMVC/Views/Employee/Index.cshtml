@@ -26,7 +26,7 @@
                     <td>@(x.IsActive ? "Active" : "Inactive")</td>
                     <td>
                         <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
-                        <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('@(User.IsInRole("SuperAdmin") ? "Delete this employee and any linked attendance, leave, and payroll records?" : "Delete this employee?")');">
+                        <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('@(User.IsInRole("SuperAdmin") || User.IsInRole("Admin") ? "Delete this employee and any linked attendance, leave, and payroll records?" : "Delete this employee?")');">
                             @Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button>
                         </form>
                     </td>

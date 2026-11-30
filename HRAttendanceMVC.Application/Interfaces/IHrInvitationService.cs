@@ -10,7 +10,8 @@ public interface IHrInvitationService
         string? companyName,
         string role,
         int invitedByUserId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        int? organizationAdminId = null);
 
     Task<HrInvitation?> ValidateTokenAsync(string rawToken, CancellationToken cancellationToken = default);
 

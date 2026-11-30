@@ -32,5 +32,7 @@ public class HrInvitation
 
     public int InvitedByUserId { get; set; }
 
+    public int? OrganizationAdminId { get; set; }
+
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
