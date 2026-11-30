@@ -288,6 +288,7 @@ using (var scope = app.Services.CreateScope())
     catch (Exception ex)
     {
         logger.LogError(ex, "Database migration or startup provisioning failed.");
+        Console.Error.WriteLine($"[FATAL STARTUP ERROR] Database migration or startup provisioning failed: {ex}");
         throw;
     }
 }

@@ -107,6 +107,18 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
 
             // Separate SQL batch so newly created tables/columns are visible at T-SQL compile time
             migrationBuilder.Sql(@"
+                DECLARE @FallbackUserId INT = (SELECT TOP 1 [Id] FROM [Users] ORDER BY [Id]);
+                IF @FallbackUserId IS NOT NULL
+                BEGIN
+                    UPDATE [Employees]
+                    SET [HrUserId] = @FallbackUserId
+                    WHERE NOT EXISTS (SELECT 1 FROM [Users] u WHERE u.[Id] = [Employees].[HrUserId]);
+
+                    UPDATE [LeaveTypes]
+                    SET [HrUserId] = @FallbackUserId
+                    WHERE NOT EXISTS (SELECT 1 FROM [Users] u WHERE u.[Id] = [LeaveTypes].[HrUserId]);
+                END
+
                 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Users_Role' AND object_id = OBJECT_ID(N'[Users]'))
                     CREATE INDEX [IX_Users_Role] ON [Users] ([Role]);
 
@@ -114,6 +126,7 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                     CREATE INDEX [IX_Payrolls_HrUserId] ON [Payrolls] ([HrUserId]);
 
                 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_LeaveTypes_HrUserId_Name' AND object_id = OBJECT_ID(N'[LeaveTypes]'))
+                   AND NOT EXISTS (SELECT 1 FROM [LeaveTypes] GROUP BY [HrUserId], [Name] HAVING COUNT(*) > 1)
                     CREATE UNIQUE INDEX [IX_LeaveTypes_HrUserId_Name] ON [LeaveTypes] ([HrUserId], [Name]);
 
                 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_LeaveRequests_Status' AND object_id = OBJECT_ID(N'[LeaveRequests]'))
@@ -123,6 +136,7 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                     CREATE INDEX [IX_Employees_Email] ON [Employees] ([Email]);
 
                 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Employees_HrUserId_EmployeeCode' AND object_id = OBJECT_ID(N'[Employees]'))
+                   AND NOT EXISTS (SELECT 1 FROM [Employees] GROUP BY [HrUserId], [EmployeeCode] HAVING COUNT(*) > 1)
                     CREATE UNIQUE INDEX [IX_Employees_HrUserId_EmployeeCode] ON [Employees] ([HrUserId], [EmployeeCode]);
 
                 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Attendances_AttendanceDate' AND object_id = OBJECT_ID(N'[Attendances]'))
@@ -144,9 +158,11 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                     CREATE UNIQUE INDEX [IX_HrInvitations_TokenHash] ON [HrInvitations] ([TokenHash]);
 
                 IF OBJECT_ID(N'[FK_Employees_Users_HrUserId]', N'F') IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM [Employees] e LEFT JOIN [Users] u ON e.[HrUserId] = u.[Id] WHERE u.[Id] IS NULL)
                     ALTER TABLE [Employees] ADD CONSTRAINT [FK_Employees_Users_HrUserId] FOREIGN KEY ([HrUserId]) REFERENCES [Users] ([Id]) ON DELETE NO ACTION;
 
                 IF OBJECT_ID(N'[FK_LeaveTypes_Users_HrUserId]', N'F') IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM [LeaveTypes] lt LEFT JOIN [Users] u ON lt.[HrUserId] = u.[Id] WHERE u.[Id] IS NULL)
                     ALTER TABLE [LeaveTypes] ADD CONSTRAINT [FK_LeaveTypes_Users_HrUserId] FOREIGN KEY ([HrUserId]) REFERENCES [Users] ([Id]) ON DELETE NO ACTION;
             ");
         }
