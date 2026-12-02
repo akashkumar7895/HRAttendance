@@ -1,6 +1,7 @@
 ﻿using HRAttendanceMVC.Application.Abstractions;
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Domain.Enities;
+using HRAttendanceMVC.Domain.Helpers;
 
 namespace HRAttendanceMVC.Application.Services;
 
@@ -46,8 +47,14 @@ public class EmployeeService : IEmployeeService
             return ServiceResult<Employee>.Failed("Employee Code already exists.", nameof(employee.EmployeeCode));
         }
 
+        if (!PhoneValidationHelper.TryNormalize(employee.Phone, out var normalizedPhone, out var phoneError))
+        {
+            return ServiceResult<Employee>.Failed(phoneError, nameof(employee.Phone));
+        }
+
         employee.EmployeeCode = employee.EmployeeCode.Trim();
         employee.Email = employee.Email.Trim();
+        employee.Phone = normalizedPhone;
         await _unitOfWork.Employees.AddAsync(employee);
         await _unitOfWork.SaveChangesAsync();
 
@@ -73,11 +80,16 @@ public class EmployeeService : IEmployeeService
             return ServiceResult<Employee>.Failed("Employee Code already exists.", nameof(employee.EmployeeCode));
         }
 
+        if (!PhoneValidationHelper.TryNormalize(employee.Phone, out var normalizedPhone, out var phoneError))
+        {
+            return ServiceResult<Employee>.Failed(phoneError, nameof(employee.Phone));
+        }
+
         existing.EmployeeCode = employee.EmployeeCode.Trim();
         existing.FirstName = employee.FirstName.Trim();
         existing.LastName = employee.LastName.Trim();
         existing.Email = employee.Email.Trim();
-        existing.Phone = employee.Phone?.Trim();
+        existing.Phone = normalizedPhone;
         existing.Department = employee.Department.Trim();
         existing.Designation = employee.Designation.Trim();
         existing.JoiningDate = employee.JoiningDate;

@@ -498,7 +498,7 @@
                 <div class="row">
                     <div class="col-md-6 mb-3">
                         <label class="form-label fw-bold small text-muted">Phone Number</label>
-                        <input type="tel" name="Phone" class="form-control" placeholder="e.g. 9876543210" />
+                        <input type="tel" name="Phone" class="form-control" maxlength="10" inputmode="numeric" pattern="\d{10}" title="Please enter a 10-digit phone number" oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,10)" placeholder="e.g. 9876543210" />
                     </div>
                     <div class="col-md-6 mb-3">
                         <label class="form-label fw-bold small text-muted">Joining Date</label>

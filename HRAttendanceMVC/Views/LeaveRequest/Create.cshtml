@@ -3,6 +3,13 @@
     ViewData["Title"] = "Create Leave";
     var employees = ViewBag.Employees as IEnumerable<Employee> ?? Enumerable.Empty<Employee>();
     var leaveTypes = ViewBag.LeaveTypes as IEnumerable<LeaveType> ?? Enumerable.Empty<LeaveType>();
+    var approvedLeaveDays = ViewBag.ApprovedLeaveDays as Dictionary<int, Dictionary<int, int>>
+        ?? new Dictionary<int, Dictionary<int, int>>();
+    Dictionary<int, int>? selectedEmployeeApproved = null;
+    if (Model != null && Model.EmployeeId > 0)
+    {
+        approvedLeaveDays.TryGetValue(Model.EmployeeId, out selectedEmployeeApproved);
+    }
 }
 <h2>Create Leave Request</h2>
 <form asp-action="Create" method="post" class="card p-4 mt-3">
@@ -24,7 +31,12 @@
             <option value="">-- Select Leave Type --</option>
             @foreach (var t in leaveTypes)
             {
-                <option value="@t.Id">@t.Name (@t.TotalDays days)</option>
+                var takenDays = selectedEmployeeApproved != null && selectedEmployeeApproved.TryGetValue(t.Id, out var used) ? used : 0;
+                var remainingDays = Math.Max(0, t.TotalDays - takenDays);
+                var optionText = Model != null && Model.EmployeeId > 0
+                    ? $"{t.Name} (Remaining: {remainingDays} / {t.TotalDays} days | Taken: {takenDays})"
+                    : $"{t.Name} ({t.TotalDays} days)";
+                <option value="@t.Id" data-name="@t.Name" data-total="@t.TotalDays">@optionText</option>
             }
         </select>
         <span asp-validation-for="LeaveTypeId" class="text-danger"></span>
@@ -38,4 +50,35 @@
 </form>
 @section Scripts {
 <partial name="_ValidationScriptsPartial" />
+<script>
+    (function () {
+        const approvedMap = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(approvedLeaveDays));
+        const empSelect = document.getElementById('EmployeeId');
+        const leaveTypeSelect = document.getElementById('LeaveTypeId');
+        if (!empSelect || !leaveTypeSelect) return;
+
+        function updateLeaveTypeBalances() {
+            const empId = empSelect.value;
+            const empApproved = empId ? (approvedMap[empId] || {}) : null;
+
+            Array.from(leaveTypeSelect.options).forEach(function (opt) {
+                if (!opt.value) return;
+                const name = opt.getAttribute('data-name') || '';
+                const total = parseInt(opt.getAttribute('data-total') || '0', 10);
+
+                if (!empId) {
+                    opt.text = `${name} (${total} days)`;
+                    return;
+                }
+
+                const taken = parseInt((empApproved && empApproved[opt.value]) || '0', 10);
+                const remaining = Math.max(0, total - taken);
+                opt.text = `${name} (Remaining: ${remaining} / ${total} days | Taken: ${taken})`;
+            });
+        }
+
+        empSelect.addEventListener('change', updateLeaveTypeBalances);
+        updateLeaveTypeBalances();
+    })();
+</script>
 }

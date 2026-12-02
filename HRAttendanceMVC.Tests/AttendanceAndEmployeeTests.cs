@@ -461,6 +461,128 @@ public class AttendanceAndEmployeeTests
         Assert.NotNull(await db.Attendances.FindAsync(att.Id));
     }
 
+    [Theory]
+    [InlineData("9876543210", true)]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("   ", true)]
+    [InlineData("123456789", false)]
+    [InlineData("12345678901", false)]
+    [InlineData("12345678901234567890", false)]
+    [InlineData("98765abcde", false)]
+    public async Task EmployeeService_And_DomainModels_EnforceTenDigitPhoneNumber(string? phone, bool shouldSucceed)
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr = TestDbFactory.CreateUser("hr.phone@test.local", DomainStatusNames.RoleHR);
+        db.Users.Add(hr);
+        await db.SaveChangesAsync();
+
+        var service = new EmployeeService(new UnitOfWork(db));
+        var createRes = await service.CreateEmployeeAsync(new Employee
+        {
+            EmployeeCode = "PH01",
+            FirstName = "Asha",
+            LastName = "Verma",
+            Email = "asha@test.local",
+            Phone = phone,
+            Department = "HR",
+            Designation = "Exec",
+            JoiningDate = DateTime.Today,
+            HrUserId = hr.Id
+        });
+
+        Assert.Equal(shouldSucceed, createRes.Success);
+
+        var contact = new ContactMessage
+        {
+            Name = "Tester",
+            Email = "tester@test.local",
+            Phone = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim(),
+            Subject = "Query",
+            Message = "Hello"
+        };
+        var contactValid = System.ComponentModel.DataAnnotations.Validator.TryValidateObject(
+            contact,
+            new System.ComponentModel.DataAnnotations.ValidationContext(contact),
+            new List<System.ComponentModel.DataAnnotations.ValidationResult>(),
+            validateAllProperties: true);
+        Assert.Equal(shouldSucceed, contactValid);
+
+        var onboarding = new OnboardingRecord
+        {
+            CandidateName = "New Hire",
+            Email = "hire@test.local",
+            Phone = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim(),
+            Department = "IT",
+            Designation = "Engineer"
+        };
+        var onboardingValid = System.ComponentModel.DataAnnotations.Validator.TryValidateObject(
+            onboarding,
+            new System.ComponentModel.DataAnnotations.ValidationContext(onboarding),
+            new List<System.ComponentModel.DataAnnotations.ValidationResult>(),
+            validateAllProperties: true);
+        Assert.Equal(shouldSucceed, onboardingValid);
+    }
+
+    [Fact]
+    public async Task FooterController_AddOnboarding_And_SubmitContact_RejectNonTenDigitPhone()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr = TestDbFactory.CreateUser("hr.footer@test.local", DomainStatusNames.RoleHR);
+        db.Users.Add(hr);
+        await db.SaveChangesAsync();
+
+        var contactService = new ContactService(new ContactRepository(db));
+        var auditService = new AuditLogService(new AuditLogRepository(db), new FakeTimeProvider(DateTimeOffset.UtcNow));
+        var controller = new HRAttendanceMVC.Controllers.FooterController(contactService, auditService, db);
+
+        var claims = new List<System.Security.Claims.Claim>
+        {
+            new(System.Security.Claims.ClaimTypes.NameIdentifier, hr.Id.ToString()),
+            new(System.Security.Claims.ClaimTypes.Email, hr.Email),
+            new(System.Security.Claims.ClaimTypes.Role, DomainStatusNames.RoleHR)
+        };
+        var httpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(claims, "TestAuth"))
+        };
+        controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = httpContext };
+        controller.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(httpContext, new NoOpTempDataProvider());
+
+        var badOnb = await controller.AddOnboarding(new OnboardingRecord
+        {
+            CandidateName = "Bad Phone",
+            Email = "bad@test.local",
+            Phone = "12345678901234567890",
+            Department = "IT",
+            Designation = "Dev"
+        });
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(badOnb);
+        Assert.Empty(db.OnboardingRecords);
+
+        var goodOnb = await controller.AddOnboarding(new OnboardingRecord
+        {
+            CandidateName = "Good Phone",
+            Email = "good@test.local",
+            Phone = "9876543210",
+            Department = "IT",
+            Designation = "Dev"
+        });
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(goodOnb);
+        Assert.Single(db.OnboardingRecords);
+
+        var badContact = await controller.SubmitContact(new ContactMessage
+        {
+            Name = "User",
+            Email = "user@test.local",
+            Phone = "12345",
+            Subject = "Help",
+            Message = "Need info"
+        });
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(badContact);
+        Assert.Empty(db.ContactMessages);
+    }
+
     private static HRAttendanceMVC.Controllers.AttendanceController CreateAttendanceController(
         HRAttendanceMVC.Infrastructure.Data.AppDbContext db,
         FakeTimeProvider fakeTime,

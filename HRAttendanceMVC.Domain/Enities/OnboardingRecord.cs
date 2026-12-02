@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using HRAttendanceMVC.Domain.Helpers;
 
 namespace HRAttendanceMVC.Domain.Enities;
 
@@ -12,7 +13,8 @@ public class OnboardingRecord
     [Required, EmailAddress, StringLength(120)]
     public string Email { get; set; } = string.Empty;
 
-    [StringLength(20)]
+    [StringLength(PhoneValidationHelper.MaxDigits, ErrorMessage = PhoneValidationHelper.InvalidPhoneMessage)]
+    [RegularExpression(PhoneValidationHelper.ValidationPattern, ErrorMessage = PhoneValidationHelper.InvalidPhoneMessage)]
     public string? Phone { get; set; }
 
     [Required, StringLength(80)]

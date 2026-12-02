@@ -431,6 +431,11 @@
 
                                         <input type="tel"
                                                name="Phone"
+                                               maxlength="10"
+                                               inputmode="numeric"
+                                               pattern="\d{10}"
+                                               title="Please enter a 10-digit phone number"
+                                               oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,10)"
                                                placeholder="Enter your phone number" />
 
                                     </div>

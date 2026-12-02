@@ -553,6 +553,125 @@ public class LeaveRequestAndPayrollTests
         Assert.Equal(38500m, updated.Data.NetSalary); // 30000+5000+2000+2500 - 1000
     }
 
+    [Fact]
+    public async Task LeaveRequest_DeductsApprovedClAndPlDays_InCreateViewBag_AndPreventsOverdraw()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr = TestDbFactory.CreateUser("hr.bal@test.local", DomainStatusNames.RoleHR);
+        var empUser = TestDbFactory.CreateUser("emp.bal@test.local", DomainStatusNames.RoleEmployee);
+        db.Users.AddRange(hr, empUser);
+        await db.SaveChangesAsync();
+
+        var emp = new Employee
+        {
+            EmployeeCode = "BAL01",
+            FirstName = "Nitin",
+            LastName = "Garg",
+            Email = "emp.bal@test.local",
+            Department = "IT",
+            Designation = "Developer",
+            JoiningDate = new DateTime(2025, 1, 1),
+            HrUserId = hr.Id
+        };
+        var cl = new LeaveType { Name = "CL", TotalDays = 2, HrUserId = hr.Id };
+        var pl = new LeaveType { Name = "PL", TotalDays = 4, HrUserId = hr.Id };
+        db.Employees.Add(emp);
+        db.LeaveTypes.AddRange(cl, pl);
+        await db.SaveChangesAsync();
+
+        var uow = new UnitOfWork(db);
+        var leaveService = new LeaveRequestService(uow, new SystemSettingRepository(db));
+
+        // 1 day CL (Pending -> then Approved by HR)
+        var clReq = await leaveService.CreateLeaveRequestAsync(new LeaveRequest
+        {
+            EmployeeId = emp.Id,
+            LeaveTypeId = cl.Id,
+            FromDate = new DateTime(2026, 12, 2),
+            ToDate = new DateTime(2026, 12, 2),
+            Reason = "Urgent work"
+        });
+        Assert.True(clReq.Success);
+
+        // 2 days PL (Pending -> then Approved by HR)
+        var plReq = await leaveService.CreateLeaveRequestAsync(new LeaveRequest
+        {
+            EmployeeId = emp.Id,
+            LeaveTypeId = pl.Id,
+            FromDate = new DateTime(2026, 12, 10),
+            ToDate = new DateTime(2026, 12, 11),
+            Reason = "Family trip"
+        });
+        Assert.True(plReq.Success);
+
+        // 1 day CL Rejected (must NOT be deducted)
+        var rejectedCl = await leaveService.CreateLeaveRequestAsync(new LeaveRequest
+        {
+            EmployeeId = emp.Id,
+            LeaveTypeId = cl.Id,
+            FromDate = new DateTime(2026, 12, 15),
+            ToDate = new DateTime(2026, 12, 15),
+            Reason = "Extra day"
+        });
+        Assert.True(rejectedCl.Success);
+
+        // Before HR approval, approved map has no deductions
+        var controller = new HRAttendanceMVC.Controllers.LeaveRequestController(
+            leaveService,
+            new EmployeeService(uow),
+            new LeaveTypeService(uow),
+            new AuditLogService(new AuditLogRepository(db), new FakeTimeProvider(DateTimeOffset.UtcNow)),
+            db);
+
+        var empPrincipal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+        {
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, empUser.Id.ToString()),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Email, empUser.Email),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, DomainStatusNames.RoleEmployee)
+        }, "CookieAuth"));
+        controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
+        {
+            HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = empPrincipal }
+        };
+
+        var beforeView = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Create());
+        var beforeMap = Assert.IsType<Dictionary<int, Dictionary<int, int>>>(beforeView.ViewData["ApprovedLeaveDays"]);
+        Assert.False(beforeMap.ContainsKey(emp.Id));
+
+        // HR approves 1 CL and 2 PL, rejects the other CL
+        Assert.True((await leaveService.UpdateStatusAsync(clReq.Data!.Id, DomainStatusNames.LeaveApproved)).Success);
+        Assert.True((await leaveService.UpdateStatusAsync(plReq.Data!.Id, DomainStatusNames.LeaveApproved)).Success);
+        Assert.True((await leaveService.UpdateStatusAsync(rejectedCl.Data!.Id, DomainStatusNames.LeaveRejected)).Success);
+
+        var afterView = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Create());
+        var afterMap = Assert.IsType<Dictionary<int, Dictionary<int, int>>>(afterView.ViewData["ApprovedLeaveDays"]);
+        Assert.Equal(1, afterMap[emp.Id][cl.Id]); // CL remaining = 2 - 1 = 1
+        Assert.Equal(2, afterMap[emp.Id][pl.Id]); // PL remaining = 4 - 2 = 2
+
+        // Requesting 2 CL days when only 1 remains must fail
+        var overdraw = await leaveService.CreateLeaveRequestAsync(new LeaveRequest
+        {
+            EmployeeId = emp.Id,
+            LeaveTypeId = cl.Id,
+            FromDate = new DateTime(2026, 12, 20),
+            ToDate = new DateTime(2026, 12, 21),
+            Reason = "Too many"
+        });
+        Assert.False(overdraw.Success);
+        Assert.Contains("Remaining: 1", overdraw.Message);
+
+        // Requesting remaining 1 CL day succeeds
+        var withinBalance = await leaveService.CreateLeaveRequestAsync(new LeaveRequest
+        {
+            EmployeeId = emp.Id,
+            LeaveTypeId = cl.Id,
+            FromDate = new DateTime(2026, 12, 22),
+            ToDate = new DateTime(2026, 12, 22),
+            Reason = "Valid 1 day"
+        });
+        Assert.True(withinBalance.Success);
+    }
+
     private sealed class NoOpTempDataProvider : Microsoft.AspNetCore.Mvc.ViewFeatures.ITempDataProvider
     {
         public IDictionary<string, object> LoadTempData(Microsoft.AspNetCore.Http.HttpContext context) => new Dictionary<string, object>();

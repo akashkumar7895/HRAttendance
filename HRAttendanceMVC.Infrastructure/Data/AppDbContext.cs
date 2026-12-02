@@ -36,6 +36,7 @@ public class AppDbContext : DbContext
             entity.HasIndex(x => x.HrUserId);
             entity.HasIndex(x => x.Email);
             entity.HasIndex(x => new { x.HrUserId, x.EmployeeCode }).IsUnique();
+            entity.Property(x => x.Phone).HasMaxLength(20);
             entity.HasOne<User>()
                 .WithMany()
                 .HasForeignKey(x => x.HrUserId)
@@ -99,6 +100,11 @@ public class AppDbContext : DbContext
             entity.Property(x => x.Subject).HasMaxLength(200).IsRequired();
             entity.Property(x => x.Message).IsRequired();
             entity.Property(x => x.CreatedAt).IsRequired();
+        });
+
+        modelBuilder.Entity<OnboardingRecord>(entity =>
+        {
+            entity.Property(x => x.Phone).HasMaxLength(20);
         });
 
         modelBuilder.Entity<Payroll>(entity =>

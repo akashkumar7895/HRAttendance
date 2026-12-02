@@ -609,7 +609,14 @@ namespace HRAttendanceMVC.Controllers
         {
             if (!string.IsNullOrWhiteSpace(record.CandidateName) && !string.IsNullOrWhiteSpace(record.Email))
             {
+                if (!PhoneValidationHelper.TryNormalize(record.Phone, out var normalizedPhone, out var phoneError))
+                {
+                    TempData["Error"] = phoneError;
+                    return RedirectToAction(nameof(OnboardingOffboarding));
+                }
+
                 var hrId = await GetEffectiveHrUserIdAsync();
+                record.Phone = normalizedPhone;
                 record.CreatedAt = DateTime.Now;
                 record.HrUserId = (hrId.HasValue && hrId.Value > 0) ? hrId.Value : (CurrentUserId > 0 ? CurrentUserId : 1);
                 if (string.IsNullOrWhiteSpace(record.Status)) record.Status = "Pending";
@@ -995,6 +1002,19 @@ namespace HRAttendanceMVC.Controllers
                     "Please enter your message.");
             }
 
+            if (!PhoneValidationHelper.TryNormalize(model.Phone, out var normalizedPhone, out var phoneError))
+            {
+                if (!ModelState.ContainsKey(nameof(model.Phone)) || ModelState[nameof(model.Phone)]!.Errors.Count == 0)
+                {
+                    ModelState.AddModelError(nameof(model.Phone), phoneError);
+                }
+            }
+            else
+            {
+                model.Phone = normalizedPhone;
+                ModelState.Remove(nameof(model.Phone));
+            }
+
 
             // =================================================
             // VALIDATION ERROR
@@ -1002,8 +1022,14 @@ namespace HRAttendanceMVC.Controllers
 
             if (!ModelState.IsValid)
             {
-                ViewBag.ErrorMessage =
-                    "Please fill in all required fields correctly.";
+                var phoneFieldError = ModelState[nameof(model.Phone)]?.Errors.FirstOrDefault()?.ErrorMessage;
+                ViewBag.ErrorMessage = !string.IsNullOrWhiteSpace(phoneFieldError)
+                    && !string.IsNullOrWhiteSpace(model.Name)
+                    && !string.IsNullOrWhiteSpace(model.Email)
+                    && !string.IsNullOrWhiteSpace(model.Subject)
+                    && !string.IsNullOrWhiteSpace(model.Message)
+                    ? phoneFieldError
+                    : "Please fill in all required fields correctly.";
 
                 return View("Page", model);
             }

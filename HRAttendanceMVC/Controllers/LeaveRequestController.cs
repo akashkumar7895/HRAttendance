@@ -1,4 +1,5 @@
 using HRAttendanceMVC.Domain.Enities;
+using HRAttendanceMVC.Domain.Enums;
 using HRAttendanceMVC.Domain.Helpers;
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Helpers;
@@ -348,19 +349,47 @@ public class LeaveRequestController : Controller
 
     private async Task LoadLists()
     {
+        List<Employee> employees;
+        IReadOnlyList<LeaveType> leaveTypes;
+
         if (IsEmployeeRole)
         {
             var email = (User.FindFirst(ClaimTypes.Email)?.Value ?? "").Trim().ToLower();
             var myEmp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Email.ToLower() == email);
-            ViewBag.Employees = myEmp != null ? new List<Employee> { myEmp } : new List<Employee>();
-            ViewBag.LeaveTypes = myEmp != null
+            employees = myEmp != null ? new List<Employee> { myEmp } : new List<Employee>();
+            leaveTypes = myEmp != null
                 ? await _leaveTypeService.GetAllLeaveTypesAsync(myEmp.HrUserId)
                 : new List<LeaveType>();
         }
         else
         {
-            ViewBag.Employees = await _employeeService.GetActiveEmployeesAsync(EffectiveHrScopeId);
-            ViewBag.LeaveTypes = await _leaveTypeService.GetAllLeaveTypesAsync(EffectiveHrScopeId);
+            employees = (await _employeeService.GetActiveEmployeesAsync(EffectiveHrScopeId)).ToList();
+            leaveTypes = await _leaveTypeService.GetAllLeaveTypesAsync(EffectiveHrScopeId);
         }
+
+        ViewBag.Employees = employees;
+        ViewBag.LeaveTypes = leaveTypes;
+        ViewBag.ApprovedLeaveDays = await BuildApprovedLeaveDaysMapAsync(employees);
+    }
+
+    private async Task<Dictionary<int, Dictionary<int, int>>> BuildApprovedLeaveDaysMapAsync(IEnumerable<Employee> employees)
+    {
+        var empIds = employees.Select(e => e.Id).ToList();
+        if (empIds.Count == 0)
+        {
+            return new Dictionary<int, Dictionary<int, int>>();
+        }
+
+        var approvedLeaves = await _db.LeaveRequests
+            .AsNoTracking()
+            .Where(r => empIds.Contains(r.EmployeeId) && r.Status == DomainStatusNames.LeaveApproved)
+            .ToListAsync();
+
+        return approvedLeaves
+            .GroupBy(r => r.EmployeeId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.GroupBy(r => r.LeaveTypeId)
+                      .ToDictionary(tg => tg.Key, tg => tg.Sum(r => r.TotalDays)));
     }
 }
