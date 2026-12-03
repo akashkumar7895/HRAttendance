@@ -48,16 +48,4 @@ public static class TimeHelper
         if (!time.HasValue) return "--:--";
         return Today.Add(time.Value).ToString("hh:mm tt");
     }
-
-    public static string Format24(TimeSpan? time)
-    {
-        if (!time.HasValue) return "";
-        return time.Value.ToString(@"hh\:mm");
-    }
-
-    public static string FormatRaw(TimeSpan? time)
-    {
-        if (!time.HasValue) return "";
-        return time.Value.ToString(@"hh\:mm\:ss");
-    }
 }

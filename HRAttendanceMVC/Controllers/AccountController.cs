@@ -105,7 +105,26 @@ namespace HRAttendanceMVC.Controllers
             var effectiveRole = string.IsNullOrWhiteSpace(user.Role) ? DomainStatusNames.RoleEmployee : user.Role;
             var effectivePermissions = user.Permissions ?? PermissionConstants.GetDefaultPermissionsForRole(effectiveRole);
             var securityStamp = string.IsNullOrWhiteSpace(user.SecurityStamp) ? "default" : user.SecurityStamp;
-            var effectiveOrgId = PermissionConstants.ResolveOrganizationId(effectiveRole, user.Id, user.OrganizationAdminId, user.CreatedByUserId);
+
+            string? creatorRole = null;
+            int? creatorOrgAdminId = null;
+            if (string.Equals(effectiveRole, DomainStatusNames.RoleHR, StringComparison.OrdinalIgnoreCase)
+                && !user.OrganizationAdminId.HasValue
+                && user.CreatedByUserId.HasValue
+                && _userRepository != null)
+            {
+                var creator = await _userRepository.GetByIdAsNoTrackingAsync(user.CreatedByUserId.Value, cancellationToken);
+                creatorRole = creator?.Role;
+                creatorOrgAdminId = creator?.OrganizationAdminId;
+            }
+
+            var effectiveOrgId = PermissionConstants.ResolveOrganizationIdForCreator(
+                effectiveRole,
+                user.Id,
+                user.OrganizationAdminId,
+                user.CreatedByUserId,
+                creatorRole,
+                creatorOrgAdminId);
 
             var displayName = user.Name ?? string.Empty;
             if (string.Equals(effectiveRole, DomainStatusNames.RoleEmployee, StringComparison.OrdinalIgnoreCase)

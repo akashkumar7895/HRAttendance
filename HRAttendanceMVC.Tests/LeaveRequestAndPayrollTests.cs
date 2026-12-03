@@ -345,6 +345,10 @@ public class LeaveRequestAndPayrollTests
         Assert.Equal("text/csv; charset=utf-8", file.ContentType);
 
         var text = System.Text.Encoding.UTF8.GetString(file.FileContents);
+        Assert.Contains("\"From Date\"", text);
+        Assert.Contains("\"To Date\"", text);
+        Assert.Contains(" 10-11-2026", text);
+        Assert.Contains(" 12-11-2026", text);
         Assert.Contains("Amit Roy", text);
         Assert.Contains("'=CMD()", text); // Formula injection neutralized
         Assert.DoesNotContain("OutOfRange", text);
@@ -670,6 +674,81 @@ public class LeaveRequestAndPayrollTests
             Reason = "Valid 1 day"
         });
         Assert.True(withinBalance.Success);
+    }
+
+    [Fact]
+    public async Task LeaveRequestController_Index_FiltersByStatus_AndSetsSelectedStatus()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr = TestDbFactory.CreateUser("hr.filter@test.local", DomainStatusNames.RoleHR);
+        db.Users.Add(hr);
+        await db.SaveChangesAsync();
+
+        var emp = new Employee
+        {
+            EmployeeCode = "LF01",
+            FirstName = "Karan",
+            LastName = "Mehta",
+            Email = "karan.filter@test.local",
+            Department = "IT",
+            Designation = "Engineer",
+            JoiningDate = new DateTime(2026, 1, 1),
+            HrUserId = hr.Id
+        };
+        var lt = new LeaveType { Name = "Casual Leave", TotalDays = 12, HrUserId = hr.Id };
+        db.Employees.Add(emp);
+        db.LeaveTypes.Add(lt);
+        await db.SaveChangesAsync();
+
+        db.LeaveRequests.AddRange(
+            new LeaveRequest { EmployeeId = emp.Id, LeaveTypeId = lt.Id, FromDate = new DateTime(2026, 12, 1), ToDate = new DateTime(2026, 12, 1), Status = DomainStatusNames.LeaveApproved, Reason = "App" },
+            new LeaveRequest { EmployeeId = emp.Id, LeaveTypeId = lt.Id, FromDate = new DateTime(2026, 12, 2), ToDate = new DateTime(2026, 12, 2), Status = DomainStatusNames.LeaveRejected, Reason = "Rej" },
+            new LeaveRequest { EmployeeId = emp.Id, LeaveTypeId = lt.Id, FromDate = new DateTime(2026, 12, 3), ToDate = new DateTime(2026, 12, 3), Status = DomainStatusNames.LeavePending, Reason = "Pen" }
+        );
+        await db.SaveChangesAsync();
+
+        var uow = new UnitOfWork(db);
+        var controller = new HRAttendanceMVC.Controllers.LeaveRequestController(
+            new LeaveRequestService(uow),
+            new EmployeeService(uow),
+            new LeaveTypeService(uow),
+            new AuditLogService(new AuditLogRepository(db), new FakeTimeProvider(DateTimeOffset.UtcNow)),
+            db);
+
+        controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
+        {
+            HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+                {
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, hr.Id.ToString()),
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Email, hr.Email),
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, DomainStatusNames.RoleHR)
+                }, "CookieAuth"))
+            }
+        };
+
+        var allView = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Index(null));
+        Assert.Equal("All", allView.ViewData["SelectedStatus"]);
+        Assert.Equal(3, Assert.IsAssignableFrom<IEnumerable<LeaveRequest>>(allView.Model).Count());
+
+        var approvedView = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Index("Approved"));
+        Assert.Equal("Approved", approvedView.ViewData["SelectedStatus"]);
+        var approvedList = Assert.IsAssignableFrom<IEnumerable<LeaveRequest>>(approvedView.Model).ToList();
+        Assert.Single(approvedList);
+        Assert.Equal(DomainStatusNames.LeaveApproved, approvedList[0].Status);
+
+        var rejectedView = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Index("Rejected"));
+        Assert.Equal("Rejected", rejectedView.ViewData["SelectedStatus"]);
+        var rejectedList = Assert.IsAssignableFrom<IEnumerable<LeaveRequest>>(rejectedView.Model).ToList();
+        Assert.Single(rejectedList);
+        Assert.Equal(DomainStatusNames.LeaveRejected, rejectedList[0].Status);
+
+        var pendingView = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Index("pending"));
+        Assert.Equal("Pending", pendingView.ViewData["SelectedStatus"]);
+        var pendingList = Assert.IsAssignableFrom<IEnumerable<LeaveRequest>>(pendingView.Model).ToList();
+        Assert.Single(pendingList);
+        Assert.Equal(DomainStatusNames.LeavePending, pendingList[0].Status);
     }
 
     private sealed class NoOpTempDataProvider : Microsoft.AspNetCore.Mvc.ViewFeatures.ITempDataProvider

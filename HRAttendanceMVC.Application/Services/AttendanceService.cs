@@ -17,11 +17,6 @@ public class AttendanceService : IAttendanceService
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    public async Task<IReadOnlyList<Attendance>> GetAttendancesByDateAsync(DateTime date, int? hrUserId = null)
-    {
-        return await _unitOfWork.Attendances.GetByDateWithEmployeeAsync(date, hrUserId);
-    }
-
     public async Task<Attendance?> GetAttendanceByIdAsync(int id)
     {
         return await _unitOfWork.Attendances.GetByIdWithEmployeeAsync(id);
@@ -105,12 +100,6 @@ public class AttendanceService : IAttendanceService
         return ServiceResult.Ok(allow
             ? "Employee edit permission granted."
             : "Employee edit permission revoked.");
-    }
-
-    public async Task<int> GetTodayPresentCountAsync(int? hrUserId = null)
-    {
-        var today = TimeHelper.NowFrom(_timeProvider).Date;
-        return await _unitOfWork.Attendances.GetPresentCountByDateAsync(today, hrUserId);
     }
 
     public async Task<Attendance?> GetTodayAttendanceAsync(int employeeId)

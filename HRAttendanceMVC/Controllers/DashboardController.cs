@@ -1,10 +1,6 @@
 using HRAttendanceMVC.Application.Interfaces;
-using HRAttendanceMVC.Domain.Enities;
 using HRAttendanceMVC.Domain.Helpers;
-using HRAttendanceMVC.Infrastructure.Data;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 
 namespace HRAttendanceMVC.Controllers;
@@ -13,17 +9,10 @@ namespace HRAttendanceMVC.Controllers;
 public class DashboardController : Controller
 {
     private readonly IDashboardService _dashboardService;
-    private readonly IEmployeeService _employeeService;
-    private readonly AppDbContext _db;
 
-    public DashboardController(
-        IDashboardService dashboardService, 
-        IEmployeeService employeeService,
-        AppDbContext db)
+    public DashboardController(IDashboardService dashboardService)
     {
         _dashboardService = dashboardService;
-        _employeeService = employeeService;
-        _db = db;
     }
 
     public async Task<IActionResult> Index()

@@ -10,5 +10,4 @@ public interface ILeaveTypeService
     Task<ServiceResult<LeaveType>> UpdateLeaveTypeAsync(int id, LeaveType leaveType);
     Task<ServiceResult> DeleteLeaveTypeAsync(int id);
     Task<ServiceResult> ForceDeleteLeaveTypeAsync(int id);
-    Task<int> GetTotalLeaveTypesCountAsync(int? hrUserId = null);
 }

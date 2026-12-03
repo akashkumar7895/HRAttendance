@@ -10,5 +10,4 @@ public interface ILeaveRequestService
     Task<ServiceResult<LeaveRequest>> UpdateLeaveRequestAsync(int id, LeaveRequest request);
     Task<ServiceResult> DeleteLeaveRequestAsync(int id);
     Task<ServiceResult> UpdateStatusAsync(int id, string status);
-    Task<int> GetPendingLeaveCountAsync(int? hrUserId = null);
 }

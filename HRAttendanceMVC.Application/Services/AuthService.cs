@@ -32,12 +32,6 @@ namespace HRAttendanceMVC.Application.Services
             return string.Join(' ', value.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         }
 
-        public async Task<User?> LoginAsync(LoginDto loginDto, CancellationToken cancellationToken = default)
-        {
-            var result = await AuthenticateAsync(loginDto, cancellationToken);
-            return result.IsSuccess ? result.User : null;
-        }
-
         public async Task<AuthLoginResult> AuthenticateAsync(LoginDto loginDto, CancellationToken cancellationToken = default)
         {
             var user = await _userRepository.GetByLoginIdentifierAsync(loginDto.Email, cancellationToken);

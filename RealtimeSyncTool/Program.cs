@@ -172,9 +172,9 @@ internal class Program
             {
                 var body = await response.Content.ReadAsStringAsync();
                 Console.ForegroundColor = ConsoleColor.Yellow;
-                Console.WriteLine($"  -> [NOTICE] Employee ID {record.UserId}: {body}");
+                Console.WriteLine($"  -> [NOTICE] Employee ID {record.UserId} ({(int)response.StatusCode}): {body}");
                 Console.ResetColor();
-                return true;
+                return response.StatusCode == System.Net.HttpStatusCode.Conflict;
             }
         }
         catch (Exception ex)

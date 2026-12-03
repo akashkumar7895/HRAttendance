@@ -99,7 +99,28 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
                     var currentOrgId = context.Principal?.FindFirst("OrgId")?.Value ?? "";
                     var effectivePerms = user.Permissions ?? PermissionConstants.GetDefaultPermissionsForRole(user.Role);
                     var effectiveName = user.Name ?? string.Empty;
-                    var effectiveOrgId = PermissionConstants.ResolveOrganizationId(user.Role, user.Id, user.OrganizationAdminId, user.CreatedByUserId).ToString();
+
+                    string? creatorRole = null;
+                    int? creatorOrgAdminId = null;
+                    if (string.Equals(user.Role, DomainStatusNames.RoleHR, StringComparison.OrdinalIgnoreCase)
+                        && !user.OrganizationAdminId.HasValue
+                        && user.CreatedByUserId.HasValue)
+                    {
+                        var creator = await db.Users.AsNoTracking()
+                            .Where(c => c.Id == user.CreatedByUserId.Value)
+                            .Select(c => new { c.Role, c.OrganizationAdminId })
+                            .FirstOrDefaultAsync();
+                        creatorRole = creator?.Role;
+                        creatorOrgAdminId = creator?.OrganizationAdminId;
+                    }
+
+                    var effectiveOrgId = PermissionConstants.ResolveOrganizationIdForCreator(
+                        user.Role,
+                        user.Id,
+                        user.OrganizationAdminId,
+                        user.CreatedByUserId,
+                        creatorRole,
+                        creatorOrgAdminId).ToString();
 
                     if (string.Equals(user.Role, DomainStatusNames.RoleEmployee, StringComparison.OrdinalIgnoreCase)
                         && !string.IsNullOrWhiteSpace(user.Email))
@@ -281,6 +302,87 @@ using (var scope = app.Services.CreateScope())
             if (legacyDefaultEmpUser != null)
             {
                 db.Users.Remove(legacyDefaultEmpUser);
+                db.SaveChanges();
+            }
+        }
+
+        // Normalize legacy HR organization links & employee/leave/payroll ownership safely
+        var adminOrgMap = db.Users.AsNoTracking()
+            .Where(u => u.Role == DomainStatusNames.RoleAdmin)
+            .Select(u => new { u.Id, OrgId = u.OrganizationAdminId ?? u.Id })
+            .ToDictionary(x => x.Id, x => x.OrgId);
+
+        var hrsNeedingOrg = db.Users
+            .Where(u => u.Role == DomainStatusNames.RoleHR && !u.OrganizationAdminId.HasValue && u.CreatedByUserId.HasValue)
+            .ToList();
+        bool orgDirty = false;
+        foreach (var hr in hrsNeedingOrg)
+        {
+            if (hr.CreatedByUserId.HasValue && adminOrgMap.TryGetValue(hr.CreatedByUserId.Value, out var resolvedOrgId))
+            {
+                hr.OrganizationAdminId = resolvedOrgId;
+                orgDirty = true;
+            }
+        }
+        if (orgDirty)
+        {
+            db.SaveChanges();
+        }
+
+        var orgHrLinks = db.Users.AsNoTracking()
+            .Where(u => u.Role == DomainStatusNames.RoleHR && u.OrganizationAdminId.HasValue && u.OrganizationAdminId.Value != u.Id)
+            .Select(u => new { HrId = u.Id, OrgId = u.OrganizationAdminId!.Value })
+            .ToList();
+
+        if (orgHrLinks.Count > 0)
+        {
+            bool dataDirty = false;
+            foreach (var link in orgHrLinks)
+            {
+                var existingCodes = db.Employees.AsNoTracking()
+                    .Where(e => e.HrUserId == link.OrgId)
+                    .Select(e => e.EmployeeCode.ToLower())
+                    .ToHashSet();
+
+                var legacyEmps = db.Employees.Where(e => e.HrUserId == link.HrId).ToList();
+                foreach (var emp in legacyEmps)
+                {
+                    var codeKey = (emp.EmployeeCode ?? string.Empty).Trim().ToLowerInvariant();
+                    if (!existingCodes.Contains(codeKey))
+                    {
+                        emp.HrUserId = link.OrgId;
+                        existingCodes.Add(codeKey);
+                        dataDirty = true;
+                    }
+                }
+
+                var existingLtNames = db.LeaveTypes.AsNoTracking()
+                    .Where(l => l.HrUserId == link.OrgId)
+                    .Select(l => l.Name.ToLower())
+                    .ToHashSet();
+
+                var legacyLts = db.LeaveTypes.Where(l => l.HrUserId == link.HrId).ToList();
+                foreach (var lt in legacyLts)
+                {
+                    var nameKey = (lt.Name ?? string.Empty).Trim().ToLowerInvariant();
+                    if (!existingLtNames.Contains(nameKey))
+                    {
+                        lt.HrUserId = link.OrgId;
+                        existingLtNames.Add(nameKey);
+                        dataDirty = true;
+                    }
+                }
+
+                var legacyPays = db.Payrolls.Where(p => p.HrUserId == link.HrId).ToList();
+                foreach (var pay in legacyPays)
+                {
+                    pay.HrUserId = link.OrgId;
+                    dataDirty = true;
+                }
+            }
+
+            if (dataDirty)
+            {
                 db.SaveChanges();
             }
         }

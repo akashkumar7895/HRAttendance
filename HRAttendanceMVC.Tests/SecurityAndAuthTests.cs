@@ -551,7 +551,7 @@ public class SecurityAndAuthTests
     public async Task Employee_Cannot_Access_Customers_Or_Engage_Endpoints()
     {
         using var db = TestDbFactory.CreateInMemoryContext();
-        var controller = new FooterController(null!, null!, db);
+        var controller = new FooterController(null!, db);
 
         // Employee role must be forbidden from Customers (HrHelp, Videos, OnboardingOffboarding, Customers) and Engage
         controller.ControllerContext = new ControllerContext

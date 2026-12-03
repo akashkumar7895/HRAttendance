@@ -1,8 +1,9 @@
 @model IEnumerable<Attendance>
 @{
     ViewData["Title"] = "Attendance History";
-    int selectedMonth = ViewBag.SelectedMonth ?? DateTime.Today.Month;
-    int selectedYear = ViewBag.SelectedYear ?? DateTime.Today.Year;
+    var istToday = HRAttendanceMVC.Domain.Helpers.TimeHelper.Today;
+    int selectedMonth = ViewBag.SelectedMonth is int sm ? sm : istToday.Month;
+    int selectedYear = ViewBag.SelectedYear ?? istToday.Year;
     string selectedDate = ViewBag.SelectedDate as string ?? "";
     string search = ViewBag.Search as string ?? "";
     string status = ViewBag.Status as string ?? "";
@@ -19,13 +20,21 @@
     DateTime defaultFromDate;
     try
     {
-        defaultFromDate = new DateTime(selectedYear, selectedMonth, 1);
-        monthName = defaultFromDate.ToString("MMMM");
+        if (selectedMonth == 0)
+        {
+            defaultFromDate = new DateTime(selectedYear, 1, 1);
+            monthName = "All Months";
+        }
+        else
+        {
+            defaultFromDate = new DateTime(selectedYear, selectedMonth, 1);
+            monthName = defaultFromDate.ToString("MMMM");
+        }
     }
     catch
     {
-        defaultFromDate = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
-        monthName = DateTime.Today.ToString("MMMM");
+        defaultFromDate = new DateTime(istToday.Year, istToday.Month, 1);
+        monthName = istToday.ToString("MMMM");
     }
 }
 
@@ -117,6 +126,14 @@
                 <div class="col-6 col-sm-4 col-md-2">
                     <label class="form-label small fw-semibold text-muted mb-1">Month</label>
                     <select name="month" class="form-select">
+                        @if (selectedMonth == 0)
+                        {
+                            <option value="0" selected="selected">All Months</option>
+                        }
+                        else
+                        {
+                            <option value="0">All Months</option>
+                        }
                         @{
                             var months = new[] {
                                 (1, "January"), (2, "February"), (3, "March"), (4, "April"),
@@ -143,7 +160,7 @@
                     <label class="form-label small fw-semibold text-muted mb-1">Year</label>
                     <select name="year" class="form-select">
                         @{
-                            int currentYear = DateTime.Today.Year;
+                            int currentYear = istToday.Year;
                             for (int y = currentYear - 3; y <= currentYear + 2; y++)
                             {
                                 if (y == selectedYear)
@@ -206,7 +223,7 @@
                 </div>
                 <div class="col-6 col-md-3">
                     <label class="form-label small fw-semibold text-muted mb-1">To Date</label>
-                    <input type="date" name="toDate" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control form-control-sm" required />
+                    <input type="date" name="toDate" value="@istToday.ToString("yyyy-MM-dd")" class="form-control form-control-sm" required />
                 </div>
                 <div class="col-12 col-md-6 d-flex justify-content-md-end">
                     <button type="submit" class="btn btn-success btn-sm px-3 fw-semibold">

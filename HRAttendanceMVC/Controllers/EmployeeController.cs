@@ -44,16 +44,88 @@ public class EmployeeController : Controller
         }
     }
 
+    private async Task<Employee?> GetAuthorizedEmployeeAsync(int id)
+    {
+        var employee = await _employeeService.GetEmployeeByIdAsync(id);
+        if (employee == null) return null;
+        if (!IsSuperAdmin && CurrentHrUserId > 0 && employee.HrUserId != CurrentHrUserId) return null;
+        return employee;
+    }
+
+    private async Task InvalidateLinkedEmployeeSessionAsync(string email)
+    {
+        if (_userRepository == null || string.IsNullOrWhiteSpace(email))
+            return;
+
+        var linkedUser = await _userRepository.GetByEmailAsync(email);
+        if (linkedUser != null && string.Equals(linkedUser.Role, DomainStatusNames.RoleEmployee, StringComparison.OrdinalIgnoreCase))
+        {
+            linkedUser.SecurityStamp = Guid.NewGuid().ToString("N");
+            await _userRepository.UpdateUserAsync(linkedUser);
+        }
+    }
+
+    private IActionResult RedirectToReturnOrIndex(string? returnUrl, string? defaultStatus = null)
+    {
+        if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+            return LocalRedirect(returnUrl);
+        return string.IsNullOrWhiteSpace(defaultStatus)
+            ? RedirectToAction(nameof(Index))
+            : RedirectToAction(nameof(Index), new { status = defaultStatus });
+    }
+
+    private async Task<IActionResult> ChangeEmployeeActiveStatusAsync(int id, bool isActive, string? returnUrl)
+    {
+        var employee = await GetAuthorizedEmployeeAsync(id);
+        if (employee == null) return NotFound();
+
+        var result = await _employeeService.SetActiveStatusAsync(id, isActive);
+        if (!result.Success)
+        {
+            TempData["Error"] = result.Message;
+        }
+        else
+        {
+            if (!isActive)
+            {
+                await InvalidateLinkedEmployeeSessionAsync(employee.Email);
+            }
+
+            await _auditLogService.LogAsync(
+                isActive ? "EmployeeActivated" : "EmployeeDeactivated",
+                userId: CurrentActorUserId > 0 ? CurrentActorUserId : null,
+                actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
+                actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
+                entityType: "Employee",
+                entityId: id.ToString(),
+                details: $"{(isActive ? "Reactivated" : "Deactivated/Archived")} employee {employee.EmployeeCode} ({employee.Email}).");
+
+            TempData["Success"] = result.Message;
+        }
+
+        return RedirectToReturnOrIndex(returnUrl, isActive ? "archived" : null);
+    }
+
     private bool IsSuperAdmin => User.IsInRole("SuperAdmin");
     private bool IsAdminOrSuperAdmin => IsSuperAdmin || User.IsInRole("Admin");
     private int CurrentActorUserId => int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
     private int CurrentHrUserId => PermissionConstants.GetOrganizationScopeId(User) ?? CurrentActorUserId;
     private int? EffectiveHrScopeId => PermissionConstants.GetOrganizationScopeId(User);
 
-    public async Task<IActionResult> Index()
+    public async Task<IActionResult> Index(string? status = null)
     {
-        var employees = await _employeeService.GetAllEmployeesAsync(EffectiveHrScopeId);
-        return View(employees);
+        var allEmployees = await _employeeService.GetAllEmployeesAsync(EffectiveHrScopeId);
+        bool showArchived = string.Equals(status, "archived", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(status, "inactive", StringComparison.OrdinalIgnoreCase);
+
+        var activeEmployees = allEmployees.Where(e => e.IsActive).ToList();
+        var archivedEmployees = allEmployees.Where(e => !e.IsActive).ToList();
+
+        ViewBag.ShowArchived = showArchived;
+        ViewBag.ActiveCount = activeEmployees.Count;
+        ViewBag.ArchivedCount = archivedEmployees.Count;
+
+        return View(showArchived ? archivedEmployees : activeEmployees);
     }
 
     public IActionResult Create() => View(new Employee());
@@ -97,9 +169,8 @@ public class EmployeeController : Controller
 
     public async Task<IActionResult> Edit(int id, string? returnUrl = null)
     {
-        var employee = await _employeeService.GetEmployeeByIdAsync(id);
+        var employee = await GetAuthorizedEmployeeAsync(id);
         if (employee == null) return NotFound();
-        if (!IsSuperAdmin && CurrentHrUserId > 0 && employee.HrUserId != CurrentHrUserId) return NotFound();
         ViewBag.ReturnUrl = returnUrl;
         return View(employee);
     }
@@ -108,9 +179,8 @@ public class EmployeeController : Controller
     public async Task<IActionResult> Edit(int id, Employee employee, string? returnUrl = null)
     {
         if (id != employee.Id) return BadRequest();
-        var existing = await _employeeService.GetEmployeeByIdAsync(id);
+        var existing = await GetAuthorizedEmployeeAsync(id);
         if (existing == null) return NotFound();
-        if (!IsSuperAdmin && CurrentHrUserId > 0 && existing.HrUserId != CurrentHrUserId) return NotFound();
         employee.HrUserId = existing.HrUserId;
         if (!ModelState.IsValid)
         {
@@ -134,6 +204,10 @@ public class EmployeeController : Controller
         }
 
         await SyncLinkedEmployeeUserNameAsync(employee.Email, employee.FullName);
+        if (!employee.IsActive)
+        {
+            await InvalidateLinkedEmployeeSessionAsync(employee.Email);
+        }
 
         await _auditLogService.LogAsync(
             "EmployeeUpdated",
@@ -145,21 +219,34 @@ public class EmployeeController : Controller
             details: $"Updated employee {employee.EmployeeCode} ({employee.Email}).");
 
         TempData["Success"] = result.Message;
-        if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
-            return LocalRedirect(returnUrl);
-        return RedirectToAction(nameof(Index));
+        return RedirectToReturnOrIndex(returnUrl);
     }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public Task<IActionResult> Deactivate(int id, string? returnUrl = null)
+        => ChangeEmployeeActiveStatusAsync(id, isActive: false, returnUrl);
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public Task<IActionResult> Activate(int id, string? returnUrl = null)
+        => ChangeEmployeeActiveStatusAsync(id, isActive: true, returnUrl);
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Delete(int id, string? returnUrl = null)
     {
-        var employee = await _employeeService.GetEmployeeByIdAsync(id);
+        var employee = await GetAuthorizedEmployeeAsync(id);
         if (employee == null) return NotFound();
-        if (!IsSuperAdmin && CurrentHrUserId > 0 && employee.HrUserId != CurrentHrUserId) return NotFound();
 
-        var result = IsAdminOrSuperAdmin
-            ? await _employeeService.ForceDeleteEmployeeAsync(id)
-            : await _employeeService.DeleteEmployeeAsync(id);
+        ServiceResult result;
+        try
+        {
+            result = IsAdminOrSuperAdmin
+                ? await _employeeService.ForceDeleteEmployeeAsync(id)
+                : await _employeeService.DeleteEmployeeAsync(id);
+        }
+        catch (Exception)
+        {
+            result = ServiceResult.Failed("Unable to delete employee because linked records exist. Please use Deactivate / Archive instead to keep historical data safe.");
+        }
 
         if (!result.Success)
         {
@@ -178,8 +265,6 @@ public class EmployeeController : Controller
             TempData["Success"] = result.Message;
         }
 
-        if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
-            return LocalRedirect(returnUrl);
-        return RedirectToAction(nameof(Index));
+        return RedirectToReturnOrIndex(returnUrl);
     }
 }

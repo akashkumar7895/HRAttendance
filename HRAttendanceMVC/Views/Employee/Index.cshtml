@@ -1,36 +1,77 @@
 @model IEnumerable<Employee>
 @{
     ViewData["Title"] = "Employees";
+    bool showArchived = ViewBag.ShowArchived == true;
+    int activeCount = ViewBag.ActiveCount ?? (Model?.Count(x => x.IsActive) ?? 0);
+    int archivedCount = ViewBag.ArchivedCount ?? (Model?.Count(x => !x.IsActive) ?? 0);
+    var returnUrl = Context.Request.Path + Context.Request.QueryString;
 }
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h2>Employees</h2>
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
     <div>
+        <h2 class="mb-1">Employees</h2>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Employee Status Filter">
+            <a class="btn @(!showArchived ? "btn-primary" : "btn-outline-primary")" asp-action="Index" asp-route-status="active">
+                Active (@activeCount)
+            </a>
+            <a class="btn @(showArchived ? "btn-secondary" : "btn-outline-secondary")" asp-action="Index" asp-route-status="archived">
+                Archived / Inactive (@archivedCount)
+            </a>
+        </div>
+    </div>
+    <div class="d-flex gap-2">
         <a class="btn btn-secondary" asp-controller="Dashboard" asp-action="Index">Back</a>
         <a class="btn btn-primary" asp-action="Create">+ Add Employee</a>
     </div>
 </div>
 
 <div class="table-responsive card">
-    <table class="table table-hover mb-0">
+    <table class="table table-hover align-middle mb-0">
         <thead><tr><th>Code</th><th>Name</th><th>Email</th><th>Department</th><th>Designation</th><th>Joining Date</th><th>Status</th><th>Action</th></tr></thead>
         <tbody>
-            @foreach (var x in Model)
+            @if (!(Model?.Any() ?? false))
             {
                 <tr>
-                    <td>@x.EmployeeCode</td>
-                    <td>@x.FullName</td>
-                    <td>@x.Email</td>
-                    <td>@x.Department</td>
-                    <td>@x.Designation</td>
-                    <td>@x.JoiningDate.ToString("dd-MM-yyyy")</td>
-                    <td>@(x.IsActive ? "Active" : "Inactive")</td>
-                    <td>
-                        <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
-                        <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('@(User.IsInRole("SuperAdmin") || User.IsInRole("Admin") ? "Delete this employee and any linked attendance, leave, and payroll records?" : "Delete this employee?")');">
-                            @Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button>
-                        </form>
+                    <td colspan="8" class="text-center text-muted py-4">
+                        @(showArchived ? "No archived / inactive employees found." : "No active employees found.")
                     </td>
                 </tr>
+            }
+            else
+            {
+                @foreach (var x in Model)
+                {
+                    <tr>
+                        <td>@x.EmployeeCode</td>
+                        <td>@x.FullName</td>
+                        <td>@x.Email</td>
+                        <td>@x.Department</td>
+                        <td>@x.Designation</td>
+                        <td>@x.JoiningDate.ToString("dd-MM-yyyy")</td>
+                        <td>
+                            <span class="badge @(x.IsActive ? "bg-success" : "bg-secondary")">
+                                @(x.IsActive ? "Active" : "Inactive")
+                            </span>
+                        </td>
+                        <td class="text-nowrap">
+                            <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl">Edit</a>
+                            @if (x.IsActive)
+                            {
+                                <form asp-action="Deactivate" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl" method="post" class="d-inline" onsubmit="return confirm('Deactivate and archive this employee? Past attendance, leave, and payroll records will stay safe.');">
+                                    @Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-warning">Deactivate</button>
+                                </form>
+                            }
+                            else
+                            {
+                                <form asp-action="Activate" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl" method="post" class="d-inline" onsubmit="return confirm('Restore this employee to the Active List?');">
+                                    @Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-success">Activate</button>
+                                </form>
+                            }
+                            <form asp-action="Delete" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl" method="post" class="d-inline" onsubmit="return confirm('@(User.IsInRole("SuperAdmin") || User.IsInRole("Admin") ? "Delete this employee and any linked attendance, leave, and payroll records? Use Deactivate to preserve history." : "Delete this employee? (Blocked if attendance, leave, or payroll records exist — use Deactivate instead.)")');">
+                                @Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
             }
         </tbody>
     </table>

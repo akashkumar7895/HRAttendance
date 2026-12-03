@@ -204,11 +204,6 @@ public class LeaveRequestService : ILeaveRequestService
         return ServiceResult.Ok($"Leave request {status.ToLowerInvariant()}.");
     }
 
-    public async Task<int> GetPendingLeaveCountAsync(int? hrUserId = null)
-    {
-        return await _unitOfWork.LeaveRequests.GetPendingCountAsync(hrUserId);
-    }
-
     private async Task<ServiceResult> ValidateAvailableBalanceAsync(
         int employeeId,
         LeaveType leaveType,

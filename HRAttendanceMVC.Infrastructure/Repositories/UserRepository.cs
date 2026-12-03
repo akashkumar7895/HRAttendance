@@ -15,17 +15,6 @@ public class UserRepository : IUserRepository
         _context = context;
     }
 
-    public async Task<User?> GetByEmailAndPasswordAsync(string email, string password, CancellationToken cancellationToken = default)
-    {
-        var user = await GetByLoginIdentifierAsync(email, cancellationToken);
-        if (user == null || string.IsNullOrEmpty(password))
-        {
-            return null;
-        }
-
-        return BCrypt.Net.BCrypt.Verify(password, user.PasswordHash) ? user : null;
-    }
-
     public async Task<User?> GetByLoginIdentifierAsync(string identifier, CancellationToken cancellationToken = default)
     {
         var normalized = (identifier ?? string.Empty).Trim().ToLowerInvariant();
@@ -117,10 +106,5 @@ public class UserRepository : IUserRepository
             _context.Users.Remove(user);
             await _context.SaveChangesAsync(cancellationToken);
         }
-    }
-
-    public async Task<bool> AnySuperAdminExistsAsync(CancellationToken cancellationToken = default)
-    {
-        return await _context.Users.AnyAsync(u => u.Role == DomainStatusNames.RoleSuperAdmin, cancellationToken);
     }
 }

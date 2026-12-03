@@ -10,6 +10,7 @@ public interface IEmployeeService
     Task<Employee?> GetEmployeeByEmailAsync(string email);
     Task<ServiceResult<Employee>> CreateEmployeeAsync(Employee employee);
     Task<ServiceResult<Employee>> UpdateEmployeeAsync(int id, Employee employee);
+    Task<ServiceResult> SetActiveStatusAsync(int id, bool isActive);
     Task<ServiceResult> DeleteEmployeeAsync(int id);
     Task<ServiceResult> ForceDeleteEmployeeAsync(int id);
 }

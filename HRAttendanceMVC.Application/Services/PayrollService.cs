@@ -27,11 +27,6 @@ public class PayrollService : IPayrollService
         return await _unitOfWork.Payrolls.GetByIdWithEmployeeAsync(id);
     }
 
-    public async Task<IReadOnlyList<Payroll>> GetPayrollsByEmployeeAsync(int employeeId)
-    {
-        return await _unitOfWork.Payrolls.GetByEmployeeAsync(employeeId);
-    }
-
     public async Task<ServiceResult<Payroll>> CreatePayrollAsync(Payroll payroll)
     {
         bool exists = await _unitOfWork.Payrolls.ExistsForEmployeeAndMonthAsync(

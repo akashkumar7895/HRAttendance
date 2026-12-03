@@ -4,7 +4,6 @@ namespace HRAttendanceMVC.Application.Abstractions;
 
 public interface IUserRepository
 {
-    Task<User?> GetByEmailAndPasswordAsync(string email, string password, CancellationToken cancellationToken = default);
     Task<User?> GetByLoginIdentifierAsync(string identifier, CancellationToken cancellationToken = default);
     Task<bool> UserExistsAsync(string email, CancellationToken cancellationToken = default);
     Task AddUserAsync(User user, CancellationToken cancellationToken = default);
@@ -15,5 +14,4 @@ public interface IUserRepository
     Task<User?> GetByEmailAsync(string email, CancellationToken cancellationToken = default);
     Task UpdateUserAsync(User user, CancellationToken cancellationToken = default);
     Task DeleteUserAsync(int id, CancellationToken cancellationToken = default);
-    Task<bool> AnySuperAdminExistsAsync(CancellationToken cancellationToken = default);
 }

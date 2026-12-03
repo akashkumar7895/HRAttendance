@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using HRAttendanceMVC.Domain.Enities;
 using HRAttendanceMVC.Domain.Entities;
 
 namespace HRAttendanceMVC.Application.DTOs
@@ -34,7 +33,6 @@ namespace HRAttendanceMVC.Application.DTOs
         public bool IsBlocked { get; set; }
         public int EmployeeCount { get; set; }
         public int LeaveTypeCount { get; set; }
-        public int PayrollCount { get; set; }
     }
 
     public class CompanyOverviewDto
@@ -49,17 +47,6 @@ namespace HRAttendanceMVC.Application.DTOs
         public int TodayPresent { get; set; }
         public int PendingLeaves { get; set; }
         public int TotalPayrolls { get; set; }
-        public decimal TotalNetPayroll { get; set; }
-    }
-
-    public class CompanyDetailsViewModel
-    {
-        public string CompanyName { get; set; } = string.Empty;
-        public List<User> Owners { get; set; } = new();
-        public List<Employee> Employees { get; set; } = new();
-        public List<Attendance> RecentAttendances { get; set; } = new();
-        public List<LeaveRequest> LeaveRequests { get; set; } = new();
-        public List<Payroll> Payrolls { get; set; } = new();
     }
 
     public class CreateUserDto
@@ -117,63 +104,5 @@ namespace HRAttendanceMVC.Application.DTOs
         public List<string> SelectedPermissions { get; set; } = new();
 
         public string? ReturnTo { get; set; }
-    }
-
-    public class SystemReportsViewModel
-    {
-        public DateTime FromDate { get; set; }
-        public DateTime ToDate { get; set; }
-        public int? SelectedHrUserId { get; set; }
-        public List<User> HrAndAdminUsers { get; set; } = new();
-
-        // User stats
-        public int TotalUsers { get; set; }
-        public int TotalSuperAdmins { get; set; }
-        public int TotalAdmins { get; set; }
-        public int TotalHrs { get; set; }
-        public int TotalEmployeeAccounts { get; set; }
-        public int BlockedUsersCount { get; set; }
-
-        // Employee stats
-        public int TotalEmployees { get; set; }
-        public int ActiveEmployees { get; set; }
-        public int InactiveEmployees { get; set; }
-
-        // Attendance stats (filtered by date range)
-        public int TotalAttendanceLogs { get; set; }
-        public int PresentLogs { get; set; }
-        public int AbsentLogs { get; set; }
-        public int HalfDayLogs { get; set; }
-        public int LeaveLogs { get; set; }
-        public int WfhLogs { get; set; }
-        public int BiometricPunches { get; set; }
-        public int WebPortalPunches { get; set; }
-
-        // Leave stats (filtered by date range)
-        public int TotalLeaveRequests { get; set; }
-        public int ApprovedLeaves { get; set; }
-        public int PendingLeaves { get; set; }
-        public int RejectedLeaves { get; set; }
-
-        // Payroll stats
-        public int TotalPayrollRecords { get; set; }
-        public int PaidPayrollCount { get; set; }
-        public int PendingPayrollCount { get; set; }
-        public decimal TotalGrossSalary { get; set; }
-        public decimal TotalDeductions { get; set; }
-        public decimal TotalNetPayout { get; set; }
-
-        public List<DepartmentReportRow> DepartmentBreakdown { get; set; } = new();
-        public List<CompanyOverviewDto> CompanyBreakdown { get; set; } = new();
-    }
-
-    public class DepartmentReportRow
-    {
-        public string Department { get; set; } = string.Empty;
-        public int TotalEmployees { get; set; }
-        public int ActiveEmployees { get; set; }
-        public int PresentLogs { get; set; }
-        public int AbsentLogs { get; set; }
-        public int LeaveRequests { get; set; }
     }
 }

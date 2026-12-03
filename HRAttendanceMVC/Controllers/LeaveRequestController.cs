@@ -68,11 +68,20 @@ public class LeaveRequestController : Controller
             data = data.Where(x => x.Employee != null && x.Employee.HrUserId == CurrentHrUserId).ToList();
         }
 
-        if (!string.IsNullOrWhiteSpace(status) && !string.Equals(status, "All", StringComparison.OrdinalIgnoreCase))
+        var selectedStatus = status?.Trim().ToLowerInvariant() switch
         {
-            data = data.Where(x => string.Equals(x.Status, status.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+            "approved" => DomainStatusNames.LeaveApproved,
+            "rejected" => DomainStatusNames.LeaveRejected,
+            "pending" => DomainStatusNames.LeavePending,
+            _ => "All"
+        };
+
+        if (!string.Equals(selectedStatus, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            data = data.Where(x => string.Equals(x.Status?.Trim(), selectedStatus, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
+        ViewBag.SelectedStatus = selectedStatus;
         return View(data);
     }
 
@@ -126,12 +135,13 @@ public class LeaveRequestController : Controller
             x.Employee?.FullName ?? "",
             x.Employee?.Department ?? "",
             x.LeaveType?.Name ?? "",
-            x.FromDate.ToString("yyyy-MM-dd"),
-            x.ToDate.ToString("yyyy-MM-dd"),
+            // Leading space keeps dates as text in Excel so narrow default columns do not render "########".
+            " " + x.FromDate.ToString("dd-MM-yyyy"),
+            " " + x.ToDate.ToString("dd-MM-yyyy"),
             x.TotalDays.ToString(),
             x.Reason ?? "",
             x.Status,
-            x.CreatedAt.ToString("yyyy-MM-dd HH:mm")
+            " " + x.CreatedAt.ToString("dd-MM-yyyy HH:mm")
         });
 
         var fileName = $"LeaveRequests_{start:yyyy-MM-dd}_to_{end:yyyy-MM-dd}.csv";

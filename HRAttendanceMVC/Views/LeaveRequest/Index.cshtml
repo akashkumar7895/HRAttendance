@@ -2,6 +2,8 @@
 @{
     ViewData["Title"] = "Leave Requests";
     var isHr = User.IsInRole("HR") || User.IsInRole("Admin") || User.IsInRole("SuperAdmin");
+    var selectedStatus = ViewBag.SelectedStatus as string ?? "All";
+    var returnUrl = Context.Request.Path + Context.Request.QueryString;
 }
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h2>Leave Requests</h2>
@@ -11,33 +13,45 @@
     </div>
 </div>
 <div class="card p-3 mb-3">
-    <form method="get" asp-action="ExportCsv" class="row g-2 align-items-end">
-        <div class="col-6 col-md-3">
-            <label class="form-label small text-muted mb-1">From Date</label>
-            <input type="date" name="fromDate" value="@(new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).ToString("yyyy-MM-dd"))" class="form-control form-control-sm" required />
-        </div>
-        <div class="col-6 col-md-3">
-            <label class="form-label small text-muted mb-1">To Date</label>
-            <input type="date" name="toDate" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control form-control-sm" required />
-        </div>
-        <div class="col-6 col-md-3">
-            <label class="form-label small text-muted mb-1">Status</label>
-            <select name="status" class="form-select form-select-sm">
-                <option value="All">All Statuses</option>
-                <option value="Approved">Approved</option>
-                <option value="Rejected">Rejected</option>
-                <option value="Pending">Pending</option>
+    <div class="row g-2 align-items-end">
+        <form method="get" asp-action="Index" class="col-12 col-md-3">
+            <label for="leaveStatusFilter" class="form-label small text-muted mb-1">Status</label>
+            <select id="leaveStatusFilter" name="status" class="form-select form-select-sm" onchange="this.form.submit()">
+                @foreach (var opt in new[] { ("All", "All Statuses"), ("Approved", "Approved"), ("Rejected", "Rejected"), ("Pending", "Pending") })
+                {
+                    if (string.Equals(selectedStatus, opt.Item1, StringComparison.OrdinalIgnoreCase))
+                    {
+                        <option value="@opt.Item1" selected="selected">@opt.Item2</option>
+                    }
+                    else
+                    {
+                        <option value="@opt.Item1">@opt.Item2</option>
+                    }
+                }
             </select>
-        </div>
-        <div class="col-6 col-md-3 d-flex justify-content-md-end">
-            <button type="submit" class="btn btn-success btn-sm w-100 fw-semibold">
-                <i class="fa-solid fa-download me-1"></i> From - To CSV
-            </button>
-        </div>
-    </form>
+        </form>
+        <form method="get" asp-action="ExportCsv" class="col-12 col-md-9">
+            <input type="hidden" name="status" value="@selectedStatus" />
+            <div class="row g-2 align-items-end">
+                <div class="col-6 col-md-4">
+                    <label class="form-label small text-muted mb-1">From Date</label>
+                    <input type="date" name="fromDate" value="@(new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).ToString("yyyy-MM-dd"))" class="form-control form-control-sm" required />
+                </div>
+                <div class="col-6 col-md-4">
+                    <label class="form-label small text-muted mb-1">To Date</label>
+                    <input type="date" name="toDate" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control form-control-sm" required />
+                </div>
+                <div class="col-12 col-md-4 d-flex justify-content-md-end">
+                    <button type="submit" class="btn btn-success btn-sm w-100 fw-semibold">
+                        <i class="fa-solid fa-download me-1"></i> From - To CSV
+                    </button>
+                </div>
+            </div>
+        </form>
+    </div>
 </div>
 <div class="table-responsive card">
-    <table class="table table-hover mb-0">
+    <table class="table table-hover align-middle mb-0 leave-request-table">
         <thead>
             <tr>
                 <th>Employee</th>
@@ -45,7 +59,7 @@
                 <th>From</th>
                 <th>To</th>
                 <th>Days</th>
-                <th>Reason</th>
+                <th class="leave-reason-col">Reason</th>
                 <th>Status</th>
                 @if (isHr)
                 {
@@ -54,6 +68,16 @@
             </tr>
         </thead>
         <tbody>
+            @if (!Model.Any())
+            {
+                <tr>
+                    <td colspan="@(isHr ? 8 : 7)" class="text-center text-muted py-4">
+                        @(string.Equals(selectedStatus, "All", StringComparison.OrdinalIgnoreCase)
+                            ? "No leave requests found."
+                            : $"No {selectedStatus} leave requests found.")
+                    </td>
+                </tr>
+            }
             @foreach (var x in Model)
             {
                 var statusBadge = x.Status switch
@@ -66,21 +90,21 @@
                 <tr>
                     <td>@x.Employee?.FullName</td>
                     <td>@x.LeaveType?.Name</td>
-                    <td>@x.FromDate.ToString("dd-MM-yyyy")</td>
-                    <td>@x.ToDate.ToString("dd-MM-yyyy")</td>
+                    <td class="text-nowrap">@x.FromDate.ToString("dd-MM-yyyy")</td>
+                    <td class="text-nowrap">@x.ToDate.ToString("dd-MM-yyyy")</td>
                     <td>@x.TotalDays</td>
-                    <td>@x.Reason</td>
+                    <td class="leave-reason-cell">@(string.IsNullOrWhiteSpace(x.Reason) ? "-" : x.Reason)</td>
                     <td><span class="badge @statusBadge">@x.Status</span></td>
                     @if (isHr)
                     {
                         <td class="text-nowrap">
                             @if (x.Status == "Pending")
                             {
-                                <form asp-action="UpdateStatus" method="post" class="d-inline">@Html.AntiForgeryToken()<input type="hidden" name="id" value="@x.Id" /><input type="hidden" name="status" value="Approved" /><button class="btn btn-sm btn-success">Approve</button></form>
-                                <form asp-action="UpdateStatus" method="post" class="d-inline">@Html.AntiForgeryToken()<input type="hidden" name="id" value="@x.Id" /><input type="hidden" name="status" value="Rejected" /><button class="btn btn-sm btn-danger">Reject</button></form>
+                                <form asp-action="UpdateStatus" asp-route-returnUrl="@returnUrl" method="post" class="d-inline">@Html.AntiForgeryToken()<input type="hidden" name="id" value="@x.Id" /><input type="hidden" name="status" value="Approved" /><button class="btn btn-sm btn-success">Approve</button></form>
+                                <form asp-action="UpdateStatus" asp-route-returnUrl="@returnUrl" method="post" class="d-inline">@Html.AntiForgeryToken()<input type="hidden" name="id" value="@x.Id" /><input type="hidden" name="status" value="Rejected" /><button class="btn btn-sm btn-danger">Reject</button></form>
                             }
-                            <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
-                            <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('Delete this leave request?');">
+                            <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl">Edit</a>
+                            <form asp-action="Delete" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl" method="post" class="d-inline" onsubmit="return confirm('Delete this leave request?');">
                                 @Html.AntiForgeryToken()
                                 <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
                             </form>
@@ -91,3 +115,14 @@
         </tbody>
     </table>
 </div>
+
+<style>
+    .leave-request-table .leave-reason-col,
+    .leave-request-table .leave-reason-cell {
+        min-width: 180px;
+        max-width: 280px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+    }
+</style>

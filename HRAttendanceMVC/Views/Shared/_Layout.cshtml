@@ -38,17 +38,6 @@
                         <a class="nav-link color_pink" asp-controller="Dashboard" asp-action="Index">Dashboard</a>
                     </li>
 
-                    <!-- Product Dropdown -->
-                    @* <li class="nav-item dropdown"> *@
-                    @*     <a class="nav-link dropdown-toggle color_pink" href="javascript:void(0);" role="button" aria-expanded="false">Product</a> *@
-                    @*     <ul class="dropdown-menu"> *@
-                    @*         <li><a class="dropdown-item" asp-controller="Employee" asp-action="Index">Employees</a></li> *@
-                    @*         <li><a class="dropdown-item" asp-controller="Attendance" asp-action="Index">Attendance</a></li> *@
-                    @*         <li><a class="dropdown-item" asp-controller="LeaveType" asp-action="Index">Leave Types</a></li> *@
-                    @*         <li><a class="dropdown-item" asp-controller="LeaveRequest" asp-action="Index">Leave Requests</a></li> *@
-                    @*     </ul> *@
-                    @* </li> *@
-
 
                     @if (User.IsInRole("Admin") || User.IsInRole("HR") || User.IsInRole("Employee"))
                     {
@@ -141,18 +130,6 @@
                         </ul>
                     </li>
 
-                    <!-- Resources Dropdown -->
-                    @* <li class="nav-item dropdown"> *@
-                    @*     <a class="nav-link dropdown-toggle color_pink" href="javascript:void(0);" role="button" aria-expanded="false">Resources</a> *@
-                    @*     <ul class="dropdown-menu"> *@
-                    @*         <li><a class="dropdown-item" asp-controller="Footer" asp-action="Guides">Guides</a></li> *@
-                    @*         <li><a class="dropdown-item" asp-controller="Footer" asp-action="Templates">Templates</a></li> *@
-                    @*         <li><a class="dropdown-item" asp-controller="Footer" asp-action="Ebooks">Ebooks</a></li> *@
-                    @*         <li><a class="dropdown-item" asp-controller="Footer" asp-action="Podcasts">Podcasts</a></li> *@
-                    @*         <li><a class="dropdown-item" asp-controller="Footer" asp-action="Academy">Academy</a></li> *@
-                    @*     </ul> *@
-                    @* </li> *@
-
                     @if (!User.IsInRole("Employee"))
                     {
                     <!-- HR Customers Dropdown -->
@@ -163,7 +140,6 @@
                         </a>
                         <ul class="dropdown-menu">
                             <li><a class="dropdown-item" asp-controller="Footer" asp-action="HrHelp">HR Help</a></li>
-                            @* <li><a class="dropdown-item" asp-controller="Account" asp-action="Login">Login</a></li> *@
                             <li><a class="dropdown-item" asp-controller="Footer" asp-action="Videos">Quick Start Guide</a></li>
                             <li><a class="dropdown-item" asp-controller="Footer" asp-action="OnboardingOffboarding">Onboarding / Offboarding</a></li>
                         </ul>
@@ -179,8 +155,6 @@
                                 <li><a class="dropdown-item" asp-controller="Footer" asp-action="Engage">Engage</a></li>
                             }
                             <li><a class="dropdown-item" asp-controller="Footer" asp-action="About">About</a></li>
-                            @* <li><a class="dropdown-item" asp-controller="Footer" asp-action="Customers">Customers</a></li> *@
-                            @* <li><a class="dropdown-item" asp-controller="Footer" asp-action="Partners">Partners</a></li> *@
                             <li><a class="dropdown-item" asp-controller="Footer" asp-action="ContactUs">Contact us</a></li>
                             <li><a class="dropdown-item" asp-controller="Footer" asp-action="DocumentsAndPolicies">Document &amp; Policies</a></li>
                         </ul>
@@ -403,7 +377,7 @@
                         </li>
 
                         <li>
-                            <a asp-controller="Footer" asp-action="Quick Start Guide">
+                            <a asp-controller="Footer" asp-action="Videos">
                                 Quick Start Guide
                             </a>
                         </li>

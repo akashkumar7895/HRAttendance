@@ -101,6 +101,30 @@ public class EmployeeService : IEmployeeService
         return ServiceResult<Employee>.Ok(existing, "Employee updated successfully.");
     }
 
+    public async Task<ServiceResult> SetActiveStatusAsync(int id, bool isActive)
+    {
+        var employee = await _unitOfWork.Employees.GetByIdAsync(id);
+        if (employee == null)
+        {
+            return ServiceResult.Failed("Employee not found.");
+        }
+
+        if (employee.IsActive == isActive)
+        {
+            return ServiceResult.Ok(isActive
+                ? "Employee is already active."
+                : "Employee is already deactivated/archived.");
+        }
+
+        employee.IsActive = isActive;
+        _unitOfWork.Employees.Update(employee);
+        await _unitOfWork.SaveChangesAsync();
+
+        return ServiceResult.Ok(isActive
+            ? "Employee reactivated and restored to Active List."
+            : "Employee deactivated and moved to Archive. Historical attendance, leave, and payroll data is preserved.");
+    }
+
     public async Task<ServiceResult> DeleteEmployeeAsync(int id)
     {
         var employee = await _unitOfWork.Employees.GetByIdAsync(id);
@@ -112,20 +136,33 @@ public class EmployeeService : IEmployeeService
         var hasRelations = await _unitOfWork.Employees.HasRelatedRecordsAsync(id);
         if (hasRelations)
         {
-            return ServiceResult.Failed("Employee cannot be deleted because attendance, leave, or payroll records exist.");
+            return ServiceResult.Failed("Employee cannot be deleted because attendance, leave, or payroll records exist. Please use Deactivate / Archive instead to keep historical data safe.");
         }
 
-        _unitOfWork.Employees.Delete(employee);
-        await _unitOfWork.SaveChangesAsync();
-
-        return ServiceResult.Ok("Employee deleted successfully.");
+        try
+        {
+            _unitOfWork.Employees.Delete(employee);
+            await _unitOfWork.SaveChangesAsync();
+            return ServiceResult.Ok("Employee deleted successfully.");
+        }
+        catch (Exception)
+        {
+            return ServiceResult.Failed("Unable to delete employee because linked records exist. Please use Deactivate / Archive instead to keep historical data safe.");
+        }
     }
 
     public async Task<ServiceResult> ForceDeleteEmployeeAsync(int id)
     {
-        var deleted = await _unitOfWork.Employees.ForceDeleteWithRelatedAsync(id);
-        return deleted
-            ? ServiceResult.Ok("Employee and linked attendance, leave, and payroll records deleted successfully.")
-            : ServiceResult.Failed("Employee not found.");
+        try
+        {
+            var deleted = await _unitOfWork.Employees.ForceDeleteWithRelatedAsync(id);
+            return deleted
+                ? ServiceResult.Ok("Employee and linked attendance, leave, and payroll records deleted successfully.")
+                : ServiceResult.Failed("Employee not found.");
+        }
+        catch (Exception)
+        {
+            return ServiceResult.Failed("Unable to delete employee due to related database constraints. Please use Deactivate / Archive instead.");
+        }
     }
 }

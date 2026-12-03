@@ -19,13 +19,11 @@ namespace HRAttendanceMVC.Controllers
         // =====================================================
 
         private readonly IContactService _contactService;
-        private readonly IAuditLogService _auditLogService;
         private readonly AppDbContext _context;
 
-        public FooterController(IContactService contactService, IAuditLogService auditLogService, AppDbContext context)
+        public FooterController(IContactService contactService, AppDbContext context)
         {
             _contactService = contactService;
-            _auditLogService = auditLogService;
             _context = context;
         }
 
@@ -909,18 +907,6 @@ namespace HRAttendanceMVC.Controllers
             ViewBag.Description = "Access essential employee documents, workplace codes of conduct, leave & attendance policies, data privacy terms, and standard operating procedures.";
             ViewBag.Theme = "purple";
             ViewBag.PageType = "policies";
-            return View("Page");
-        }
-        public IActionResult Pricing()
-        {
-            ViewBag.Title = "Pricing";
-            ViewBag.Subtitle = "Simple and Flexible Pricing";
-            ViewBag.Description =
-                "Choose the right HR Attendance plan for your organization. Start managing employees, attendance and HR operations with a plan that fits your business.";
-
-            ViewBag.PageType = "pricing";
-            ViewBag.Theme = "purple";
-
             return View("Page");
         }
 

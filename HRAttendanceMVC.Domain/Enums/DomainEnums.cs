@@ -21,15 +21,6 @@ public enum PayrollStatus
     Paid
 }
 
-public enum AttendanceStatus
-{
-    Present,
-    Absent,
-    HalfDay,
-    Leave,
-    WorkFromHome
-}
-
 public static class DomainStatusNames
 {
     public const string RoleSuperAdmin = nameof(UserRole.SuperAdmin);

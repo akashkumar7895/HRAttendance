@@ -533,8 +533,7 @@ public class AttendanceAndEmployeeTests
         await db.SaveChangesAsync();
 
         var contactService = new ContactService(new ContactRepository(db));
-        var auditService = new AuditLogService(new AuditLogRepository(db), new FakeTimeProvider(DateTimeOffset.UtcNow));
-        var controller = new HRAttendanceMVC.Controllers.FooterController(contactService, auditService, db);
+        var controller = new HRAttendanceMVC.Controllers.FooterController(contactService, db);
 
         var claims = new List<System.Security.Claims.Claim>
         {
@@ -583,12 +582,176 @@ public class AttendanceAndEmployeeTests
         Assert.Empty(db.ContactMessages);
     }
 
+    [Fact]
+    public async Task HR_AttendanceHistory_ShowsAllOrganizationAndLegacyHrEmployees_WhileIsolatingOtherOrgs()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var superAdmin = TestDbFactory.CreateUser("super.att@test.local", DomainStatusNames.RoleSuperAdmin);
+        var orgAdmin = TestDbFactory.CreateUser("admin.org1@test.local", DomainStatusNames.RoleAdmin);
+        var otherAdmin = TestDbFactory.CreateUser("admin.org2@test.local", DomainStatusNames.RoleAdmin);
+        db.Users.AddRange(superAdmin, orgAdmin, otherAdmin);
+        await db.SaveChangesAsync();
+
+        var hr1 = TestDbFactory.CreateUser("hr1.org1@test.local", DomainStatusNames.RoleHR);
+        hr1.OrganizationAdminId = orgAdmin.Id;
+        hr1.CreatedByUserId = orgAdmin.Id;
+
+        var hr2 = TestDbFactory.CreateUser("hr2.org1@test.local", DomainStatusNames.RoleHR);
+        hr2.OrganizationAdminId = orgAdmin.Id;
+        hr2.CreatedByUserId = orgAdmin.Id;
+
+        var standaloneHr = TestDbFactory.CreateUser("hr.standalone@test.local", DomainStatusNames.RoleHR);
+        standaloneHr.OrganizationAdminId = null;
+        standaloneHr.CreatedByUserId = superAdmin.Id;
+
+        db.Users.AddRange(hr1, hr2, standaloneHr);
+        await db.SaveChangesAsync();
+
+        // Employees split across Admin.Id, HR1.Id (legacy), HR2.Id (sibling HR), and another org
+        var empUnderAdmin = new Employee { EmployeeCode = "ORG1-A", FirstName = "Aman", LastName = "Verma", Email = "aman@org1.local", Department = "IT", Designation = "Dev", JoiningDate = DateTime.Today, HrUserId = orgAdmin.Id };
+        var empUnderHr1 = new Employee { EmployeeCode = "ORG1-H1", FirstName = "Bhavna", LastName = "Shah", Email = "bhavna@org1.local", Department = "HR", Designation = "Exec", JoiningDate = DateTime.Today, HrUserId = hr1.Id };
+        var empUnderHr2 = new Employee { EmployeeCode = "ORG1-H2", FirstName = "Chetan", LastName = "Rao", Email = "chetan@org1.local", Department = "Ops", Designation = "Lead", JoiningDate = DateTime.Today, HrUserId = hr2.Id };
+        var empOtherOrg = new Employee { EmployeeCode = "ORG2-X", FirstName = "Secret", LastName = "Other", Email = "secret@org2.local", Department = "Sales", Designation = "Rep", JoiningDate = DateTime.Today, HrUserId = otherAdmin.Id };
+        db.Employees.AddRange(empUnderAdmin, empUnderHr1, empUnderHr2, empOtherOrg);
+        await db.SaveChangesAsync();
+
+        // 2026-12-01 20:00:00Z == 2026-12-02 01:30:00 IST
+        var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 20, 0, 0, TimeSpan.Zero));
+        db.Attendances.AddRange(
+            new Attendance { EmployeeId = empUnderAdmin.Id, AttendanceDate = new DateTime(2026, 12, 2), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 30, 0) },
+            new Attendance { EmployeeId = empUnderHr1.Id, AttendanceDate = new DateTime(2026, 12, 2), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 35, 0) },
+            new Attendance { EmployeeId = empUnderHr2.Id, AttendanceDate = new DateTime(2026, 11, 28), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 40, 0) },
+            new Attendance { EmployeeId = empOtherOrg.Id, AttendanceDate = new DateTime(2026, 12, 2), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 45, 0) }
+        );
+        await db.SaveChangesAsync();
+
+        // Standalone HR created by SuperAdmin must get its own User.Id, not SuperAdmin.Id
+        Assert.Equal(standaloneHr.Id, PermissionConstants.ResolveOrganizationIdForCreator(
+            standaloneHr.Role, standaloneHr.Id, standaloneHr.OrganizationAdminId, standaloneHr.CreatedByUserId, superAdmin.Role, superAdmin.OrganizationAdminId));
+        Assert.Equal(orgAdmin.Id, PermissionConstants.ResolveOrganizationIdForCreator(
+            hr1.Role, hr1.Id, hr1.OrganizationAdminId, hr1.CreatedByUserId, orgAdmin.Role, orgAdmin.OrganizationAdminId));
+
+        var hrController = CreateAttendanceController(db, fakeTime, hr1.Id, hr1.Email, DomainStatusNames.RoleHR, orgAdmin.Id);
+
+        // Current month (Dec 2026) shows both Admin-owned and legacy HR1-owned employees, not other org
+        var decResult = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await hrController.Index(null, null, null, null, null));
+        var decList = Assert.IsAssignableFrom<IEnumerable<Attendance>>(decResult.Model).ToList();
+        Assert.Equal(2, decList.Count);
+        Assert.Contains(decList, a => a.EmployeeId == empUnderAdmin.Id);
+        Assert.Contains(decList, a => a.EmployeeId == empUnderHr1.Id);
+        Assert.DoesNotContain(decList, a => a.EmployeeId == empOtherOrg.Id);
+
+        // All Months (month = 0) shows Nov + Dec records for all org employees (Admin + HR1 + HR2)
+        var allMonthsResult = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await hrController.Index(null, 0, 2026, null, null));
+        var allMonthsList = Assert.IsAssignableFrom<IEnumerable<Attendance>>(allMonthsResult.Model).ToList();
+        Assert.Equal(3, allMonthsList.Count);
+        Assert.Contains(allMonthsList, a => a.EmployeeId == empUnderHr2.Id);
+        Assert.DoesNotContain(allMonthsList, a => a.EmployeeId == empOtherOrg.Id);
+    }
+
+    [Fact]
+    public async Task EmployeeController_DeactivateAndActivate_HidesInactiveFromActiveList_AndPreservesHistoricalData()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr = TestDbFactory.CreateUser("hr.arch@test.local", DomainStatusNames.RoleHR);
+        var empUser = TestDbFactory.CreateUser("emp.arch@test.local", DomainStatusNames.RoleEmployee);
+        var originalStamp = empUser.SecurityStamp;
+        db.Users.AddRange(hr, empUser);
+        await db.SaveChangesAsync();
+
+        var empActive = new Employee
+        {
+            EmployeeCode = "ACT01",
+            FirstName = "Active",
+            LastName = "Worker",
+            Email = "active.arch@test.local",
+            Department = "Ops",
+            Designation = "Exec",
+            JoiningDate = DateTime.Today,
+            HrUserId = hr.Id,
+            IsActive = true
+        };
+        var empToArchive = new Employee
+        {
+            EmployeeCode = "ARC01",
+            FirstName = "Archive",
+            LastName = "Worker",
+            Email = "emp.arch@test.local",
+            Department = "IT",
+            Designation = "Dev",
+            JoiningDate = DateTime.Today,
+            HrUserId = hr.Id,
+            IsActive = true
+        };
+        var leaveType = new LeaveType { Name = "Casual", HrUserId = hr.Id };
+        db.Employees.AddRange(empActive, empToArchive);
+        db.LeaveTypes.Add(leaveType);
+        await db.SaveChangesAsync();
+
+        db.Attendances.Add(new Attendance { EmployeeId = empToArchive.Id, AttendanceDate = DateTime.Today, Status = DomainStatusNames.AttendancePresent });
+        db.LeaveRequests.Add(new LeaveRequest { EmployeeId = empToArchive.Id, LeaveTypeId = leaveType.Id, FromDate = DateTime.Today, ToDate = DateTime.Today, Status = DomainStatusNames.LeavePending });
+        db.Payrolls.Add(new Payroll { EmployeeId = empToArchive.Id, HrUserId = hr.Id, Month = 12, Year = 2026, BasicSalary = 25000m });
+        await db.SaveChangesAsync();
+
+        var uow = new UnitOfWork(db);
+        var auditService = new AuditLogService(new AuditLogRepository(db), new FakeTimeProvider(DateTimeOffset.UtcNow));
+        var controller = new HRAttendanceMVC.Controllers.EmployeeController(new EmployeeService(uow), auditService, new UserRepository(db));
+
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+            {
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, hr.Id.ToString()),
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Email, hr.Email),
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, DomainStatusNames.RoleHR)
+            }, "CookieAuth"))
+        };
+        controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = http };
+        controller.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(http, new NoOpTempDataProvider());
+
+        // 1. HR Delete on employee with history fails cleanly and preserves employee + records
+        var deleteRes = await controller.Delete(empToArchive.Id);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(deleteRes);
+        Assert.Contains("Deactivate / Archive", controller.TempData["Error"]?.ToString());
+        Assert.NotNull(await db.Employees.FindAsync(empToArchive.Id));
+
+        // 2. Deactivate hides employee from Active List, shows in Archived tab, rotates SecurityStamp, and keeps all history
+        var deactivateRes = await controller.Deactivate(empToArchive.Id);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(deactivateRes);
+        Assert.False((await db.Employees.FindAsync(empToArchive.Id))!.IsActive);
+        Assert.NotEqual(originalStamp, (await db.Users.FindAsync(empUser.Id))!.SecurityStamp);
+
+        var activeListResult = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Index());
+        var activeList = Assert.IsAssignableFrom<IEnumerable<Employee>>(activeListResult.Model).ToList();
+        Assert.Single(activeList);
+        Assert.Equal(empActive.Id, activeList[0].Id);
+
+        var archivedListResult = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Index("archived"));
+        var archivedList = Assert.IsAssignableFrom<IEnumerable<Employee>>(archivedListResult.Model).ToList();
+        Assert.Single(archivedList);
+        Assert.Equal(empToArchive.Id, archivedList[0].Id);
+
+        Assert.True(db.Attendances.Any(a => a.EmployeeId == empToArchive.Id));
+        Assert.True(db.LeaveRequests.Any(l => l.EmployeeId == empToArchive.Id));
+        Assert.True(db.Payrolls.Any(p => p.EmployeeId == empToArchive.Id));
+
+        // 3. Activate restores employee back into Active List
+        var activateRes = await controller.Activate(empToArchive.Id);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(activateRes);
+        Assert.True((await db.Employees.FindAsync(empToArchive.Id))!.IsActive);
+
+        var restoredActiveListResult = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Index());
+        var restoredActiveList = Assert.IsAssignableFrom<IEnumerable<Employee>>(restoredActiveListResult.Model).ToList();
+        Assert.Equal(2, restoredActiveList.Count);
+    }
+
     private static HRAttendanceMVC.Controllers.AttendanceController CreateAttendanceController(
         HRAttendanceMVC.Infrastructure.Data.AppDbContext db,
         FakeTimeProvider fakeTime,
         int userId,
         string email,
-        string role)
+        string role,
+        int? orgId = null)
     {
         var uow = new UnitOfWork(db);
         var attService = new AttendanceService(uow, fakeTime);
@@ -609,6 +772,10 @@ public class AttendanceAndEmployeeTests
             new(System.Security.Claims.ClaimTypes.Email, email),
             new(System.Security.Claims.ClaimTypes.Role, role)
         };
+        if (orgId.HasValue)
+        {
+            claims.Add(new System.Security.Claims.Claim("OrgId", orgId.Value.ToString()));
+        }
         var identity = new System.Security.Claims.ClaimsIdentity(claims, "TestAuth");
         var httpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
         {

@@ -81,6 +81,23 @@ namespace HRAttendanceMVC.Domain.Helpers
             return organizationAdminId ?? 0;
         }
 
+        public static int ResolveOrganizationIdForCreator(
+            string? role,
+            int userId,
+            int? organizationAdminId,
+            int? createdByUserId,
+            string? creatorRole,
+            int? creatorOrganizationAdminId = null)
+        {
+            int? validCreatorOrgId = null;
+            if (createdByUserId.HasValue && !string.Equals(creatorRole, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
+            {
+                validCreatorOrgId = creatorOrganizationAdminId ?? createdByUserId;
+            }
+
+            return ResolveOrganizationId(role, userId, organizationAdminId, validCreatorOrgId);
+        }
+
         public static int? GetOrganizationScopeId(ClaimsPrincipal user)
         {
             if (user.IsInRole("SuperAdmin"))

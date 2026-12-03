@@ -48,16 +48,6 @@ public class LeaveRequestRepository : Repository<LeaveRequest>, ILeaveRequestRep
         return await query.CountAsync(cancellationToken);
     }
 
-    public async Task<bool> HasRequestsForLeaveTypeAsync(int leaveTypeId, CancellationToken cancellationToken = default)
-    {
-        return await DbSet.AnyAsync(x => x.LeaveTypeId == leaveTypeId, cancellationToken);
-    }
-
-    public async Task<bool> HasRequestsForEmployeeAsync(int employeeId, CancellationToken cancellationToken = default)
-    {
-        return await DbSet.AnyAsync(x => x.EmployeeId == employeeId, cancellationToken);
-    }
-
     public async Task<IReadOnlyList<LeaveRequest>> GetByEmployeeIdWithDetailsAsync(int employeeId, CancellationToken cancellationToken = default)
     {
         return await DbSet

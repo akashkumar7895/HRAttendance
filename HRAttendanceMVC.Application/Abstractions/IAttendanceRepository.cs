@@ -4,7 +4,6 @@ namespace HRAttendanceMVC.Application.Abstractions;
 
 public interface IAttendanceRepository : IRepository<Attendance>
 {
-    Task<IReadOnlyList<Attendance>> GetByDateWithEmployeeAsync(DateTime date, int? hrUserId = null, CancellationToken cancellationToken = default);
     Task<Attendance?> GetByIdWithEmployeeAsync(int id, CancellationToken cancellationToken = default);
     Task<Attendance?> GetByEmployeeAndDateAsync(int employeeId, DateTime date, CancellationToken cancellationToken = default);
     Task<bool> ExistsForEmployeeAndDateAsync(int employeeId, DateTime date, int? excludeId = null, CancellationToken cancellationToken = default);

@@ -10,25 +10,6 @@ public class AttendanceRepository : Repository<Attendance>, IAttendanceRepositor
 {
     public AttendanceRepository(AppDbContext context) : base(context) { }
 
-    public async Task<IReadOnlyList<Attendance>> GetByDateWithEmployeeAsync(DateTime date, int? hrUserId = null, CancellationToken cancellationToken = default)
-    {
-        var start = date.Date;
-        var end = start.AddDays(1);
-        var query = DbSet
-            .AsNoTracking()
-            .Include(x => x.Employee)
-            .Where(x => x.AttendanceDate >= start && x.AttendanceDate < end);
-
-        if (hrUserId.HasValue)
-        {
-            query = query.Where(x => x.Employee != null && x.Employee.HrUserId == hrUserId.Value);
-        }
-
-        return await query
-            .OrderBy(x => x.Employee != null ? x.Employee.FirstName : string.Empty)
-            .ToListAsync(cancellationToken);
-    }
-
     public async Task<Attendance?> GetByIdWithEmployeeAsync(int id, CancellationToken cancellationToken = default)
     {
         return await DbSet
