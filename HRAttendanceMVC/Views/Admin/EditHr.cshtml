@@ -10,7 +10,7 @@
             <a asp-action="Hrs" class="btn btn-sm btn-outline-secondary">Back</a>
         </div>
 
-        <form asp-action="EditHr" asp-route-id="@Model.Id" method="post">
+        <form asp-action="EditHr" asp-route-id="@Model.Id" method="post" autocomplete="off">
             @Html.AntiForgeryToken()
             <input type="hidden" asp-for="Id" />
             <div asp-validation-summary="ModelOnly" class="text-danger small mb-3"></div>
@@ -18,17 +18,17 @@
             <div class="row g-3">
                 <div class="col-md-6">
                     <label asp-for="Name" class="form-label">HR Full Name</label>
-                    <input asp-for="Name" class="form-control" required />
+                    <input asp-for="Name" class="form-control" autocomplete="off" required />
                     <span asp-validation-for="Name" class="text-danger small"></span>
                 </div>
                 <div class="col-md-6">
                     <label asp-for="Email" class="form-label">Email Address</label>
-                    <input asp-for="Email" type="email" class="form-control" required />
+                    <input asp-for="Email" type="email" class="form-control" autocomplete="off" required />
                     <span asp-validation-for="Email" class="text-danger small"></span>
                 </div>
                 <div class="col-md-6">
                     <label asp-for="NewPassword" class="form-label">Reset Password (Optional)</label>
-                    <input asp-for="NewPassword" type="password" class="form-control" placeholder="Leave blank to keep current password" />
+                    <input asp-for="NewPassword" type="password" class="form-control" placeholder="Leave blank to keep current password" autocomplete="new-password" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly');" />
                     <span asp-validation-for="NewPassword" class="text-danger small"></span>
                 </div>
                 <div class="col-md-6 d-flex align-items-end">

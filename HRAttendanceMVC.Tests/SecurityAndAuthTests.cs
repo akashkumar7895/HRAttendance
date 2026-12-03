@@ -603,6 +603,41 @@ public class SecurityAndAuthTests
         Assert.IsType<ViewResult>(controller.Customers());
     }
 
+    [Fact]
+    public void AuthAndUserManagementViews_EnforcePerUserPasswordAutocompleteHints()
+    {
+        var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        string ReadView(params string[] parts) => File.ReadAllText(Path.Combine(new[] { repoRoot, "HRAttendanceMVC", "Views" }.Concat(parts).ToArray()));
+
+        var loginView = ReadView("Account", "Login.cshtml");
+        Assert.Contains("autocomplete=\"username\"", loginView);
+        Assert.Contains("autocomplete=\"current-password\"", loginView);
+
+        var signupView = ReadView("Account", "Signup.cshtml");
+        Assert.Contains("autocomplete=\"username\"", signupView);
+        Assert.Contains("autocomplete=\"new-password\"", signupView);
+
+        var inviteView = ReadView("Account", "AcceptInvite.cshtml");
+        Assert.Contains("autocomplete=\"username\"", inviteView);
+        Assert.Contains("autocomplete=\"new-password\"", inviteView);
+
+        foreach (var adminViewPath in new[]
+        {
+            new[] { "Admin", "CreateHr.cshtml" },
+            new[] { "Admin", "EditHr.cshtml" },
+            new[] { "Admin", "EmployeeAccounts.cshtml" },
+            new[] { "SuperAdmin", "CreateAdmin.cshtml" },
+            new[] { "SuperAdmin", "CreateSuperAdmin.cshtml" },
+            new[] { "SuperAdmin", "EditUser.cshtml" }
+        })
+        {
+            var html = ReadView(adminViewPath);
+            Assert.Contains("autocomplete=\"off\"", html);
+            Assert.Contains("autocomplete=\"new-password\"", html);
+            Assert.Contains("onfocus=\"this.removeAttribute('readonly');\"", html);
+        }
+    }
+
     private sealed class NullTempDataProvider : ITempDataProvider
     {
         public IDictionary<string, object> LoadTempData(HttpContext context) => new Dictionary<string, object>();

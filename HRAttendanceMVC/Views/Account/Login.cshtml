@@ -206,14 +206,14 @@
                         </div>
                     }
 
-                    <form asp-action="Login" method="post">
+                    <form asp-action="Login" method="post" autocomplete="on">
                         <div asp-validation-summary="ModelOnly" class="text-danger small mb-3"></div>
 
                         <div class="mb-3">
                             <label class="form-label fw-semibold text-secondary">Email Address / Employee ID</label>
                             <div class="input-group">
                                 <span class="input-group-text bg-light text-muted border-end-0"><i class="bi bi-envelope"></i></span>
-                                <input asp-for="Email" class="form-control border-start-0 ps-0" placeholder="name@company.com or EMP001" required />
+                                <input asp-for="Email" class="form-control border-start-0 ps-0" placeholder="name@company.com or EMP001" autocomplete="username" required />
                             </div>
                             <span asp-validation-for="Email" class="text-danger small"></span>
                         </div>
@@ -232,6 +232,7 @@
                                        id="passwordInput"
                                        class="form-control border-start-0 border-end-0 ps-0"
                                        placeholder="••••••••"
+                                       autocomplete="current-password"
                                        required />
 
                                 <button type="button"

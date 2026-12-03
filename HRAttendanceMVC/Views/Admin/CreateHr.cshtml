@@ -10,24 +10,24 @@
             <a asp-action="Hrs" class="btn btn-sm btn-outline-secondary">Back</a>
         </div>
 
-        <form asp-action="CreateHr" method="post">
+        <form asp-action="CreateHr" method="post" autocomplete="off">
             @Html.AntiForgeryToken()
             <div asp-validation-summary="ModelOnly" class="text-danger small mb-3"></div>
 
             <div class="row g-3">
                 <div class="col-md-4">
                     <label asp-for="Name" class="form-label">HR Full Name</label>
-                    <input asp-for="Name" class="form-control" placeholder="e.g. Priya Verma" required />
+                    <input asp-for="Name" class="form-control" placeholder="e.g. Priya Verma" autocomplete="off" required />
                     <span asp-validation-for="Name" class="text-danger small"></span>
                 </div>
                 <div class="col-md-4">
                     <label asp-for="Email" class="form-label">Email Address</label>
-                    <input asp-for="Email" type="email" class="form-control" placeholder="hr@company.com" required />
+                    <input asp-for="Email" type="email" class="form-control" placeholder="hr@company.com" autocomplete="off" required />
                     <span asp-validation-for="Email" class="text-danger small"></span>
                 </div>
                 <div class="col-md-4">
                     <label asp-for="Password" class="form-label">Password</label>
-                    <input asp-for="Password" type="password" class="form-control" placeholder="Min 8 chars (A-Z, a-z, 0-9)" required />
+                    <input asp-for="Password" type="password" class="form-control" placeholder="Min 8 chars (A-Z, a-z, 0-9)" autocomplete="new-password" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly');" required />
                     <span asp-validation-for="Password" class="text-danger small"></span>
                 </div>
             </div>

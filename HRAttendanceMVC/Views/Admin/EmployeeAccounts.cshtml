@@ -25,7 +25,7 @@
         }
         else
         {
-            <form asp-action="CreateEmployeeAccount" method="post" class="row g-3 align-items-end">
+            <form asp-action="CreateEmployeeAccount" method="post" class="row g-3 align-items-end" autocomplete="off">
                 @Html.AntiForgeryToken()
                 <div class="col-md-5">
                     <label class="form-label">Select Active Employee</label>
@@ -39,7 +39,7 @@
                 </div>
                 <div class="col-md-5">
                     <label class="form-label">Initial Password</label>
-                    <input type="password" name="Password" class="form-control" placeholder="Min 8 chars (A-Z, a-z, 0-9)" required />
+                    <input type="password" name="Password" class="form-control" placeholder="Min 8 chars (A-Z, a-z, 0-9)" autocomplete="new-password" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly');" required />
                 </div>
                 <div class="col-md-2">
                     <button type="submit" class="btn btn-purple w-100">Create Login</button>

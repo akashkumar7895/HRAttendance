@@ -325,7 +325,8 @@
                     <!-- FORM -->
                     <form asp-action="Signup"
                           asp-controller="Account"
-                          method="post">
+                          method="post"
+                          autocomplete="on">
 
                         @Html.AntiForgeryToken()
 
@@ -352,6 +353,7 @@
                                 <input asp-for="Name"
                                        class="form-control border-start-1 ps-1"
                                        placeholder="John Doe"
+                                       autocomplete="name"
                                        required />
 
                             </div>
@@ -380,6 +382,7 @@
                                        type="email"
                                        class="form-control border-start-0 ps-0"
                                        placeholder="name@company.com"
+                                       autocomplete="username"
                                        required />
 
                             </div>
@@ -408,6 +411,7 @@
                                        id="passwordInput"
                                        class="form-control border-start-0 border-end-0 ps-0"
                                        placeholder="Min 8 chars (A-Z, a-z, 0-9)"
+                                       autocomplete="new-password"
                                        required />
 
                                 <button type="button"
