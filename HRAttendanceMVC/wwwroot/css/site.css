@@ -365,5 +365,51 @@ label { font-weight: 600; margin-bottom: 5px; }
     box-shadow: 0 3px 10px rgba(37, 99, 235, 0.4) !important;
 }
 
+/* =========================================================
+   ATTENDANCE HISTORY TABLE RESPONSIVE WIDTH & REMARKS WRAP
+   ========================================================= */
+.attendance-history-table {
+    width: 100%;
+    font-size: 0.875rem;
+}
+
+.attendance-history-table th,
+.attendance-history-table td {
+    padding: 0.5rem 0.45rem;
+    vertical-align: middle;
+}
+
+.attendance-remarks-cell {
+    max-width: 175px;
+    min-width: 90px;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    line-height: 1.35;
+}
+
+.attendance-action-cell {
+    min-width: 130px;
+}
+
+.attendance-action-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.attendance-action-group .btn {
+    padding: 0.22rem 0.5rem;
+    font-size: 0.78rem;
+    white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+    .attendance-remarks-cell {
+        max-width: 140px;
+    }
+}
+
 
 

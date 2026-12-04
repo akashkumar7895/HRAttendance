@@ -5,7 +5,7 @@
 <link rel="stylesheet"
 href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
 
-<link rel="stylesheet" href="~/css/dashboard.css" />
+<link rel="stylesheet" href="~/css/dashboard.css" asp-append-version="true" />
 
 <div class="dashboard-page">
 
@@ -308,13 +308,13 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
 
                                 @if (!string.IsNullOrEmpty(empDto.Remarks))
                                 {
-                                    <span id="existingRemarksBadge" class="badge bg-light text-secondary border px-2 py-1 small">
+                                    <span id="existingRemarksBadge" class="badge bg-light text-secondary border px-2 py-1 small text-wrap text-break text-start">
                                         <i class="fa-regular fa-comment-dots me-1"></i> <span id="remarksText">@empDto.Remarks</span>
                                     </span>
                                 }
                                 else
                                 {
-                                    <span id="existingRemarksBadge" class="badge bg-light text-secondary border px-2 py-1 small" style="display:none;">
+                                    <span id="existingRemarksBadge" class="badge bg-light text-secondary border px-2 py-1 small text-wrap text-break text-start" style="display:none;">
                                         <i class="fa-regular fa-comment-dots me-1"></i> <span id="remarksText"></span>
                                     </span>
                                 }

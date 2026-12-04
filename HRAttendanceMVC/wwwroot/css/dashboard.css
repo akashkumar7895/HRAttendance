@@ -1508,3 +1508,18 @@ body {
         height: 290px;
     }
 }
+
+/* Keep Punch Station remarks badge wrapped cleanly inside card */
+.punch-card-body .col-lg-7 {
+    min-width: 0;
+}
+
+#existingRemarksBadge {
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    max-width: 100%;
+    text-align: left;
+    line-height: 1.4;
+    vertical-align: middle;
+}

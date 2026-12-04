@@ -256,7 +256,7 @@
             </div>
 
             <!-- Quick Source Filter Buttons -->
-            <div class="btn-group btn-group-sm" role="group" aria-label="Source Filter">
+            <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="Source Filter">
                 <button type="button" class="btn btn-outline-secondary active fw-semibold" data-source-filter="all">
                     All Sources
                 </button>
@@ -280,10 +280,10 @@
         </div>
 
         <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0" id="attendanceTable">
+            <table class="table table-hover table-sm align-middle mb-0 attendance-history-table" id="attendanceTable">
                 <thead class="table-light text-uppercase small text-muted">
                     <tr>
-                        <th style="width: 50px;">#</th>
+                        <th style="width: 36px;">#</th>
                         <th>Employee</th>
                         <th>Date</th>
                         <th>Status</th>
@@ -291,7 +291,7 @@
                         <th>Check Out</th>
                         <th>Source</th>
                         <th>Remarks</th>
-                        <th>Action</th>
+                        <th class="attendance-action-cell">Action</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -413,48 +413,50 @@
                                         </div>
                                     }
                                 </td>
-                                <td>
+                                <td class="attendance-remarks-cell" title="@x.Remarks">
                                     <span class="text-muted small">
                                         @(string.IsNullOrWhiteSpace(x.Remarks) ? "-" : x.Remarks)
                                     </span>
                                 </td>
-                                <td class="text-nowrap">
-                                    @if (isEmployeeRole)
-                                    {
-                                        bool canEdit = x.AllowEmployeeEdit;
-
-                                        if (canEdit)
+                                <td class="attendance-action-cell">
+                                    <div class="attendance-action-group">
+                                        @if (isEmployeeRole)
                                         {
-                                            <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
-                                            <span class="badge bg-info-subtle text-info border border-info-subtle ms-1">HR Permitted</span>
+                                            bool canEdit = x.AllowEmployeeEdit;
+
+                                            if (canEdit)
+                                            {
+                                                <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
+                                                <span class="badge bg-info-subtle text-info border border-info-subtle">HR Permitted</span>
+                                            }
+                                            else
+                                            {
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Locked. Contact HR to allow edit permission.">
+                                                    <i class="fa-solid fa-lock me-1"></i>Edit
+                                                </button>
+                                            }
+
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Only HR/Admin can delete attendance records.">
+                                                Delete
+                                            </button>
                                         }
                                         else
                                         {
-                                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Locked. Contact HR to allow edit permission.">
-                                                <i class="fa-solid fa-lock me-1"></i>Edit
-                                            </button>
+                                            <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
+                                            @if (isHrOrAdmin)
+                                            {
+                                                <form asp-action="ToggleEmployeeEditPermission" asp-route-id="@x.Id" method="post" class="d-inline">
+                                                    @Html.AntiForgeryToken()
+                                                    <button type="submit"
+                                                            class="btn btn-sm @(x.AllowEmployeeEdit ? "btn-info text-white" : "btn-outline-info")"
+                                                            title="@(x.AllowEmployeeEdit ? "Click to revoke employee edit permission" : "Allow employee to edit this attendance")">
+                                                        @(x.AllowEmployeeEdit ? "Edit Permitted" : "Allow Edit")
+                                                    </button>
+                                                </form>
+                                            }
+                                            <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('Delete attendance?');">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button></form>
                                         }
-
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Only HR/Admin can delete attendance records.">
-                                            Delete
-                                        </button>
-                                    }
-                                    else
-                                    {
-                                        <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
-                                        @if (isHrOrAdmin)
-                                        {
-                                            <form asp-action="ToggleEmployeeEditPermission" asp-route-id="@x.Id" method="post" class="d-inline">
-                                                @Html.AntiForgeryToken()
-                                                <button type="submit"
-                                                        class="btn btn-sm @(x.AllowEmployeeEdit ? "btn-info text-white" : "btn-outline-info")"
-                                                        title="@(x.AllowEmployeeEdit ? "Click to revoke employee edit permission" : "Allow employee to edit this attendance")">
-                                                    @(x.AllowEmployeeEdit ? "Edit Permitted" : "Allow Edit")
-                                                </button>
-                                            </form>
-                                        }
-                                        <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('Delete attendance?');">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button></form>
-                                    }
+                                    </div>
                                 </td>
                             </tr>
                             index++;
