@@ -54,8 +54,14 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<DateTime?>("EmployeeEditedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("EmployeeId")
                         .HasColumnType("int");
+
+                    b.Property<bool>("IsEditedByEmployee")
+                        .HasColumnType("bit");
 
                     b.Property<string>("PunchSource")
                         .HasMaxLength(50)

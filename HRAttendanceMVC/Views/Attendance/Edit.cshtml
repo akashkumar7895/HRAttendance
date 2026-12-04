@@ -26,6 +26,14 @@
         <input type="hidden" name="returnUrl" value="@returnUrl" />
         <div asp-validation-summary="ModelOnly" class="alert alert-danger py-2"></div>
 
+        @if (isEmployee)
+        {
+            <div class="alert alert-info py-2 small mb-3">
+                <i class="fa-solid fa-circle-info me-1"></i>
+                HR has permitted this edit. When you save changes, HR will see that you edited this attendance record.
+            </div>
+        }
+
         <div class="row g-3">
             <div class="col-md-6 mb-2">
                 <label asp-for="EmployeeId" class="form-label fw-semibold">Employee</label>
@@ -49,7 +57,14 @@
 
             <div class="col-md-6 mb-2">
                 <label asp-for="AttendanceDate" class="form-label fw-semibold">Attendance Date</label>
-                <input asp-for="AttendanceDate" type="date" class="form-control" />
+                @if (isEmployee)
+                {
+                    <input asp-for="AttendanceDate" type="date" class="form-control bg-light" readonly />
+                }
+                else
+                {
+                    <input asp-for="AttendanceDate" type="date" class="form-control" />
+                }
                 <span asp-validation-for="AttendanceDate" class="text-danger small"></span>
             </div>
 

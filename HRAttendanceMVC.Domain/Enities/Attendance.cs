@@ -40,6 +40,10 @@ public class Attendance
 
     public bool AllowEmployeeEdit { get; set; } = false;
 
+    public bool IsEditedByEmployee { get; set; } = false;
+
+    public DateTime? EmployeeEditedAt { get; set; }
+
     [Timestamp]
     public byte[]? RowVersion { get; set; }
 }

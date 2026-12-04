@@ -274,7 +274,7 @@ public class AttendanceAndEmployeeTests
     }
 
     [Fact]
-    public async Task Employee_Can_Edit_And_Delete_Current_Day_Attendance_Before_Office_End_Time()
+    public async Task Employee_Cannot_Edit_Or_Delete_Current_Day_Attendance_Without_HR_Permission()
     {
         using var db = TestDbFactory.CreateInMemoryContext();
         var hr = TestDbFactory.CreateUser("hr1@test.com", "HR");
@@ -302,17 +302,20 @@ public class AttendanceAndEmployeeTests
             EmployeeId = emp.Id,
             AttendanceDate = new DateTime(2026, 11, 30),
             Status = "Present",
-            CheckIn = new TimeSpan(9, 30, 0)
+            CheckIn = new TimeSpan(9, 30, 0),
+            Remarks = "Original"
         };
         db.Attendances.Add(att);
         await db.SaveChangesAsync();
 
         var controller = CreateAttendanceController(db, fakeTime, user.Id, "emp1@test.com", "Employee");
 
+        // Edit GET is blocked without HR permission even before office end time
         var editGet = await controller.Edit(att.Id);
-        Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(editGet);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(editGet);
 
-        var updated = new Attendance
+        // Edit POST is blocked without HR permission
+        var editPost = await controller.Edit(att.Id, new Attendance
         {
             Id = att.Id,
             EmployeeId = emp.Id,
@@ -320,15 +323,31 @@ public class AttendanceAndEmployeeTests
             Status = "Present",
             CheckIn = new TimeSpan(9, 30, 0),
             CheckOut = new TimeSpan(17, 45, 0),
-            Remarks = "Updated before office end"
-        };
-        var editPost = await controller.Edit(att.Id, updated);
+            Remarks = "Unauthorized edit"
+        });
         Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(editPost);
-        Assert.Equal("Updated before office end", (await db.Attendances.FindAsync(att.Id))!.Remarks);
 
+        // Create upsert POST on existing attendance is also blocked without HR permission
+        var createUpsertPost = await controller.Create(new Attendance
+        {
+            EmployeeId = emp.Id,
+            AttendanceDate = new DateTime(2026, 11, 30),
+            Status = "Present",
+            CheckIn = new TimeSpan(8, 0, 0),
+            Remarks = "Unauthorized create upsert"
+        });
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(createUpsertPost);
+        Assert.False(controller.ModelState.IsValid);
+
+        var saved = await db.Attendances.FindAsync(att.Id);
+        Assert.Equal("Original", saved!.Remarks);
+        Assert.False(saved.IsEditedByEmployee);
+        Assert.Null(saved.EmployeeEditedAt);
+
+        // Delete is blocked for Employee
         var deletePost = await controller.Delete(att.Id);
         Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(deletePost);
-        Assert.Null(await db.Attendances.FindAsync(att.Id));
+        Assert.NotNull(await db.Attendances.FindAsync(att.Id));
     }
 
     [Fact]
@@ -454,11 +473,93 @@ public class AttendanceAndEmployeeTests
         var saved = await db.Attendances.FindAsync(att.Id);
         Assert.Equal("HR approved correction", saved!.Remarks);
         Assert.Equal(new DateTime(2026, 11, 30), saved.AttendanceDate.Date);
+        Assert.True(saved.IsEditedByEmployee);
+        Assert.NotNull(saved.EmployeeEditedAt);
+
+        // HR Index surfaces employee-edited count and editedOnly filter
+        var hrIndexAll = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(
+            await hrController.Index(null, 11, 2026, null, null));
+        Assert.Equal(1, hrController.ViewBag.EmployeeEditedCount);
+
+        var hrIndexEditedOnly = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(
+            await hrController.Index(null, 11, 2026, null, null, editedOnly: true));
+        var editedRows = Assert.IsAssignableFrom<IEnumerable<Attendance>>(hrIndexEditedOnly.Model).ToList();
+        Assert.Single(editedRows);
+        Assert.Equal(att.Id, editedRows[0].Id);
 
         // Delete must remain blocked for Employee even when AllowEmployeeEdit is true
         var deletePost = await empController.Delete(att.Id);
         Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(deletePost);
         Assert.NotNull(await db.Attendances.FindAsync(att.Id));
+    }
+
+    [Fact]
+    public async Task Employee_CreateUpsert_After_HR_Permission_Sets_IsEditedByEmployee_While_HR_Edit_Does_Not()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hrUser = TestDbFactory.CreateUser("hr.track@test.com", "HR");
+        var empUser = TestDbFactory.CreateUser("emp.track@test.com", "Employee");
+        db.Users.AddRange(hrUser, empUser);
+        await db.SaveChangesAsync();
+
+        var emp = new Employee
+        {
+            EmployeeCode = "ET01",
+            FirstName = "Track",
+            LastName = "Worker",
+            Email = "emp.track@test.com",
+            Department = "IT",
+            Designation = "Engineer",
+            HrUserId = hrUser.Id
+        };
+        db.Employees.Add(emp);
+        await db.SaveChangesAsync();
+
+        var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 4, 6, 0, 0, TimeSpan.Zero));
+        var att = new Attendance
+        {
+            EmployeeId = emp.Id,
+            AttendanceDate = new DateTime(2026, 12, 4),
+            Status = "Present",
+            CheckIn = new TimeSpan(9, 30, 0),
+            Remarks = "Punched in"
+        };
+        db.Attendances.Add(att);
+        await db.SaveChangesAsync();
+
+        var hrController = CreateAttendanceController(db, fakeTime, hrUser.Id, "hr.track@test.com", "HR");
+        var empController = CreateAttendanceController(db, fakeTime, empUser.Id, "emp.track@test.com", "Employee");
+
+        // HR edit does not flag IsEditedByEmployee
+        var hrEditRes = await hrController.Edit(att.Id, new Attendance
+        {
+            Id = att.Id,
+            EmployeeId = emp.Id,
+            AttendanceDate = new DateTime(2026, 12, 4),
+            Status = "Present",
+            CheckIn = new TimeSpan(9, 30, 0),
+            Remarks = "HR adjusted"
+        });
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(hrEditRes);
+        Assert.False((await db.Attendances.FindAsync(att.Id))!.IsEditedByEmployee);
+
+        // HR grants edit permission -> Employee edits via Create upsert -> IsEditedByEmployee is set
+        await hrController.ToggleEmployeeEditPermission(att.Id);
+        var empCreateRes = await empController.Create(new Attendance
+        {
+            EmployeeId = emp.Id,
+            AttendanceDate = new DateTime(2026, 12, 4),
+            Status = "Present",
+            CheckIn = new TimeSpan(9, 45, 0),
+            CheckOut = new TimeSpan(18, 0, 0),
+            Remarks = "Employee updated after permission"
+        });
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(empCreateRes);
+
+        var updated = await db.Attendances.FindAsync(att.Id);
+        Assert.True(updated!.IsEditedByEmployee);
+        Assert.NotNull(updated.EmployeeEditedAt);
+        Assert.Equal("Employee updated after permission", updated.Remarks);
     }
 
     [Theory]

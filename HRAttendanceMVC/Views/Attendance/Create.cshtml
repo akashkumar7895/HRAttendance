@@ -158,13 +158,29 @@
             <h5 class="mb-0 fw-bold text-dark">
                 <i class="fa-solid fa-pen-to-square text-purple me-2"></i>Detailed Attendance Form
             </h5>
-            @if (isExisting)
-            {
-                <span class="badge bg-light text-success border px-3 py-1">
-                    <i class="fa-solid fa-circle-check me-1"></i> Existing Record Loaded (Auto-Update Enabled)
-                </span>
-            }
+            <span id="existingRecordStatusBadge" class="badge bg-light @(isExisting ? (isEmployee && !Model.AllowEmployeeEdit ? "text-warning border-warning" : "text-success") : "text-success") border px-3 py-1" style="@(isExisting ? "" : "display:none;")">
+                @if (isEmployee && isExisting && !Model.AllowEmployeeEdit)
+                {
+                    <i class="fa-solid fa-lock me-1"></i><span>Edit Locked (HR Permission Required)</span>
+                }
+                else if (isEmployee && isExisting && Model.AllowEmployeeEdit)
+                {
+                    <i class="fa-solid fa-unlock me-1"></i><span>HR Permitted Edit</span>
+                }
+                else
+                {
+                    <i class="fa-solid fa-circle-check me-1"></i><span>Existing Record Loaded (Auto-Update Enabled)</span>
+                }
+            </span>
         </div>
+
+        @if (isEmployee)
+        {
+            <div id="employeeEditLockAlert" class="alert alert-warning py-2 small mb-3" style="@(isExisting && !Model.AllowEmployeeEdit ? "" : "display:none;")">
+                <i class="fa-solid fa-lock me-1"></i>
+                Attendance already exists for this date. You cannot edit it until HR grants edit permission (<strong>Allow Edit</strong>).
+            </div>
+        }
 
         <form asp-action="Create" method="post" id="attendanceMainForm">
             @Html.AntiForgeryToken()
@@ -258,7 +274,7 @@
 
             <!-- Submit Button Area -->
             <div class="d-flex align-items-center gap-2 pt-2 border-top">
-                <button type="submit" class="btn btn-purple px-4 py-2 fw-bold shadow-sm">
+                <button type="submit" id="btnSaveAttendance" class="btn btn-purple px-4 py-2 fw-bold shadow-sm" disabled="@(isEmployee && isExisting && !Model.AllowEmployeeEdit ? "disabled" : null)">
                     <i class="fa-solid fa-floppy-disk me-1"></i> Save Attendance
                 </button>
                 <a class="btn btn-outline-secondary px-3 py-2" asp-action="Index">
@@ -532,6 +548,11 @@
                         window.syncPunchStationFromData(data);
                     }
 
+                    const isEmployeeUser = @(isEmployee ? "true" : "false");
+                    const lockAlert = document.getElementById('employeeEditLockAlert');
+                    const statusBadge = document.getElementById('existingRecordStatusBadge');
+                    const btnSave = document.getElementById('btnSaveAttendance');
+
                     if (data.found) {
                         if (attendanceStatusSelect && data.status) attendanceStatusSelect.value = data.status;
                         if (formCheckInInput) {
@@ -545,6 +566,25 @@
                             if (checkOutPreviewText) checkOutPreviewText.textContent = data.checkOutDisplay || formatTime12(val);
                         }
                         if (formRemarksInput) formRemarksInput.value = data.remarks || '';
+
+                        if (isEmployeeUser) {
+                            const allowed = Boolean(data.allowEmployeeEdit);
+                            if (lockAlert) lockAlert.style.display = allowed ? 'none' : '';
+                            if (btnSave) btnSave.disabled = !allowed;
+                            if (statusBadge) {
+                                statusBadge.style.display = '';
+                                statusBadge.className = allowed
+                                    ? 'badge bg-light text-info border border-info px-3 py-1'
+                                    : 'badge bg-light text-warning border border-warning px-3 py-1';
+                                statusBadge.innerHTML = allowed
+                                    ? '<i class="fa-solid fa-unlock me-1"></i><span>HR Permitted Edit</span>'
+                                    : '<i class="fa-solid fa-lock me-1"></i><span>Edit Locked (HR Permission Required)</span>';
+                            }
+                        } else if (statusBadge) {
+                            statusBadge.style.display = '';
+                            statusBadge.className = 'badge bg-light text-success border px-3 py-1';
+                            statusBadge.innerHTML = '<i class="fa-solid fa-circle-check me-1"></i><span>Existing Record Loaded (Auto-Update Enabled)</span>';
+                        }
                     } else {
                         // Reset form fields cleanly if no record exists for this employee/date
                         if (formCheckInInput) {
@@ -557,6 +597,10 @@
                         }
                         if (attendanceStatusSelect) attendanceStatusSelect.value = 'Present';
                         if (formRemarksInput) formRemarksInput.value = '';
+
+                        if (lockAlert) lockAlert.style.display = 'none';
+                        if (statusBadge) statusBadge.style.display = 'none';
+                        if (btnSave) btnSave.disabled = false;
                     }
                 } catch (e) {
                     console.log('Record lookup:', e);

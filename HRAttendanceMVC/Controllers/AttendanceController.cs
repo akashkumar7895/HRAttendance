@@ -113,9 +113,6 @@ public class AttendanceController : Controller
 
     private bool CanEmployeeModify(Attendance item, TimeSpan officeEndTime, bool isDelete)
     {
-        if (!IsAfterOfficeCutoff(item.AttendanceDate, officeEndTime))
-            return true;
-
         return !isDelete && item.AllowEmployeeEdit;
     }
 
@@ -160,7 +157,7 @@ public class AttendanceController : Controller
     }
     // ----------------------------------
 
-    public async Task<IActionResult> Index(DateTime? date, int? month, int? year, string? search, string? status)
+    public async Task<IActionResult> Index(DateTime? date, int? month, int? year, string? search, string? status, bool editedOnly = false)
     {
         var now = TimeHelper.NowFrom(_timeProvider).Date;
         int selectedYear = year ?? (date?.Year ?? now.Year);
@@ -222,6 +219,11 @@ public class AttendanceController : Controller
             query = query.Where(x => x.Status == status);
         }
 
+        if (editedOnly && !IsEmployeeRole)
+        {
+            query = query.Where(x => x.IsEditedByEmployee);
+        }
+
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLower();
@@ -278,6 +280,8 @@ public class AttendanceController : Controller
         ViewBag.DailyCounts = dailyCounts;
         ViewBag.OfficeEndTime = await GetOfficeEndTimeAsync();
         ViewBag.ServerNow = TimeHelper.NowFrom(_timeProvider);
+        ViewBag.EditedOnly = editedOnly;
+        ViewBag.EmployeeEditedCount = list.Count(x => x.IsEditedByEmployee);
 
         return View(list);
     }
@@ -482,7 +486,8 @@ public class AttendanceController : Controller
                 var officeEndTime = await GetOfficeEndTimeAsync();
                 if (!CanEmployeeModify(existing, officeEndTime, isDelete: false))
                 {
-                    ModelState.AddModelError(string.Empty, $"Attendance is locked after office hours ({DateTime.Today.Add(officeEndTime):hh:mm tt}). Contact HR for edit permission.");
+                    ModelState.AddModelError(string.Empty, "You cannot edit attendance until HR grants edit permission.");
+                    ViewBag.IsExistingRecord = true;
                     await LoadEmployeesAsync();
                     return View(attendance);
                 }
@@ -505,12 +510,25 @@ public class AttendanceController : Controller
                 existing.Remarks = attendance.Remarks;
             }
 
-            var updateResult = await _attendanceService.UpdateAttendanceAsync(existing.Id, existing);
+            var updateResult = await _attendanceService.UpdateAttendanceAsync(existing.Id, existing, editedByEmployee: IsEmployeeRole);
             if (!updateResult.Success)
             {
                 ModelState.AddModelError(string.Empty, updateResult.Message ?? "Failed to update attendance.");
+                ViewBag.IsExistingRecord = true;
                 await LoadEmployeesAsync();
                 return View(attendance);
+            }
+
+            if (IsEmployeeRole && _auditLogService != null)
+            {
+                await _auditLogService.LogAsync(
+                    "AttendanceEditedByEmployee",
+                    userId: int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var uid) ? uid : null,
+                    actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
+                    actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
+                    entityType: "Attendance",
+                    entityId: existing.Id.ToString(),
+                    details: $"Employee edited attendance #{existing.Id} for {existing.AttendanceDate:yyyy-MM-dd}.");
             }
 
             TempData["Success"] = "Attendance saved successfully! Dashboard updated.";
@@ -550,7 +568,7 @@ public class AttendanceController : Controller
             var officeEndTime = await GetOfficeEndTimeAsync();
             if (!CanEmployeeModify(attendance, officeEndTime, isDelete: false))
             {
-                TempData["Error"] = $"You cannot edit attendance after office hours ({DateTime.Today.Add(officeEndTime):hh:mm tt}) unless HR grants edit permission.";
+                TempData["Error"] = "You cannot edit attendance until HR grants edit permission.";
                 if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
                     return LocalRedirect(returnUrl);
                 return RedirectToAction(nameof(Index), new { month = attendance.AttendanceDate.Month, year = attendance.AttendanceDate.Year });
@@ -580,7 +598,7 @@ public class AttendanceController : Controller
             var officeEndTime = await GetOfficeEndTimeAsync();
             if (!CanEmployeeModify(existing, officeEndTime, isDelete: false))
             {
-                TempData["Error"] = $"You cannot edit attendance after office hours ({DateTime.Today.Add(officeEndTime):hh:mm tt}) unless HR grants edit permission.";
+                TempData["Error"] = "You cannot edit attendance until HR grants edit permission.";
                 if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
                     return LocalRedirect(returnUrl);
                 return RedirectToAction(nameof(Index), new { month = existing.AttendanceDate.Month, year = existing.AttendanceDate.Year });
@@ -606,7 +624,7 @@ public class AttendanceController : Controller
         // Always normalize date to .Date (no time part)
         attendance.AttendanceDate = attendance.AttendanceDate.Date;
 
-        var result = await _attendanceService.UpdateAttendanceAsync(id, attendance);
+        var result = await _attendanceService.UpdateAttendanceAsync(id, attendance, editedByEmployee: IsEmployeeRole);
         if (!result.Success)
         {
             foreach (var error in result.Errors)
@@ -621,6 +639,18 @@ public class AttendanceController : Controller
             await LoadEmployeesAsync();
             ViewBag.ReturnUrl = returnUrl;
             return View(attendance);
+        }
+
+        if (IsEmployeeRole && _auditLogService != null)
+        {
+            await _auditLogService.LogAsync(
+                "AttendanceEditedByEmployee",
+                userId: int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var uid) ? uid : null,
+                actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
+                actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
+                entityType: "Attendance",
+                entityId: id.ToString(),
+                details: $"Employee edited attendance #{id} for {attendance.AttendanceDate:yyyy-MM-dd}.");
         }
 
         TempData["Success"] = result.Message;
@@ -643,7 +673,7 @@ public class AttendanceController : Controller
             var officeEndTime = await GetOfficeEndTimeAsync();
             if (!CanEmployeeModify(item, officeEndTime, isDelete: true))
             {
-                TempData["Error"] = $"You cannot delete attendance after office hours ({DateTime.Today.Add(officeEndTime):hh:mm tt}).";
+                TempData["Error"] = "Employees cannot delete attendance records. Contact HR if a correction is needed.";
                 if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
                     return LocalRedirect(returnUrl);
                 return RedirectToAction(nameof(Index), new { month = item.AttendanceDate.Month, year = item.AttendanceDate.Year });
@@ -886,7 +916,10 @@ public class AttendanceController : Controller
             duration = duration,
             isPunchedIn = record.CheckIn.HasValue,
             isPunchedOut = record.CheckOut.HasValue,
-            remarks = record.Remarks
+            remarks = record.Remarks,
+            allowEmployeeEdit = record.AllowEmployeeEdit,
+            isEditedByEmployee = record.IsEditedByEmployee,
+            employeeEditedAt = record.EmployeeEditedAt?.ToString("dd-MM-yyyy hh:mm tt")
         });
     }
 

@@ -7,7 +7,7 @@ public interface IAttendanceService
     Task<Attendance?> GetAttendanceByIdAsync(int id);
     Task<Attendance?> GetAttendanceByEmployeeAndDateAsync(int employeeId, DateTime date);
     Task<ServiceResult<Attendance>> CreateAttendanceAsync(Attendance attendance);
-    Task<ServiceResult<Attendance>> UpdateAttendanceAsync(int id, Attendance attendance);
+    Task<ServiceResult<Attendance>> UpdateAttendanceAsync(int id, Attendance attendance, bool editedByEmployee = false);
     Task<ServiceResult> DeleteAttendanceAsync(int id);
     Task<ServiceResult> SetEmployeeEditPermissionAsync(int id, bool allow);
     Task<Attendance?> GetTodayAttendanceAsync(int employeeId);

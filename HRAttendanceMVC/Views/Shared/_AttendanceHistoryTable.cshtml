@@ -107,6 +107,15 @@
                                 <i class="fa-solid fa-globe me-1"></i> Web Portal
                             </span>
                         }
+                        @if (x.IsEditedByEmployee)
+                        {
+                            <div class="mt-1">
+                                <span class="badge bg-warning text-dark border border-warning-subtle px-2 py-1" style="font-size: 10px;"
+                                      title="Employee edited this attendance@(x.EmployeeEditedAt.HasValue ? " on " + x.EmployeeEditedAt.Value.ToString("dd-MM-yyyy hh:mm tt") : "")">
+                                    <i class="fa-solid fa-user-pen me-1"></i> Edited by Employee
+                                </span>
+                            </div>
+                        }
                     </td>
                     <td>
                         <span class="badge @(x.Status == "Present" ? "bg-success" : (x.Status == "Absent" ? "bg-danger" : "bg-warning text-dark")) px-2 py-1">

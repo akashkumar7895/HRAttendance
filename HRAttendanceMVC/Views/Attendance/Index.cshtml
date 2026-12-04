@@ -12,6 +12,7 @@
     int absentCount = ViewBag.AbsentCount ?? 0;
     bool isEmployeeRole = User.IsInRole("Employee");
     bool isHrOrAdmin = User.IsInRole("HR") || User.IsInRole("Admin");
+    int employeeEditedCount = ViewBag.EmployeeEditedCount is int ec ? ec : (Model?.Count(x => x.IsEditedByEmployee) ?? 0);
     TimeSpan officeEndTime = ViewBag.OfficeEndTime is TimeSpan ts ? ts : new TimeSpan(18, 30, 0);
     DateTime serverNow = ViewBag.ServerNow is DateTime sn ? sn : HRAttendanceMVC.Domain.Helpers.TimeHelper.Now;
     string officeEndLabel = DateTime.Today.Add(officeEndTime).ToString("hh:mm tt");
@@ -265,6 +266,16 @@
                 <button type="button" class="btn btn-outline-purple fw-semibold" data-source-filter="web">
                     <i class="fa-solid fa-globe me-1"></i> Web Portal
                 </button>
+                @if (!isEmployeeRole)
+                {
+                    <button type="button" class="btn btn-outline-warning text-dark fw-semibold" data-source-filter="emp-edited">
+                        <i class="fa-solid fa-user-pen me-1"></i> Edited by Employee
+                        @if (employeeEditedCount > 0)
+                        {
+                            <span class="badge bg-warning text-dark ms-1">@employeeEditedCount</span>
+                        }
+                    </button>
+                }
             </div>
         </div>
 
@@ -302,7 +313,7 @@
                             var inSrc = string.IsNullOrEmpty(x.CheckInSource) ? punchSrc : x.CheckInSource;
                             var outSrc = string.IsNullOrEmpty(x.CheckOutSource) ? punchSrc : x.CheckOutSource;
 
-                            <tr class="attendance-row" data-punch-source="@punchSrc.ToLowerInvariant()">
+                            <tr class="attendance-row" data-punch-source="@punchSrc.ToLowerInvariant()" data-employee-edited="@(x.IsEditedByEmployee ? "true" : "false")">
                                 <td class="text-muted small">@index</td>
                                 <td>
                                     <div class="fw-semibold text-dark">@x.Employee?.FullName</div>
@@ -386,6 +397,21 @@
                                             <i class="fa-solid fa-globe me-1"></i> Web Portal
                                         </span>
                                     }
+                                    @if (x.IsEditedByEmployee)
+                                    {
+                                        <div class="mt-1">
+                                            <span class="badge bg-warning text-dark border border-warning-subtle px-2 py-1"
+                                                  title="Employee edited this attendance@(x.EmployeeEditedAt.HasValue ? " on " + x.EmployeeEditedAt.Value.ToString("dd-MM-yyyy hh:mm tt") : "")">
+                                                <i class="fa-solid fa-user-pen me-1"></i> Edited by Employee
+                                            </span>
+                                            @if (x.EmployeeEditedAt.HasValue)
+                                            {
+                                                <div class="text-muted mt-1" style="font-size: 10px;">
+                                                    @x.EmployeeEditedAt.Value.ToString("dd-MM-yyyy hh:mm tt")
+                                                </div>
+                                            }
+                                        </div>
+                                    }
                                 </td>
                                 <td>
                                     <span class="text-muted small">
@@ -395,35 +421,23 @@
                                 <td class="text-nowrap">
                                     @if (isEmployeeRole)
                                     {
-                                        bool isAfterCutoff = x.AttendanceDate.Date < serverNow.Date || (x.AttendanceDate.Date == serverNow.Date && serverNow.TimeOfDay > officeEndTime);
-                                        bool canEdit = !isAfterCutoff || x.AllowEmployeeEdit;
-                                        bool canDelete = !isAfterCutoff;
+                                        bool canEdit = x.AllowEmployeeEdit;
 
                                         if (canEdit)
                                         {
                                             <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
-                                            if (isAfterCutoff && x.AllowEmployeeEdit)
-                                            {
-                                                <span class="badge bg-info-subtle text-info border border-info-subtle ms-1">HR Permitted</span>
-                                            }
+                                            <span class="badge bg-info-subtle text-info border border-info-subtle ms-1">HR Permitted</span>
                                         }
                                         else
                                         {
-                                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Locked after office hours (@officeEndLabel). Contact HR for edit permission.">
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Locked. Contact HR to allow edit permission.">
                                                 <i class="fa-solid fa-lock me-1"></i>Edit
                                             </button>
                                         }
 
-                                        if (canDelete)
-                                        {
-                                            <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('Delete attendance?');">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button></form>
-                                        }
-                                        else
-                                        {
-                                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Cannot delete attendance after office hours (@officeEndLabel).">
-                                                Delete
-                                            </button>
-                                        }
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Only HR/Admin can delete attendance records.">
+                                            Delete
+                                        </button>
                                     }
                                     else
                                     {
@@ -434,7 +448,7 @@
                                                 @Html.AntiForgeryToken()
                                                 <button type="submit"
                                                         class="btn btn-sm @(x.AllowEmployeeEdit ? "btn-info text-white" : "btn-outline-info")"
-                                                        title="@(x.AllowEmployeeEdit ? "Click to revoke employee edit permission" : "Allow employee to edit after office hours")">
+                                                        title="@(x.AllowEmployeeEdit ? "Click to revoke employee edit permission" : "Allow employee to edit this attendance")">
                                                     @(x.AllowEmployeeEdit ? "Edit Permitted" : "Allow Edit")
                                                 </button>
                                             </form>
@@ -483,6 +497,7 @@
                 rows.forEach(function (row) {
                     const rowText = row.textContent.toLowerCase();
                     const src = row.getAttribute('data-punch-source') || '';
+                    const isEmpEdited = row.getAttribute('data-employee-edited') === 'true';
                     const matchesSearch = !query || rowText.includes(query);
                     let matchesSource = true;
 
@@ -490,6 +505,8 @@
                         matchesSource = src.includes('biometric');
                     } else if (currentSource === 'web') {
                         matchesSource = src.includes('web');
+                    } else if (currentSource === 'emp-edited') {
+                        matchesSource = isEmpEdited;
                     }
 
                     if (matchesSearch && matchesSource) {

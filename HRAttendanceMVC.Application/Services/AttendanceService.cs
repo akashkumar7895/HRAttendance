@@ -43,7 +43,7 @@ public class AttendanceService : IAttendanceService
         return ServiceResult<Attendance>.Ok(attendance, "Attendance saved successfully.");
     }
 
-    public async Task<ServiceResult<Attendance>> UpdateAttendanceAsync(int id, Attendance attendance)
+    public async Task<ServiceResult<Attendance>> UpdateAttendanceAsync(int id, Attendance attendance, bool editedByEmployee = false)
     {
         if (id != attendance.Id)
         {
@@ -63,6 +63,12 @@ public class AttendanceService : IAttendanceService
         if (!string.IsNullOrEmpty(attendance.PunchSource))
         {
             existing.PunchSource = attendance.PunchSource;
+        }
+
+        if (editedByEmployee)
+        {
+            existing.IsEditedByEmployee = true;
+            existing.EmployeeEditedAt = TimeHelper.NowFrom(_timeProvider);
         }
 
         _unitOfWork.Attendances.Update(existing);
