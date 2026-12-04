@@ -358,7 +358,8 @@ public class AttendanceController : Controller
             x.Employee?.EmployeeCode ?? "",
             x.Employee?.FullName ?? "",
             x.Employee?.Department ?? "",
-            x.AttendanceDate.ToString("yyyy-MM-dd"),
+            // Leading space keeps dates as text in Excel so narrow default columns do not render "########".
+            " " + x.AttendanceDate.ToString("dd-MM-yyyy"),
             x.Status,
             TimeHelper.Format12(x.CheckIn) ?? "",
             TimeHelper.Format12(x.CheckOut) ?? "",

@@ -215,6 +215,7 @@ public class AttendanceAndEmployeeTests
 
         var text = System.Text.Encoding.UTF8.GetString(file.FileContents);
         Assert.Contains("Riya Sen", text);
+        Assert.Contains(" 15-11-2026", text);
         Assert.Contains("InRange", text);
         Assert.DoesNotContain("OutOfRange", text);
         Assert.DoesNotContain("OtherTenant", text);
