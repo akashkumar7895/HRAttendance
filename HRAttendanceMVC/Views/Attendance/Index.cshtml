@@ -16,6 +16,7 @@
     TimeSpan officeEndTime = ViewBag.OfficeEndTime is TimeSpan ts ? ts : new TimeSpan(18, 30, 0);
     DateTime serverNow = ViewBag.ServerNow is DateTime sn ? sn : HRAttendanceMVC.Domain.Helpers.TimeHelper.Now;
     string officeEndLabel = DateTime.Today.Add(officeEndTime).ToString("hh:mm tt");
+    DateTime minCompanyDate = new DateTime(2022, 1, 1);
     
     string monthName;
     DateTime defaultFromDate;
@@ -37,6 +38,11 @@
         defaultFromDate = new DateTime(istToday.Year, istToday.Month, 1);
         monthName = istToday.ToString("MMMM");
     }
+    if (defaultFromDate < minCompanyDate)
+    {
+        defaultFromDate = minCompanyDate;
+    }
+    DateTime defaultToDate = istToday < minCompanyDate ? minCompanyDate : istToday;
 }
 
 <div class="container-fluid px-0">
@@ -162,7 +168,7 @@
                     <select name="year" class="form-select">
                         @{
                             int currentYear = istToday.Year;
-                            for (int y = currentYear - 3; y <= currentYear + 2; y++)
+                            for (int y = 2022; y <= Math.Max(2022, currentYear + 2); y++)
                             {
                                 if (y == selectedYear)
                                 {
@@ -199,7 +205,8 @@
                 <!-- Optional Specific Date -->
                 <div class="col-6 col-sm-6 col-md-2">
                     <label class="form-label small fw-semibold text-muted mb-1">Exact Date (Optional)</label>
-                    <input type="date" name="date" value="@selectedDate" class="form-control" />
+                    <input type="date" id="attendanceExactDate" name="date" value="@selectedDate" min="2022-01-01" class="form-control" />
+                    <div id="exactDateError" class="text-danger small mt-1 d-none"></div>
                 </div>
 
                 <!-- Submit / Reset Buttons -->
@@ -215,16 +222,18 @@
 
             <!-- From - To CSV (Excel) Export Bar -->
             <hr class="my-3" />
-            <form method="get" asp-action="ExportCsv" class="row g-2 align-items-end">
+            <form method="get" asp-action="ExportCsv" class="row g-2 align-items-end" id="attendanceExportForm">
                 <input type="hidden" name="search" value="@search" />
                 <input type="hidden" name="status" value="@status" />
                 <div class="col-6 col-md-3">
                     <label class="form-label small fw-semibold text-muted mb-1">From Date</label>
-                    <input type="date" name="fromDate" value="@defaultFromDate.ToString("yyyy-MM-dd")" class="form-control form-control-sm" required />
+                    <input type="date" id="attendanceFromDate" name="fromDate" value="@defaultFromDate.ToString("yyyy-MM-dd")" min="2022-01-01" class="form-control form-control-sm" required />
+                    <div id="fromDateError" class="text-danger small mt-1 d-none"></div>
                 </div>
                 <div class="col-6 col-md-3">
                     <label class="form-label small fw-semibold text-muted mb-1">To Date</label>
-                    <input type="date" name="toDate" value="@istToday.ToString("yyyy-MM-dd")" class="form-control form-control-sm" required />
+                    <input type="date" id="attendanceToDate" name="toDate" value="@defaultToDate.ToString("yyyy-MM-dd")" min="2022-01-01" class="form-control form-control-sm" required />
+                    <div id="toDateError" class="text-danger small mt-1 d-none"></div>
                 </div>
                 <div class="col-12 col-md-6 d-flex justify-content-md-end">
                     <button type="submit" class="btn btn-success btn-sm px-3 fw-semibold">
@@ -413,7 +422,7 @@
                                         </div>
                                     }
                                 </td>
-                                <td class="attendance-remarks-cell" title="@x.Remarks">
+                                <td class="attendance-remarks-cell">
                                     <span class="text-muted small">
                                         @(string.IsNullOrWhiteSpace(x.Remarks) ? "-" : x.Remarks)
                                     </span>
@@ -534,6 +543,106 @@
                     filterRows();
                 });
             });
+
+            // Restrict Attendance History date inputs to company formation date (2022-01-01) and later
+            const minAttendanceDate = '2022-01-01';
+            const dateFields = [
+                {
+                    el: document.getElementById('attendanceFromDate'),
+                    errEl: document.getElementById('fromDateError'),
+                    label: 'From Date',
+                    fallback: minAttendanceDate
+                },
+                {
+                    el: document.getElementById('attendanceToDate'),
+                    errEl: document.getElementById('toDateError'),
+                    label: 'To Date',
+                    fallback: minAttendanceDate
+                },
+                {
+                    el: document.getElementById('attendanceExactDate'),
+                    errEl: document.getElementById('exactDateError'),
+                    label: 'Exact Date',
+                    fallback: ''
+                }
+            ];
+            const exportForm = document.getElementById('attendanceExportForm');
+            const filterForm = document.getElementById('attendanceFilterForm');
+
+            function showFieldError(errEl, msg) {
+                if (!errEl) return;
+                errEl.textContent = msg;
+                errEl.classList.remove('d-none');
+                clearTimeout(errEl._hideTimer);
+                errEl._hideTimer = setTimeout(function () {
+                    errEl.classList.add('d-none');
+                }, 4000);
+            }
+
+            function hideFieldError(errEl) {
+                if (!errEl) return;
+                clearTimeout(errEl._hideTimer);
+                errEl.textContent = '';
+                errEl.classList.add('d-none');
+            }
+
+            function enforceMinDate(field, isFinalCheck) {
+                const el = field.el;
+                if (!el) return true;
+                const val = el.value;
+                if (!val) {
+                    el.setCustomValidity('');
+                    return true;
+                }
+                if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+                    const yr = parseInt(val.slice(0, 4), 10);
+                    if ((isFinalCheck || yr >= 1000) && val < minAttendanceDate) {
+                        const msg = field.label + ' cannot be earlier than 01-01-2022.';
+                        el.value = field.fallback;
+                        el.setCustomValidity('');
+                        showFieldError(field.errEl, msg);
+                        return false;
+                    }
+                    if (val >= minAttendanceDate) {
+                        el.setCustomValidity('');
+                        hideFieldError(field.errEl);
+                    }
+                }
+                return true;
+            }
+
+            dateFields.forEach(function (field) {
+                if (!field.el) return;
+                field.el.addEventListener('input', function () {
+                    enforceMinDate(field, false);
+                });
+                field.el.addEventListener('change', function () {
+                    enforceMinDate(field, true);
+                });
+                field.el.addEventListener('blur', function () {
+                    enforceMinDate(field, true);
+                });
+            });
+
+            if (exportForm) {
+                exportForm.addEventListener('submit', function (e) {
+                    const fromOk = enforceMinDate(dateFields[0], true);
+                    const toOk = enforceMinDate(dateFields[1], true);
+                    if (!fromOk || !toOk) {
+                        e.preventDefault();
+                        (!fromOk ? dateFields[0].el : dateFields[1].el).focus();
+                    }
+                });
+            }
+
+            if (filterForm) {
+                filterForm.addEventListener('submit', function (e) {
+                    if (!enforceMinDate(dateFields[2], true)) {
+                        e.preventDefault();
+                        dateFields[2].el.focus();
+                    }
+                });
+            }
         });
     </script>
 }

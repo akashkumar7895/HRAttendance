@@ -38,6 +38,9 @@ public class AttendanceController : Controller
         _auditLogService = auditLogService;
     }
 
+    // Company formation year floor: records prior to 01-01-2022 cannot be accessed.
+    private static readonly DateTime MinAttendanceDate = new(2022, 1, 1);
+
     // ---------- helpers ----------
     private bool IsEmployeeRole => User.IsInRole("Employee");
     private bool IsSuperAdmin => User.IsInRole("SuperAdmin");
@@ -160,14 +163,34 @@ public class AttendanceController : Controller
     public async Task<IActionResult> Index(DateTime? date, int? month, int? year, string? search, string? status, bool editedOnly = false)
     {
         var now = TimeHelper.NowFrom(_timeProvider).Date;
-        int selectedYear = year ?? (date?.Year ?? now.Year);
+        bool isPreFormationRequest = (date.HasValue && date.Value.Date < MinAttendanceDate)
+            || (year.HasValue && year.Value < MinAttendanceDate.Year);
+
+        if (isPreFormationRequest && TempData != null)
+        {
+            TempData["Error"] = "Attendance records before 01-01-2022 cannot be accessed.";
+        }
+
+        if (date.HasValue && date.Value.Date < MinAttendanceDate)
+        {
+            date = null;
+        }
+
+        int rawYear = year ?? (date?.Year ?? now.Year);
+        int selectedYear = Math.Max(MinAttendanceDate.Year, rawYear);
         int selectedMonth = date.HasValue
             ? date.Value.Month
             : (month.HasValue && month.Value >= 0 && month.Value <= 12 ? month.Value : now.Month);
 
         var query = _db.Attendances
             .Include(x => x.Employee)
-            .AsNoTracking();
+            .AsNoTracking()
+            .Where(x => x.AttendanceDate >= MinAttendanceDate);
+
+        if (isPreFormationRequest)
+        {
+            query = query.Where(_ => false);
+        }
 
         HashSet<int> allowedHrIds = new();
         int? myEmpId = null;
@@ -255,8 +278,14 @@ public class AttendanceController : Controller
         var dailyQuery = _db.Attendances
             .Include(x => x.Employee)
             .AsNoTracking()
-            .Where(x => x.AttendanceDate.Year == selectedYear
+            .Where(x => x.AttendanceDate >= MinAttendanceDate
+                && x.AttendanceDate.Year == selectedYear
                 && (selectedMonth == 0 || x.AttendanceDate.Month == selectedMonth));
+
+        if (isPreFormationRequest)
+        {
+            dailyQuery = dailyQuery.Where(_ => false);
+        }
 
         if (IsEmployeeRole)
         {
@@ -289,9 +318,27 @@ public class AttendanceController : Controller
     [HttpGet]
     public async Task<IActionResult> ExportCsv(DateTime? fromDate, DateTime? toDate, string? search, string? status)
     {
+        if ((fromDate.HasValue && fromDate.Value.Date < MinAttendanceDate)
+            || (toDate.HasValue && toDate.Value.Date < MinAttendanceDate))
+        {
+            if (TempData != null)
+            {
+                TempData["Error"] = "Attendance records before 01-01-2022 cannot be accessed.";
+            }
+            return RedirectToAction(nameof(Index), new { search, status });
+        }
+
         var today = TimeHelper.NowFrom(_timeProvider).Date;
         var start = (fromDate ?? new DateTime(today.Year, today.Month, 1)).Date;
+        if (start < MinAttendanceDate)
+        {
+            start = MinAttendanceDate;
+        }
         var end = (toDate ?? today).Date;
+        if (end < MinAttendanceDate)
+        {
+            end = MinAttendanceDate;
+        }
         if (end < start)
         {
             (start, end) = (end, start);
@@ -301,7 +348,9 @@ public class AttendanceController : Controller
         var query = _db.Attendances
             .Include(x => x.Employee)
             .AsNoTracking()
-            .Where(x => x.AttendanceDate >= start && x.AttendanceDate < endExclusive);
+            .Where(x => x.AttendanceDate >= MinAttendanceDate
+                && x.AttendanceDate >= start
+                && x.AttendanceDate < endExclusive);
 
         if (IsEmployeeRole)
         {

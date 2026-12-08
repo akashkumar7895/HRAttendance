@@ -222,6 +222,91 @@ public class AttendanceAndEmployeeTests
     }
 
     [Fact]
+    public async Task AttendanceController_Pre2022Dates_AreRestrictedInIndexAndExportCsv()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr = TestDbFactory.CreateUser("hr.min2022@test.local", DomainStatusNames.RoleHR);
+        db.Users.Add(hr);
+        await db.SaveChangesAsync();
+
+        var emp = new Employee
+        {
+            EmployeeCode = "MIN22",
+            FirstName = "Aarav",
+            LastName = "Verma",
+            Email = "aarav@test.local",
+            Department = "IT",
+            Designation = "Eng",
+            JoiningDate = new DateTime(2021, 1, 1),
+            HrUserId = hr.Id
+        };
+        db.Employees.Add(emp);
+        await db.SaveChangesAsync();
+
+        db.Attendances.AddRange(
+            new Attendance { EmployeeId = emp.Id, AttendanceDate = new DateTime(2021, 12, 31), Status = DomainStatusNames.AttendancePresent, Remarks = "Pre2022" },
+            new Attendance { EmployeeId = emp.Id, AttendanceDate = new DateTime(2022, 1, 1), Status = DomainStatusNames.AttendancePresent, Remarks = "FormationDay" }
+        );
+        await db.SaveChangesAsync();
+
+        var uow = new UnitOfWork(db);
+        var controller = new HRAttendanceMVC.Controllers.AttendanceController(
+            new AttendanceService(uow),
+            new EmployeeService(uow),
+            db);
+
+        var hrPrincipal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+        {
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, hr.Id.ToString()),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Email, hr.Email),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, DomainStatusNames.RoleHR)
+        }, "CookieAuth"));
+        var httpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = hrPrincipal };
+        controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = httpContext };
+        controller.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(
+            httpContext,
+            new StubTempDataProvider());
+
+        // Pre-2022 exact date in Index must not return records
+        var indexPreDate = await controller.Index(new DateTime(2021, 12, 31), null, null, null, null);
+        var preDateView = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(indexPreDate);
+        var preDateModel = Assert.IsAssignableFrom<IEnumerable<Attendance>>(preDateView.Model);
+        Assert.Empty(preDateModel);
+        Assert.Equal("Attendance records before 01-01-2022 cannot be accessed.", controller.TempData["Error"]);
+
+        // Pre-2022 year in Index must not return records
+        controller.TempData.Clear();
+        var indexPreYear = await controller.Index(null, 12, 2021, null, null);
+        var preYearView = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(indexPreYear);
+        var preYearModel = Assert.IsAssignableFrom<IEnumerable<Attendance>>(preYearView.Model);
+        Assert.Empty(preYearModel);
+        Assert.Equal("Attendance records before 01-01-2022 cannot be accessed.", controller.TempData["Error"]);
+
+        // Pre-2022 fromDate in ExportCsv must redirect with error and block download
+        controller.TempData.Clear();
+        var exportPre = await controller.ExportCsv(new DateTime(2021, 12, 31), new DateTime(2022, 1, 5), null, null);
+        var redirect = Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(exportPre);
+        Assert.Equal("Index", redirect.ActionName);
+        Assert.Equal("Attendance records before 01-01-2022 cannot be accessed.", controller.TempData["Error"]);
+
+        // 01-01-2022 in ExportCsv must succeed and only include >= 2022-01-01
+        var exportValid = await controller.ExportCsv(new DateTime(2022, 1, 1), new DateTime(2022, 1, 5), null, null);
+        var file = Assert.IsType<Microsoft.AspNetCore.Mvc.FileContentResult>(exportValid);
+        var csv = System.Text.Encoding.UTF8.GetString(file.FileContents);
+        Assert.Contains("FormationDay", csv);
+        Assert.DoesNotContain("Pre2022", csv);
+    }
+
+    private sealed class StubTempDataProvider : Microsoft.AspNetCore.Mvc.ViewFeatures.ITempDataProvider
+    {
+        public IDictionary<string, object> LoadTempData(Microsoft.AspNetCore.Http.HttpContext context)
+            => new Dictionary<string, object>();
+
+        public void SaveTempData(Microsoft.AspNetCore.Http.HttpContext context, IDictionary<string, object> values)
+        { }
+    }
+
+    [Fact]
     public async Task EmployeeController_AdminDelete_ForceDeletesEmployeeWithRelatedRecords()
     {
         using var db = TestDbFactory.CreateInMemoryContext();
