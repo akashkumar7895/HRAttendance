@@ -37,6 +37,26 @@ label { font-weight: 600; margin-bottom: 5px; }
         color: #ffffff;
     }
 
+.bg-purple {
+    background-color: #9602cb !important;
+    color: #ffffff !important;
+}
+
+.btn-outline-purple {
+    color: #9602cb;
+    border-color: #9602cb;
+    background-color: transparent;
+}
+
+    .btn-outline-purple:hover,
+    .btn-outline-purple:focus,
+    .btn-outline-purple.active,
+    .btn-outline-purple:active {
+        background-color: #9602cb;
+        border-color: #9602cb;
+        color: #ffffff;
+    }
+
 /* Navbar Link Styling */
 .navbar-custom .nav-link {
     font-size: 0.95rem;
@@ -409,6 +429,14 @@ label { font-weight: 600; margin-bottom: 5px; }
     .attendance-remarks-cell {
         max-width: 140px;
     }
+}
+
+.leave-reason-textarea {
+    min-height: 90px;
+    max-height: 160px;
+    resize: vertical;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
 }
 
 
