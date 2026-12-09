@@ -165,7 +165,8 @@ namespace HRAttendanceMVC.Controllers
                 new AuthenticationProperties
                 {
                     IsPersistent = true,
-                    AllowRefresh = true
+                    AllowRefresh = true,
+                    ExpiresUtc = DateTimeOffset.UtcNow.AddDays(365)
                 });
 
             await _auditLogService.LogAsync(

@@ -438,3 +438,6 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# Persisted DataProtection keys (generated at runtime)
+App_Data/
