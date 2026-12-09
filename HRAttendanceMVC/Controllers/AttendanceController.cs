@@ -126,6 +126,12 @@ public class AttendanceController : Controller
 
         var emp = await _db.Employees.AsNoTracking()
             .FirstOrDefaultAsync(e => e.Email.ToLower() == email.ToLower().Trim());
+        if (emp == null && User.IsInRole("HR") && CurrentActorUserId > 0)
+        {
+            var orgId = PermissionConstants.GetOrganizationScopeId(User) ?? CurrentActorUserId;
+            var name = User.FindFirst(ClaimTypes.Name)?.Value;
+            emp = await _employeeService.EnsureEmployeeProfileForHrAsync(CurrentActorUserId, email, name, orgId);
+        }
         return emp?.Id;
     }
 
@@ -160,7 +166,7 @@ public class AttendanceController : Controller
     }
     // ----------------------------------
 
-    public async Task<IActionResult> Index(DateTime? date, int? month, int? year, string? search, string? status, bool editedOnly = false)
+    public async Task<IActionResult> Index(DateTime? date, int? month, int? year, string? search, string? status, bool editedOnly = false, bool mine = false)
     {
         var now = TimeHelper.NowFrom(_timeProvider).Date;
         bool isPreFormationRequest = (date.HasValue && date.Value.Date < MinAttendanceDate)
@@ -218,6 +224,13 @@ public class AttendanceController : Controller
             if (allowedHrIds.Count > 0)
             {
                 query = query.Where(x => x.Employee != null && allowedHrIds.Contains(x.Employee.HrUserId));
+            }
+            if (mine)
+            {
+                myEmpId = await GetMyEmployeeIdAsync();
+                query = myEmpId.HasValue
+                    ? query.Where(x => x.EmployeeId == myEmpId.Value)
+                    : query.Where(_ => false);
             }
         }
 
@@ -287,7 +300,7 @@ public class AttendanceController : Controller
             dailyQuery = dailyQuery.Where(_ => false);
         }
 
-        if (IsEmployeeRole)
+        if (IsEmployeeRole || mine)
         {
             dailyQuery = dailyQuery.Where(x => x.EmployeeId == (myEmpId ?? 0));
         }
@@ -399,9 +412,10 @@ public class AttendanceController : Controller
         var headers = new[]
         {
             "Employee Code", "Employee Name", "Department",
-            "Attendance Date", "Status", "Check In", "Check Out", "Punch Source", "Remarks"
+            "Attendance Date", "Status", "Check In", "Check Out", "Total Work", "Punch Source", "Remarks"
         };
 
+        var nowIst = TimeHelper.NowFrom(_timeProvider);
         var csvBytes = Helpers.CsvExportHelper.BuildCsv(rows, headers, x => new[]
         {
             x.Employee?.EmployeeCode ?? "",
@@ -412,12 +426,29 @@ public class AttendanceController : Controller
             x.Status,
             TimeHelper.Format12(x.CheckIn) ?? "",
             TimeHelper.Format12(x.CheckOut) ?? "",
+            FormatTotalWork(x, nowIst.Date, nowIst.TimeOfDay),
             string.IsNullOrWhiteSpace(x.PunchSource) ? "Web Portal" : x.PunchSource,
             x.Remarks ?? ""
         });
 
         var fileName = $"Attendance_{start:yyyy-MM-dd}_to_{end:yyyy-MM-dd}.csv";
         return File(csvBytes, "text/csv; charset=utf-8", fileName);
+    }
+
+    private static string FormatTotalWork(Attendance att, DateTime today, TimeSpan nowTime)
+    {
+        if (!att.CheckIn.HasValue || (!att.CheckOut.HasValue && att.AttendanceDate.Date != today))
+        {
+            return "-";
+        }
+
+        var effEnd = att.CheckOut.HasValue
+            ? att.CheckOut.Value
+            : (att.IsOnBreak && att.BreakStartTime.HasValue ? att.BreakStartTime.Value : nowTime);
+
+        var netSeconds = Math.Max(0, (int)(effEnd - att.CheckIn.Value).TotalSeconds - att.TotalBreakSeconds);
+        var span = TimeSpan.FromSeconds(netSeconds);
+        return $"{(int)span.TotalHours:D2}h {span.Minutes:D2}m {span.Seconds:D2}s";
     }
 
     public async Task<IActionResult> Create(DateTime? date, int? employeeId)
@@ -792,6 +823,27 @@ public class AttendanceController : Controller
     // 1-CLICK PUNCH IN / PUNCH OUT
     // =========================================================================
 
+    private int ComputeWorkedSeconds(Attendance att)
+    {
+        if (!att.CheckIn.HasValue) return 0;
+
+        TimeSpan effectiveEnd;
+        if (att.CheckOut.HasValue)
+        {
+            effectiveEnd = att.CheckOut.Value;
+        }
+        else if (att.IsOnBreak && att.BreakStartTime.HasValue)
+        {
+            effectiveEnd = att.BreakStartTime.Value;
+        }
+        else
+        {
+            effectiveEnd = TimeHelper.NowFrom(_timeProvider).TimeOfDay;
+        }
+
+        return Math.Max(0, (int)(effectiveEnd - att.CheckIn.Value).TotalSeconds - att.TotalBreakSeconds);
+    }
+
     private async Task<int?> ResolveTargetEmployeeIdAsync(int? employeeId)
     {
         if (employeeId.HasValue && !IsEmployeeRole)
@@ -842,7 +894,55 @@ public class AttendanceController : Controller
                 checkInTime24 = result.Data?.CheckIn?.ToString(@"hh\:mm"),
                 status = result.Data?.Status ?? "Present",
                 isPunchedIn = true,
-                isPunchedOut = false
+                isPunchedOut = false,
+                isOnBreak = false,
+                totalBreakSeconds = 0,
+                workedSeconds = 0
+            });
+        }
+
+        if (result.Success) TempData["Success"] = result.Message;
+        else TempData["Error"] = result.Message;
+
+        return RedirectToAction("Index", "Dashboard");
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ToggleBreak(int? employeeId)
+    {
+        int? targetEmpId = await ResolveTargetEmployeeIdAsync(employeeId);
+
+        if (!targetEmpId.HasValue)
+        {
+            if (IsAjaxRequest())
+            {
+                return Json(new { success = false, message = "Employee profile not found for your account. Please contact HR." });
+            }
+            TempData["Error"] = "Employee profile not found for your account. Please contact HR.";
+            return RedirectToAction("Index", "Dashboard");
+        }
+
+        var result = await _attendanceService.ToggleBreakAsync(targetEmpId.Value);
+        var att = result.Data;
+        int workedSeconds = att != null ? ComputeWorkedSeconds(att) : 0;
+        var workedSpan = TimeSpan.FromSeconds(workedSeconds);
+        var formattedDuration = $"{(int)workedSpan.TotalHours:D2}h {workedSpan.Minutes:D2}m {workedSpan.Seconds:D2}s";
+
+        if (IsAjaxRequest())
+        {
+            return Json(new
+            {
+                success = result.Success,
+                message = result.Message,
+                employeeId = targetEmpId.Value,
+                isPunchedIn = att?.CheckIn.HasValue ?? false,
+                isPunchedOut = att?.CheckOut.HasValue ?? false,
+                isOnBreak = att?.IsOnBreak ?? false,
+                breakStartRaw = att?.BreakStartTime?.ToString(@"hh\:mm\:ss"),
+                totalBreakSeconds = att?.TotalBreakSeconds ?? 0,
+                workedSeconds = workedSeconds,
+                duration = formattedDuration
             });
         }
 
@@ -880,9 +980,11 @@ public class AttendanceController : Controller
             var checkOutRaw = result.Data?.CheckOut?.ToString(@"hh\:mm\:ss");
 
             string? duration = null;
+            int workedSeconds = 0;
             if (result.Data?.CheckIn.HasValue == true && result.Data?.CheckOut.HasValue == true)
             {
-                var diff = result.Data.CheckOut.Value - result.Data.CheckIn.Value;
+                workedSeconds = ComputeWorkedSeconds(result.Data);
+                var diff = TimeSpan.FromSeconds(workedSeconds);
                 var h = (int)Math.Max(0, diff.TotalHours);
                 var m = Math.Max(0, diff.Minutes);
                 var s = Math.Max(0, diff.Seconds);
@@ -899,7 +1001,10 @@ public class AttendanceController : Controller
                 checkOutTime24 = result.Data?.CheckOut?.ToString(@"hh\:mm"),
                 duration = duration,
                 isPunchedIn = true,
-                isPunchedOut = true
+                isPunchedOut = true,
+                isOnBreak = false,
+                totalBreakSeconds = result.Data?.TotalBreakSeconds ?? 0,
+                workedSeconds = workedSeconds
             });
         }
 
@@ -932,23 +1037,14 @@ public class AttendanceController : Controller
         }
 
         string? duration = null;
-        if (record.CheckIn.HasValue && record.CheckOut.HasValue)
+        int workedSeconds = 0;
+        if (record.CheckIn.HasValue && (record.CheckOut.HasValue || date.Date == TimeHelper.NowFrom(_timeProvider).Date))
         {
-            var diff = record.CheckOut.Value - record.CheckIn.Value;
-            var h = (int)diff.TotalHours;
-            var m = diff.Minutes;
-            var s = diff.Seconds;
-            duration = $"{h:D2}h {m:D2}m {s:D2}s";
-        }
-        else if (record.CheckIn.HasValue && date.Date == TimeHelper.Today)
-        {
-            var diff = TimeHelper.Now.TimeOfDay - record.CheckIn.Value;
-            if (diff.TotalSeconds > 0)
+            workedSeconds = ComputeWorkedSeconds(record);
+            if (workedSeconds > 0 || record.CheckOut.HasValue || record.IsOnBreak)
             {
-                var h = (int)diff.TotalHours;
-                var m = diff.Minutes;
-                var s = diff.Seconds;
-                duration = $"{h:D2}h {m:D2}m {s:D2}s";
+                var diff = TimeSpan.FromSeconds(workedSeconds);
+                duration = $"{(int)diff.TotalHours:D2}h {diff.Minutes:D2}m {diff.Seconds:D2}s";
             }
         }
 
@@ -966,6 +1062,10 @@ public class AttendanceController : Controller
             duration = duration,
             isPunchedIn = record.CheckIn.HasValue,
             isPunchedOut = record.CheckOut.HasValue,
+            isOnBreak = record.IsOnBreak,
+            breakStartRaw = record.BreakStartTime?.ToString(@"hh\:mm\:ss"),
+            totalBreakSeconds = record.TotalBreakSeconds,
+            workedSeconds = workedSeconds,
             remarks = record.Remarks,
             allowEmployeeEdit = record.AllowEmployeeEdit,
             isEditedByEmployee = record.IsEditedByEmployee,
@@ -985,20 +1085,17 @@ public class AttendanceController : Controller
         var att = await _attendanceService.GetTodayAttendanceAsync(myId.Value);
         if (att == null)
         {
-            return Json(new { found = true, isPunchedIn = false, isPunchedOut = false, status = "Not Marked" });
+            return Json(new { found = true, isPunchedIn = false, isPunchedOut = false, isOnBreak = false, status = "Not Marked" });
         }
 
         string? duration = null;
-        if (att.CheckIn.HasValue && att.CheckOut.HasValue)
+        int workedSeconds = 0;
+        if (att.CheckIn.HasValue)
         {
-            var diff = att.CheckOut.Value - att.CheckIn.Value;
-            duration = $"{(int)diff.TotalHours}h {diff.Minutes}m";
-        }
-        else if (att.CheckIn.HasValue)
-        {
-            var diff = TimeHelper.Now.TimeOfDay - att.CheckIn.Value;
-            if (diff.TotalSeconds > 0)
+            workedSeconds = ComputeWorkedSeconds(att);
+            if (workedSeconds > 0 || att.CheckOut.HasValue || att.IsOnBreak)
             {
+                var diff = TimeSpan.FromSeconds(workedSeconds);
                 duration = $"{(int)diff.TotalHours}h {diff.Minutes}m";
             }
         }
@@ -1008,6 +1105,10 @@ public class AttendanceController : Controller
             found = true,
             isPunchedIn = att.CheckIn.HasValue,
             isPunchedOut = att.CheckOut.HasValue,
+            isOnBreak = att.IsOnBreak,
+            breakStartRaw = att.BreakStartTime?.ToString(@"hh\:mm\:ss"),
+            totalBreakSeconds = att.TotalBreakSeconds,
+            workedSeconds = workedSeconds,
             checkIn = TimeHelper.Format12(att.CheckIn),
             checkInRaw = att.CheckIn?.ToString(@"hh\:mm\:ss"),
             checkOut = TimeHelper.Format12(att.CheckOut),

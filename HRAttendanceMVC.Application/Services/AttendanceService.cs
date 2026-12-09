@@ -175,6 +175,47 @@ public class AttendanceService : IAttendanceService
         return ServiceResult<Attendance>.Ok(attendance, $"Punched in successfully at {timeStr}!");
     }
 
+    public async Task<ServiceResult<Attendance>> ToggleBreakAsync(int employeeId)
+    {
+        var now = TimeHelper.NowFrom(_timeProvider);
+        var today = now.Date;
+        var existing = await _unitOfWork.Attendances.GetByEmployeeAndDateAsync(employeeId, today);
+
+        if (existing == null || !existing.CheckIn.HasValue)
+        {
+            return ServiceResult<Attendance>.Failed("Please punch in first before taking a break.");
+        }
+
+        if (existing.CheckOut.HasValue)
+        {
+            return ServiceResult<Attendance>.Failed("You have already punched out for today.");
+        }
+
+        var nowTime = new TimeSpan(now.Hour, now.Minute, now.Second);
+        if (!existing.IsOnBreak)
+        {
+            existing.IsOnBreak = true;
+            existing.BreakStartTime = nowTime;
+            _unitOfWork.Attendances.Update(existing);
+            await _unitOfWork.SaveChangesAsync();
+
+            return ServiceResult<Attendance>.Ok(existing, $"Break started at {TimeHelper.Format12(nowTime)}. Work timer paused.");
+        }
+
+        if (existing.BreakStartTime.HasValue)
+        {
+            var breakElapsed = (int)Math.Max(0, (nowTime - existing.BreakStartTime.Value).TotalSeconds);
+            existing.TotalBreakSeconds += breakElapsed;
+        }
+
+        existing.IsOnBreak = false;
+        existing.BreakStartTime = null;
+        _unitOfWork.Attendances.Update(existing);
+        await _unitOfWork.SaveChangesAsync();
+
+        return ServiceResult<Attendance>.Ok(existing, $"Break ended at {TimeHelper.Format12(nowTime)}. Work timer resumed.");
+    }
+
     public async Task<ServiceResult<Attendance>> PunchOutAsync(int employeeId, string? remarks = null, TimeSpan? clientTime = null, string? source = null)
     {
         var now = TimeHelper.NowFrom(_timeProvider);
@@ -197,6 +238,14 @@ public class AttendanceService : IAttendanceService
             : new TimeSpan(now.Hour, now.Minute, now.Second);
         var punchSource = source ?? DomainStatusNames.SourceWebPortal;
 
+        if (existing.IsOnBreak && existing.BreakStartTime.HasValue)
+        {
+            var breakElapsed = (int)Math.Max(0, (nowTime - existing.BreakStartTime.Value).TotalSeconds);
+            existing.TotalBreakSeconds += breakElapsed;
+        }
+        existing.IsOnBreak = false;
+        existing.BreakStartTime = null;
+
         existing.CheckOut = nowTime;
         existing.CheckOutSource = punchSource;
 
@@ -217,10 +266,12 @@ public class AttendanceService : IAttendanceService
         _unitOfWork.Attendances.Update(existing);
         await _unitOfWork.SaveChangesAsync();
 
-        var worked = nowTime - existing.CheckIn.Value;
+        var netWorkedSeconds = Math.Max(0, (int)(nowTime - existing.CheckIn.Value).TotalSeconds - existing.TotalBreakSeconds);
+        var worked = TimeSpan.FromSeconds(netWorkedSeconds);
         var hours = (int)Math.Max(0, worked.TotalHours);
         var minutes = Math.Max(0, worked.Minutes);
-        var durationStr = $"{hours}h {minutes}m";
+        var seconds = Math.Max(0, worked.Seconds);
+        var durationStr = $"{hours:D2}h {minutes:D2}m {seconds:D2}s";
 
         var outTimeStr = TimeHelper.Format12(nowTime);
         return ServiceResult<Attendance>.Ok(existing, $"Punched out successfully at {outTimeStr}! Total time worked: {durationStr}.");

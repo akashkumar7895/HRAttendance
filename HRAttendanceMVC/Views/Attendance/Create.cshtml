@@ -7,6 +7,15 @@
     bool isExisting = (ViewBag.IsExistingRecord == true) || (Model.Id > 0);
     bool isPunchedIn = Model.CheckIn.HasValue;
     bool isPunchedOut = Model.CheckOut.HasValue;
+    bool isOnBreak = Model.IsOnBreak;
+    int workedSeconds = 0;
+    if (isPunchedIn)
+    {
+        var effEnd = isPunchedOut
+            ? Model.CheckOut!.Value
+            : (isOnBreak && Model.BreakStartTime.HasValue ? Model.BreakStartTime.Value : TimeHelper.Now.TimeOfDay);
+        workedSeconds = Math.Max(0, (int)(effEnd - Model.CheckIn!.Value).TotalSeconds - Model.TotalBreakSeconds);
+    }
     string checkInDisplay = TimeHelper.Format12(Model.CheckIn);
     string checkOutDisplay = TimeHelper.Format12(Model.CheckOut);
     var recentLogs = ViewBag.RecentLogs as IEnumerable<Attendance> ?? Enumerable.Empty<Attendance>();
@@ -40,8 +49,12 @@
         <div class="punch-card shadow-sm border-0 mb-4" id="punchWidgetStation" 
              data-punched-in="@(isPunchedIn ? "true" : "false")" 
              data-punched-out="@(isPunchedOut ? "true" : "false")" 
+             data-on-break="@(isOnBreak ? "true" : "false")"
              data-checkin-raw="@(Model.CheckIn?.ToString(@"hh\:mm\:ss") ?? "")" 
-             data-checkout-raw="@(Model.CheckOut?.ToString(@"hh\:mm\:ss") ?? "")">
+             data-checkout-raw="@(Model.CheckOut?.ToString(@"hh\:mm\:ss") ?? "")"
+             data-break-start-raw="@(Model.BreakStartTime?.ToString(@"hh\:mm\:ss") ?? "")"
+             data-total-break-seconds="@Model.TotalBreakSeconds"
+             data-worked-seconds="@workedSeconds">
             
             <div class="punch-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div class="d-flex align-items-center gap-2">
@@ -81,15 +94,15 @@
 
                     <!-- Live Stopwatch -->
                     <div class="col-sm-4">
-                        <div class="punch-stat-tile punch-stat-timer @(isPunchedIn && !isPunchedOut ? "active-glow" : "")" id="punchTimerTile">
+                        <div class="punch-stat-tile punch-stat-timer @(isPunchedIn && !isPunchedOut && !isOnBreak ? "active-glow" : "")" id="punchTimerTile">
                             <div class="tile-icon">
-                                <i class="fa-solid fa-stopwatch @(isPunchedIn && !isPunchedOut ? "fa-spin" : "")" id="stopwatchIcon"></i>
+                                <i class="fa-solid fa-stopwatch @(isPunchedIn && !isPunchedOut && !isOnBreak ? "fa-spin" : "")" id="stopwatchIcon"></i>
                             </div>
                             <div class="tile-content">
                                 <span class="tile-label">Live Work Timer</span>
                                 <h4 id="punchLiveTimerDisplay" class="tile-value mb-0 font-monospace text-primary">00h 00m 00s</h4>
                                 <span id="punchTimerSub" class="tile-sub text-muted">
-                                    @(isPunchedOut ? "Shift Completed" : (isPunchedIn ? "Active Working" : "Not Started"))
+                                    @(isPunchedOut ? "Shift Completed" : (isOnBreak ? "On Break (Paused)" : (isPunchedIn ? "Active Working" : "Not Started")))
                                 </span>
                             </div>
                         </div>
@@ -115,10 +128,10 @@
                     <div class="d-flex align-items-center gap-2">
                         <span class="small text-muted fw-semibold">Status:</span>
                         <span id="punchStatusBadge" class="badge rounded-pill px-3 py-2 fs-7 
-                            @(isPunchedOut ? "bg-info text-dark" : (isPunchedIn ? "bg-success text-white" : "bg-secondary text-white"))">
-                            <i id="punchStatusIcon" class="fa-solid @(isPunchedOut ? "fa-circle-check" : (isPunchedIn ? "fa-circle-play" : "fa-circle-dot")) me-1"></i>
+                            @(isPunchedOut ? "bg-info text-dark" : (isOnBreak ? "bg-warning text-dark" : (isPunchedIn ? "bg-success text-white" : "bg-secondary text-white")))">
+                            <i id="punchStatusIcon" class="fa-solid @(isPunchedOut ? "fa-circle-check" : (isOnBreak ? "fa-pause" : (isPunchedIn ? "fa-circle-play" : "fa-circle-dot"))) me-1"></i>
                             <span id="punchStatusText">
-                                @(isPunchedOut ? "Completed for Today" : (isPunchedIn ? "Punched In / Working" : "Not Punched In"))
+                                @(isPunchedOut ? "Completed for Today" : (isOnBreak ? "On Break" : (isPunchedIn ? "Punched In / Working" : "Not Punched In")))
                             </span>
                         </span>
                     </div>
@@ -129,6 +142,14 @@
                                 class="btn btn-punch-in btn-sm fw-bold px-3 py-2"
                                 style="@(isPunchedIn ? "display:none;" : "")">
                             <i class="fa-solid fa-fingerprint me-1"></i> 1-Click Punch In
+                        </button>
+
+                        <button type="button"
+                                id="btnBreakToggle"
+                                class="btn @(isOnBreak ? "btn-success" : "btn-warning text-dark") btn-sm fw-bold px-3 py-2"
+                                style="@(!isPunchedIn || isPunchedOut ? "display:none;" : "")">
+                            <i class="fa-solid @(isOnBreak ? "fa-play" : "fa-mug-hot") me-1"></i>
+                            @(isOnBreak ? "Resume Work (End Break)" : "Take Break")
                         </button>
 
                         <button type="button" 

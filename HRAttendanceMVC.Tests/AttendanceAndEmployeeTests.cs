@@ -186,7 +186,7 @@ public class AttendanceAndEmployeeTests
         await db.SaveChangesAsync();
 
         db.Attendances.AddRange(
-            new Attendance { EmployeeId = emp1.Id, AttendanceDate = new DateTime(2026, 11, 15), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 30, 0), Remarks = "InRange" },
+            new Attendance { EmployeeId = emp1.Id, AttendanceDate = new DateTime(2026, 11, 15), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 30, 0), CheckOut = new TimeSpan(18, 0, 0), TotalBreakSeconds = 1800, Remarks = "InRange" },
             new Attendance { EmployeeId = emp1.Id, AttendanceDate = new DateTime(2026, 10, 15), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 30, 0), Remarks = "OutOfRange" },
             new Attendance { EmployeeId = emp2.Id, AttendanceDate = new DateTime(2026, 11, 15), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 30, 0), Remarks = "OtherTenant" }
         );
@@ -214,6 +214,8 @@ public class AttendanceAndEmployeeTests
         Assert.Equal("text/csv; charset=utf-8", file.ContentType);
 
         var text = System.Text.Encoding.UTF8.GetString(file.FileContents);
+        Assert.Contains("Total Work", text);
+        Assert.Contains("08h 00m 00s", text);
         Assert.Contains("Riya Sen", text);
         Assert.Contains(" 15-11-2026", text);
         Assert.Contains("InRange", text);
@@ -304,6 +306,156 @@ public class AttendanceAndEmployeeTests
 
         public void SaveTempData(Microsoft.AspNetCore.Http.HttpContext context, IDictionary<string, object> values)
         { }
+    }
+
+    [Fact]
+    public async Task HrUser_CanPunchInAndOutOnDashboard_AndBothAdminAndHrSeeHistory()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var admin = TestDbFactory.CreateUser("admin.hrpunch@test.local", DomainStatusNames.RoleAdmin);
+        db.Users.Add(admin);
+        await db.SaveChangesAsync();
+
+        var hr = TestDbFactory.CreateUser("hr.punch@test.local", DomainStatusNames.RoleHR);
+        hr.Name = "Akashdeep Singh";
+        hr.OrganizationAdminId = admin.Id;
+        hr.CreatedByUserId = admin.Id;
+        db.Users.Add(hr);
+        await db.SaveChangesAsync();
+
+        var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 9, 4, 0, 0, TimeSpan.Zero));
+        var uow = new UnitOfWork(db);
+        var empService = new EmployeeService(uow);
+        var attService = new AttendanceService(uow, fakeTime);
+        var dashService = new DashboardService(uow, fakeTime);
+
+        var hrPrincipal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+        {
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, hr.Id.ToString()),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Name, hr.Name),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Email, hr.Email),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, DomainStatusNames.RoleHR),
+            new System.Security.Claims.Claim("OrgId", admin.Id.ToString())
+        }, "CookieAuth"));
+
+        // 1. HR Dashboard loads EmployeeData for Punch Station
+        var dashController = new HRAttendanceMVC.Controllers.DashboardController(dashService, empService);
+        var dashHttp = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = hrPrincipal };
+        dashController.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = dashHttp };
+
+        var dashResult = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await dashController.Index());
+        var empData = Assert.IsType<HRAttendanceMVC.Application.DTOs.EmployeeDashboardDto>(dashController.ViewBag.EmployeeData);
+        Assert.True(empData.IsFound);
+        Assert.NotNull(empData.Employee);
+        Assert.Equal(admin.Id, empData.Employee!.HrUserId);
+
+        // 2. HR Punches In & Out
+        var hrAttController = new HRAttendanceMVC.Controllers.AttendanceController(attService, empService, db, timeProvider: fakeTime);
+        var hrAttHttp = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = hrPrincipal };
+        hrAttHttp.Request.Headers["X-Requested-With"] = "XMLHttpRequest";
+        hrAttController.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = hrAttHttp };
+
+        var punchInRes = Assert.IsType<Microsoft.AspNetCore.Mvc.JsonResult>(await hrAttController.PunchIn("Working from Office", null));
+        Assert.Contains("true", System.Text.Json.JsonSerializer.Serialize(punchInRes.Value));
+
+        fakeTime.Advance(TimeSpan.FromHours(4));
+        var punchOutRes = Assert.IsType<Microsoft.AspNetCore.Mvc.JsonResult>(await hrAttController.PunchOut("Working from Office", null));
+        Assert.Contains("true", System.Text.Json.JsonSerializer.Serialize(punchOutRes.Value));
+
+        // 3. HR sees own punching in Attendance History (mine=true and full history)
+        var hrMineView = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(
+            await hrAttController.Index(null, 12, 2026, null, null, false, mine: true));
+        var hrMineList = Assert.IsAssignableFrom<IEnumerable<Attendance>>(hrMineView.Model).ToList();
+        Assert.Single(hrMineList);
+        Assert.Equal(empData.Employee.Id, hrMineList[0].EmployeeId);
+
+        // 4. Admin in same org sees HR's punching in Attendance History
+        var adminPrincipal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+        {
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, admin.Id.ToString()),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Name, admin.Name),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Email, admin.Email),
+            new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, DomainStatusNames.RoleAdmin),
+            new System.Security.Claims.Claim("OrgId", admin.Id.ToString())
+        }, "CookieAuth"));
+        var adminAttController = new HRAttendanceMVC.Controllers.AttendanceController(attService, empService, db, timeProvider: fakeTime);
+        adminAttController.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
+        {
+            HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = adminPrincipal }
+        };
+
+        var adminView = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(
+            await adminAttController.Index(null, 12, 2026, null, null));
+        var adminList = Assert.IsAssignableFrom<IEnumerable<Attendance>>(adminView.Model).ToList();
+        Assert.Contains(adminList, a => a.EmployeeId == empData.Employee.Id && a.CheckIn.HasValue && a.CheckOut.HasValue);
+    }
+
+    [Fact]
+    public async Task ToggleBreak_PausesAndResumesWorkTimer_WithoutPunchingOut()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr = TestDbFactory.CreateUser("hr.break@test.local", DomainStatusNames.RoleHR);
+        db.Users.Add(hr);
+        await db.SaveChangesAsync();
+
+        var emp = new Employee
+        {
+            EmployeeCode = "BRK01",
+            FirstName = "Rohan",
+            LastName = "Kapoor",
+            Email = "rohan.break@test.local",
+            Department = "IT",
+            Designation = "Dev",
+            JoiningDate = new DateTime(2025, 1, 1),
+            HrUserId = hr.Id
+        };
+        db.Employees.Add(emp);
+        await db.SaveChangesAsync();
+
+        // 04:00:00 UTC = 09:30:00 IST
+        var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 9, 4, 0, 0, TimeSpan.Zero));
+        var uow = new UnitOfWork(db);
+        var attService = new AttendanceService(uow, fakeTime);
+        var dashService = new DashboardService(uow, fakeTime);
+
+        var punchIn = await attService.PunchInAsync(emp.Id, "Working from Office", null, DomainStatusNames.SourceWebPortal);
+        Assert.True(punchIn.Success);
+        Assert.False(punchIn.Data!.IsOnBreak);
+        Assert.Null(punchIn.Data.CheckOut);
+
+        // Work for 2 hours, then take break at 11:30 IST
+        fakeTime.Advance(TimeSpan.FromHours(2));
+        var startBreak = await attService.ToggleBreakAsync(emp.Id);
+        Assert.True(startBreak.Success);
+        Assert.True(startBreak.Data!.IsOnBreak);
+        Assert.Null(startBreak.Data.CheckOut);
+
+        // Advance 1 hour while on break -> WorkedSeconds must stay frozen at 7200s (2h)
+        fakeTime.Advance(TimeSpan.FromHours(1));
+        var midBreakDash = await dashService.GetEmployeeDashboardSummaryAsync(emp.Email);
+        Assert.True(midBreakDash.IsOnBreak);
+        Assert.False(midBreakDash.IsPunchedOut);
+        Assert.Equal(7200, midBreakDash.WorkedSeconds);
+        Assert.Equal("02h 00m 00s", midBreakDash.FormattedWorkingDuration);
+
+        // End break at 12:30 IST -> TotalBreakSeconds = 3600s, still not punched out
+        var endBreak = await attService.ToggleBreakAsync(emp.Id);
+        Assert.True(endBreak.Success);
+        Assert.False(endBreak.Data!.IsOnBreak);
+        Assert.Null(endBreak.Data.CheckOut);
+        Assert.Equal(3600, endBreak.Data.TotalBreakSeconds);
+
+        // Work 3 more hours (total 5h net work, 1h break), then Punch Out at 15:30 IST
+        fakeTime.Advance(TimeSpan.FromHours(3));
+        var punchOut = await attService.PunchOutAsync(emp.Id, "Working from Office", null, DomainStatusNames.SourceWebPortal);
+        Assert.True(punchOut.Success);
+        Assert.False(punchOut.Data!.IsOnBreak);
+        Assert.NotNull(punchOut.Data.CheckOut);
+        Assert.Contains("05h 00m 00s", punchOut.Message);
+
+        var finalDash = await dashService.GetEmployeeDashboardSummaryAsync(emp.Email);
+        Assert.Equal(18000, finalDash.WorkedSeconds);
+        Assert.Equal("05h 00m 00s", finalDash.FormattedWorkingDuration);
     }
 
     [Fact]

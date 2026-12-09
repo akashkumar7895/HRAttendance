@@ -13,6 +13,10 @@ public class EmployeeDashboardDto
     public TimeSpan? TodayCheckOutTime { get; set; }
     public bool IsPunchedIn => TodayCheckInTime.HasValue;
     public bool IsPunchedOut => TodayCheckOutTime.HasValue;
+    public bool IsOnBreak { get; set; }
+    public TimeSpan? BreakStartTime { get; set; }
+    public int TotalBreakSeconds { get; set; }
+    public int WorkedSeconds { get; set; }
     public string? FormattedWorkingDuration { get; set; }
     public int? TodayAttendanceId { get; set; }
     public string? Remarks { get; set; }

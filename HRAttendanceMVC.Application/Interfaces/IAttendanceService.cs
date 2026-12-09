@@ -12,6 +12,7 @@ public interface IAttendanceService
     Task<ServiceResult> SetEmployeeEditPermissionAsync(int id, bool allow);
     Task<Attendance?> GetTodayAttendanceAsync(int employeeId);
     Task<ServiceResult<Attendance>> PunchInAsync(int employeeId, string? remarks = null, TimeSpan? clientTime = null, string? source = null);
+    Task<ServiceResult<Attendance>> ToggleBreakAsync(int employeeId);
     Task<ServiceResult<Attendance>> PunchOutAsync(int employeeId, string? remarks = null, TimeSpan? clientTime = null, string? source = null);
     Task<ServiceResult<Attendance>> RecordBiometricPunchAsync(string employeeCodeOrId, DateTime punchTime, string? punchType = null, string? deviceId = null, int? hrUserId = null);
     Task<IReadOnlyList<Attendance>> GetRecentLogsAsync(int? employeeId = null, int? hrUserId = null, int count = 30);

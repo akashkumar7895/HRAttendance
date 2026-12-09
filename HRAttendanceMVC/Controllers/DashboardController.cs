@@ -9,10 +9,12 @@ namespace HRAttendanceMVC.Controllers;
 public class DashboardController : Controller
 {
     private readonly IDashboardService _dashboardService;
+    private readonly IEmployeeService? _employeeService;
 
-    public DashboardController(IDashboardService dashboardService)
+    public DashboardController(IDashboardService dashboardService, IEmployeeService? employeeService = null)
     {
         _dashboardService = dashboardService;
+        _employeeService = employeeService;
     }
 
     public async Task<IActionResult> Index()
@@ -26,13 +28,25 @@ public class DashboardController : Controller
         else if (User.IsInRole("Admin") || User.IsInRole("HR"))
         {
             int? orgId = PermissionConstants.GetOrganizationScopeId(User);
+            if (User.IsInRole("HR") && _employeeService != null && !string.IsNullOrWhiteSpace(userEmail))
+            {
+                var userId = int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var uid) ? uid : 0;
+                var userName = User.FindFirst(ClaimTypes.Name)?.Value;
+                if (userId > 0)
+                {
+                    await _employeeService.EnsureEmployeeProfileForHrAsync(userId, userEmail, userName, orgId ?? userId);
+                }
+            }
+
             var summary = await _dashboardService.GetDashboardSummaryAsync(orgId);
             ViewBag.Employees = summary.ActiveEmployees;
             ViewBag.TodayPresent = summary.TodayPresent;
             ViewBag.TodayAbsent = Math.Max(0, summary.ActiveEmployees - summary.TodayPresent);
             ViewBag.PendingLeaves = summary.PendingLeaves;
             ViewBag.TotalLeaveTypes = summary.TotalLeaveTypes;
-            ViewBag.EmployeeData = null; // Punch Station is only for employees
+            ViewBag.EmployeeData = User.IsInRole("HR") && !string.IsNullOrWhiteSpace(userEmail)
+                ? await _dashboardService.GetEmployeeDashboardSummaryAsync(userEmail)
+                : null;
         }
         else if (User.IsInRole("Employee"))
         {

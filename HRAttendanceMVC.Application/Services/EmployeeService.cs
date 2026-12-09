@@ -34,6 +34,63 @@ public class EmployeeService : IEmployeeService
         return await _unitOfWork.Employees.GetByEmailAsync(email);
     }
 
+    public async Task<Employee?> EnsureEmployeeProfileForHrAsync(int hrAccountId, string email, string? fullName, int orgScopeId)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            return null;
+        }
+
+        var normalizedEmail = email.Trim();
+        var existing = await _unitOfWork.Employees.GetByEmailAsync(normalizedEmail);
+        if (existing != null)
+        {
+            return existing;
+        }
+
+        var parts = (fullName ?? string.Empty)
+            .Trim()
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        var firstName = parts.Length > 0 ? parts[0] : "HR";
+        var lastName = parts.Length > 1 ? string.Join(' ', parts.Skip(1)) : "HR";
+        if (firstName.Length > 50) firstName = firstName[..50];
+        if (lastName.Length > 50) lastName = lastName[..50];
+
+        int ownerHrUserId = orgScopeId > 0 ? orgScopeId : hrAccountId;
+        string baseCode = $"HR-{hrAccountId}";
+        if (baseCode.Length > 20) baseCode = baseCode[..20];
+
+        string employeeCode = baseCode;
+        for (int suffix = 1; suffix <= 99; suffix++)
+        {
+            if (await _unitOfWork.Employees.IsCodeUniqueAsync(employeeCode, null, ownerHrUserId))
+            {
+                break;
+            }
+            var suffixStr = $"-{suffix}";
+            var maxBaseLen = Math.Max(1, 20 - suffixStr.Length);
+            employeeCode = (baseCode.Length > maxBaseLen ? baseCode[..maxBaseLen] : baseCode) + suffixStr;
+        }
+
+        var hrEmployee = new Employee
+        {
+            EmployeeCode = employeeCode,
+            FirstName = firstName,
+            LastName = lastName,
+            Email = normalizedEmail,
+            Department = "Human Resources",
+            Designation = "HR",
+            JoiningDate = DateTime.Today,
+            IsActive = true,
+            HrUserId = ownerHrUserId
+        };
+
+        await _unitOfWork.Employees.AddAsync(hrEmployee);
+        await _unitOfWork.SaveChangesAsync();
+        return hrEmployee;
+    }
+
     public async Task<ServiceResult<Employee>> CreateEmployeeAsync(Employee employee)
     {
         if (string.IsNullOrWhiteSpace(employee.EmployeeCode))

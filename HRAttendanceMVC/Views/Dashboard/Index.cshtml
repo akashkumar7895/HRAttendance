@@ -204,15 +204,15 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
 
     
     <!-- ==============================================================
-         1-CLICK PUNCH IN / PUNCH OUT & LIVE TIMER CARD (EMPLOYEE)
+         1-CLICK PUNCH IN / PUNCH OUT & LIVE TIMER CARD (EMPLOYEE & HR)
     ============================================================== -->
     @{
         var empDto = ViewBag.EmployeeData as HRAttendanceMVC.Application.DTOs.EmployeeDashboardDto;
     }
 
-    @if (User.IsInRole("Employee") && empDto != null && empDto.IsFound)
+    @if ((User.IsInRole("Employee") || User.IsInRole("HR")) && empDto != null && empDto.IsFound)
     {
-        <section class="punch-widget-section mb-4" id="punchWidgetStation" data-punched-in="@(empDto.IsPunchedIn ? "true" : "false")" data-punched-out="@(empDto.IsPunchedOut ? "true" : "false")" data-checkin-raw="@(empDto.TodayCheckInTime?.ToString(@"hh\:mm\:ss") ?? "")" data-checkout-raw="@(empDto.TodayCheckOutTime?.ToString(@"hh\:mm\:ss") ?? "")">
+        <section class="punch-widget-section mb-4" id="punchWidgetStation" data-punched-in="@(empDto.IsPunchedIn ? "true" : "false")" data-punched-out="@(empDto.IsPunchedOut ? "true" : "false")" data-on-break="@(empDto.IsOnBreak ? "true" : "false")" data-checkin-raw="@(empDto.TodayCheckInTime?.ToString(@"hh\:mm\:ss") ?? "")" data-checkout-raw="@(empDto.TodayCheckOutTime?.ToString(@"hh\:mm\:ss") ?? "")" data-break-start-raw="@(empDto.BreakStartTime?.ToString(@"hh\:mm\:ss") ?? "")" data-total-break-seconds="@empDto.TotalBreakSeconds" data-worked-seconds="@empDto.WorkedSeconds">
             <div class="punch-card shadow-sm border-0">
                 <div class="punch-card-header d-flex flex-wrap justify-content-between align-items-center gap-3">
                     <div class="d-flex align-items-center gap-3">
@@ -262,9 +262,9 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
 
                                 <!-- Live Stopwatch / Active Duration -->
                                 <div class="col-sm-4">
-                                    <div class="punch-stat-tile punch-stat-timer @(empDto.IsPunchedIn && !empDto.IsPunchedOut ? "active-glow" : "")" id="punchTimerTile">
+                                    <div class="punch-stat-tile punch-stat-timer @(empDto.IsPunchedIn && !empDto.IsPunchedOut && !empDto.IsOnBreak ? "active-glow" : "")" id="punchTimerTile">
                                         <div class="tile-icon">
-                                            <i class="fa-solid fa-stopwatch @(empDto.IsPunchedIn && !empDto.IsPunchedOut ? "fa-spin" : "")" id="stopwatchIcon"></i>
+                                            <i class="fa-solid fa-stopwatch @(empDto.IsPunchedIn && !empDto.IsPunchedOut && !empDto.IsOnBreak ? "fa-spin" : "")" id="stopwatchIcon"></i>
                                         </div>
                                         <div class="tile-content">
                                             <span class="tile-label">Live Work Timer</span>
@@ -272,7 +272,7 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                                                 @(string.IsNullOrEmpty(empDto.FormattedWorkingDuration) ? "00h 00m 00s" : empDto.FormattedWorkingDuration)
                                             </h4>
                                             <span id="punchTimerSub" class="tile-sub text-muted">
-                                                @(empDto.IsPunchedOut ? "Shift Completed" : (empDto.IsPunchedIn ? "Active Working" : "Not Started"))
+                                                @(empDto.IsPunchedOut ? "Shift Completed" : (empDto.IsOnBreak ? "On Break (Paused)" : (empDto.IsPunchedIn ? "Active Working" : "Not Started")))
                                             </span>
                                         </div>
                                     </div>
@@ -299,10 +299,10 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                             <div class="mt-3 d-flex flex-wrap align-items-center gap-2">
                                 <span class="small text-muted fw-semibold">Today's Status:</span>
                                 <span id="punchStatusBadge" class="badge rounded-pill px-3 py-2 fs-7 
-                                    @(empDto.IsPunchedOut ? "bg-info text-dark" : (empDto.IsPunchedIn ? "bg-success text-white" : "bg-secondary text-white"))">
-                                    <i id="punchStatusIcon" class="fa-solid @(empDto.IsPunchedOut ? "fa-circle-check" : (empDto.IsPunchedIn ? "fa-circle-play" : "fa-circle-dot")) me-1"></i>
+                                    @(empDto.IsPunchedOut ? "bg-info text-dark" : (empDto.IsOnBreak ? "bg-warning text-dark" : (empDto.IsPunchedIn ? "bg-success text-white" : "bg-secondary text-white")))">
+                                    <i id="punchStatusIcon" class="fa-solid @(empDto.IsPunchedOut ? "fa-circle-check" : (empDto.IsOnBreak ? "fa-pause" : (empDto.IsPunchedIn ? "fa-circle-play" : "fa-circle-dot"))) me-1"></i>
                                     <span id="punchStatusText">
-                                        @(empDto.IsPunchedOut ? "Completed for Today" : (empDto.IsPunchedIn ? "Punched In / Working" : "Not Punched In"))
+                                        @(empDto.IsPunchedOut ? "Completed for Today" : (empDto.IsOnBreak ? "On Break" : (empDto.IsPunchedIn ? "Punched In / Working" : "Not Punched In")))
                                     </span>
                                 </span>
 
@@ -347,6 +347,15 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                                             <i class="fa-solid fa-fingerprint fs-4 me-2"></i> 1-Click Punch In
                                         </button>
 
+                                        <!-- Break / Resume Work Button -->
+                                        <button type="button"
+                                                id="btnBreakToggle"
+                                                class="btn @(empDto.IsOnBreak ? "btn-success" : "btn-warning text-dark") btn-lg fw-bold shadow-sm"
+                                                style="@(!empDto.IsPunchedIn || empDto.IsPunchedOut ? "display:none;" : "")">
+                                            <i class="fa-solid @(empDto.IsOnBreak ? "fa-play" : "fa-mug-hot") fs-5 me-2"></i>
+                                            @(empDto.IsOnBreak ? "Resume Work (End Break)" : "Take Break")
+                                        </button>
+
                                         <!-- Punch Out Button -->
                                         <button type="button" 
                                                 id="btnPunchOut" 
@@ -371,7 +380,7 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                                     <span class="text-muted x-small">
                                         <i class="fa-solid fa-shield-halved text-success me-1"></i> Real-time server sync
                                     </span>
-                                    <a asp-controller="Attendance" asp-action="Index" class="x-small text-decoration-none fw-semibold text-purple">
+                                    <a asp-controller="Attendance" asp-action="Index" asp-route-mine="@(User.IsInRole("HR") ? "true" : null)" class="x-small text-decoration-none fw-semibold text-purple">
                                         My Attendance History &rarr;
                                     </a>
                                 </div>

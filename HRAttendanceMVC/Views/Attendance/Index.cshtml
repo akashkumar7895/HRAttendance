@@ -298,6 +298,7 @@
                         <th>Status</th>
                         <th>Check In</th>
                         <th>Check Out</th>
+                        <th>Total Work</th>
                         <th>Source</th>
                         <th>Remarks</th>
                         <th class="attendance-action-cell">Action</th>
@@ -370,9 +371,41 @@
                                         </span>
                                         @if (x.CheckIn.HasValue)
                                         {
-                                            var diff = x.CheckOut.Value - x.CheckIn.Value;
+                                            var checkOutNetSeconds = Math.Max(0, (int)(x.CheckOut.Value - x.CheckIn.Value).TotalSeconds - x.TotalBreakSeconds);
+                                            var diff = TimeSpan.FromSeconds(checkOutNetSeconds);
                                             <div class="text-muted small mt-1" style="font-size: 11px;">
                                                 <i class="fa-regular fa-clock me-1 text-primary"></i>@((int)diff.TotalHours)h @(diff.Minutes)m
+                                            </div>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted small">-</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (x.CheckIn.HasValue && (x.CheckOut.HasValue || x.AttendanceDate.Date == istToday))
+                                    {
+                                        var effEnd = x.CheckOut.HasValue
+                                            ? x.CheckOut.Value
+                                            : (x.IsOnBreak && x.BreakStartTime.HasValue ? x.BreakStartTime.Value : serverNow.TimeOfDay);
+                                        var netWorkSeconds = Math.Max(0, (int)(effEnd - x.CheckIn.Value).TotalSeconds - x.TotalBreakSeconds);
+                                        var netWorkSpan = TimeSpan.FromSeconds(netWorkSeconds);
+                                        var totalWorkText = $"{(int)netWorkSpan.TotalHours:D2}h {netWorkSpan.Minutes:D2}m {netWorkSpan.Seconds:D2}s";
+                                        <span class="badge bg-light text-primary border font-monospace px-2 py-1">
+                                            <i class="fa-regular fa-clock me-1"></i>@totalWorkText
+                                        </span>
+                                        @if (!x.CheckOut.HasValue)
+                                        {
+                                            <div class="text-muted mt-1" style="font-size: 10px;">
+                                                @(x.IsOnBreak ? "On Break (Paused)" : "Working")
+                                            </div>
+                                        }
+                                        @if (x.TotalBreakSeconds > 0)
+                                        {
+                                            var brkSpan = TimeSpan.FromSeconds(x.TotalBreakSeconds);
+                                            <div class="text-muted mt-1" style="font-size: 10px;">
+                                                Break: @((int)brkSpan.TotalHours > 0 ? $"{(int)brkSpan.TotalHours}h " : "")@(brkSpan.Minutes)m @(brkSpan.Seconds)s
                                             </div>
                                         }
                                     }

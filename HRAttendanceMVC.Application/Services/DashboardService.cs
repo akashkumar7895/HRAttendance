@@ -50,9 +50,11 @@ public class DashboardService : IDashboardService
         var leaveRequests = await _unitOfWork.LeaveRequests.GetByEmployeeIdWithDetailsAsync(emp.Id);
 
         string? workDuration = null;
+        int workedSeconds = 0;
         if (todayAtt?.CheckIn.HasValue == true && todayAtt?.CheckOut.HasValue == true)
         {
-            var diff = todayAtt.CheckOut.Value - todayAtt.CheckIn.Value;
+            workedSeconds = Math.Max(0, (int)(todayAtt.CheckOut.Value - todayAtt.CheckIn.Value).TotalSeconds - todayAtt.TotalBreakSeconds);
+            var diff = TimeSpan.FromSeconds(workedSeconds);
             var h = (int)Math.Max(0, diff.TotalHours);
             var m = Math.Max(0, diff.Minutes);
             var s = Math.Max(0, diff.Seconds);
@@ -60,19 +62,15 @@ public class DashboardService : IDashboardService
         }
         else if (todayAtt?.CheckIn.HasValue == true)
         {
-            var nowTime = now.TimeOfDay;
-            if (nowTime > todayAtt.CheckIn.Value)
-            {
-                var diff = nowTime - todayAtt.CheckIn.Value;
-                var h = (int)diff.TotalHours;
-                var m = diff.Minutes;
-                var s = diff.Seconds;
-                workDuration = $"{h:D2}h {m:D2}m {s:D2}s";
-            }
-            else
-            {
-                workDuration = "00h 00m 00s";
-            }
+            var effectiveEnd = todayAtt.IsOnBreak && todayAtt.BreakStartTime.HasValue
+                ? todayAtt.BreakStartTime.Value
+                : now.TimeOfDay;
+            workedSeconds = Math.Max(0, (int)(effectiveEnd - todayAtt.CheckIn.Value).TotalSeconds - todayAtt.TotalBreakSeconds);
+            var diff = TimeSpan.FromSeconds(workedSeconds);
+            var h = (int)diff.TotalHours;
+            var m = diff.Minutes;
+            var s = diff.Seconds;
+            workDuration = $"{h:D2}h {m:D2}m {s:D2}s";
         }
 
         return new EmployeeDashboardDto
@@ -85,6 +83,10 @@ public class DashboardService : IDashboardService
             TodayCheckOut = TimeHelper.Format12(todayAtt?.CheckOut),
             TodayCheckInTime = todayAtt?.CheckIn,
             TodayCheckOutTime = todayAtt?.CheckOut,
+            IsOnBreak = todayAtt?.IsOnBreak ?? false,
+            BreakStartTime = todayAtt?.BreakStartTime,
+            TotalBreakSeconds = todayAtt?.TotalBreakSeconds ?? 0,
+            WorkedSeconds = workedSeconds,
             FormattedWorkingDuration = workDuration,
             Remarks = todayAtt?.Remarks,
             TotalPresentDays = attendances.Count(x => x.Status == DomainStatusNames.AttendancePresent),

@@ -55,7 +55,10 @@
         <div class="col-md-6 mb-3"><label asp-for="JoiningDate"></label><input asp-for="JoiningDate" type="date" class="form-control" /><span asp-validation-for="JoiningDate" class="text-danger"></span></div>
         <div class="col-md-6 mb-3 form-check ms-2"><input asp-for="IsActive" class="form-check-input" /><label asp-for="IsActive" class="form-check-label"></label></div>
     </div>
-    <button class="btn btn-primary mb-2">Save</button> <a class="btn btn-secondary" asp-action="Index">Back</a>
+    <div class="d-flex flex-wrap gap-2">
+        <button type="submit" class="btn btn-primary">Save</button>
+        <a class="btn btn-secondary" asp-action="Index">Back</a>
+    </div>
 </form>
 @section Scripts {
 <partial name="_ValidationScriptsPartial" />

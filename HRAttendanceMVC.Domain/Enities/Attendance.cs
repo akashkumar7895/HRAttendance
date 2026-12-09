@@ -44,6 +44,12 @@ public class Attendance
 
     public DateTime? EmployeeEditedAt { get; set; }
 
+    public bool IsOnBreak { get; set; } = false;
+
+    public TimeSpan? BreakStartTime { get; set; }
+
+    public int TotalBreakSeconds { get; set; } = 0;
+
     [Timestamp]
     public byte[]? RowVersion { get; set; }
 }

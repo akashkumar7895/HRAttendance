@@ -15,6 +15,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const stopwatchIcon = document.getElementById('stopwatchIcon');
     const timerSub = document.getElementById('punchTimerSub');
     const btnPunchIn = document.getElementById('btnPunchIn');
+    const btnBreakToggle = document.getElementById('btnBreakToggle');
     const btnPunchOut = document.getElementById('btnPunchOut');
     const completedBanner = document.getElementById('punchCompletedBanner');
     const statusBadge = document.getElementById('punchStatusBadge');
@@ -29,8 +30,14 @@ document.addEventListener('DOMContentLoaded', function () {
     // --- State ---
     let isPunchedIn = station.getAttribute('data-punched-in') === 'true';
     let isPunchedOut = station.getAttribute('data-punched-out') === 'true';
+    let isOnBreak = station.getAttribute('data-on-break') === 'true';
     let checkInTimeRaw = station.getAttribute('data-checkin-raw') || '';
     let checkOutTimeRaw = station.getAttribute('data-checkout-raw') || '';
+    let anchorWorkedSeconds = parseInt(station.getAttribute('data-worked-seconds') || '', 10);
+    if (Number.isNaN(anchorWorkedSeconds)) {
+        anchorWorkedSeconds = null;
+    }
+    let localAnchorMs = Date.now();
     let timerInterval = null;
 
     // --- Live Digital Clock ---
@@ -78,25 +85,61 @@ document.addEventListener('DOMContentLoaded', function () {
         return d;
     }
 
+    function syncBreakButtonUI() {
+        if (!btnBreakToggle) return;
+        btnBreakToggle.style.display = (isPunchedIn && !isPunchedOut) ? 'inline-block' : 'none';
+        btnBreakToggle.disabled = false;
+        if (isOnBreak) {
+            btnBreakToggle.classList.remove('btn-warning', 'text-dark');
+            btnBreakToggle.classList.add('btn-success');
+            btnBreakToggle.innerHTML = '<i class="fa-solid fa-play me-2"></i> Resume Work (End Break)';
+        } else {
+            btnBreakToggle.classList.remove('btn-success');
+            btnBreakToggle.classList.add('btn-warning', 'text-dark');
+            btnBreakToggle.innerHTML = '<i class="fa-solid fa-mug-hot me-2"></i> Take Break';
+        }
+    }
+
     function updateStopwatch() {
         if (!timerDisplay) return;
 
-        if (isPunchedOut && checkInTimeRaw && checkOutTimeRaw) {
-            const inD = parseTodayTime(checkInTimeRaw);
-            const outD = parseTodayTime(checkOutTimeRaw);
-            if (inD && outD) {
-                const diff = Math.max(0, Math.floor((outD.getTime() - inD.getTime()) / 1000));
-                timerDisplay.textContent = formatDuration(diff);
+        if (isPunchedOut) {
+            if (anchorWorkedSeconds !== null) {
+                timerDisplay.textContent = formatDuration(anchorWorkedSeconds);
+                return;
+            }
+            if (checkInTimeRaw && checkOutTimeRaw) {
+                const inD = parseTodayTime(checkInTimeRaw);
+                const outD = parseTodayTime(checkOutTimeRaw);
+                if (inD && outD) {
+                    const diff = Math.max(0, Math.floor((outD.getTime() - inD.getTime()) / 1000));
+                    timerDisplay.textContent = formatDuration(diff);
+                }
             }
             return;
         }
 
-        if (isPunchedIn && !isPunchedOut && checkInTimeRaw) {
-            const inD = parseTodayTime(checkInTimeRaw);
-            if (inD) {
-                const now = new Date();
-                const diff = Math.max(0, Math.floor((now.getTime() - inD.getTime()) / 1000));
-                timerDisplay.textContent = formatDuration(diff);
+        if (isPunchedIn && !isPunchedOut) {
+            if (isOnBreak) {
+                if (anchorWorkedSeconds !== null) {
+                    timerDisplay.textContent = formatDuration(anchorWorkedSeconds);
+                }
+                return;
+            }
+
+            if (anchorWorkedSeconds !== null) {
+                const elapsed = anchorWorkedSeconds + Math.max(0, Math.floor((Date.now() - localAnchorMs) / 1000));
+                timerDisplay.textContent = formatDuration(elapsed);
+                return;
+            }
+
+            if (checkInTimeRaw) {
+                const inD = parseTodayTime(checkInTimeRaw);
+                if (inD) {
+                    const now = new Date();
+                    const diff = Math.max(0, Math.floor((now.getTime() - inD.getTime()) / 1000));
+                    timerDisplay.textContent = formatDuration(diff);
+                }
             }
         } else if (!isPunchedIn) {
             timerDisplay.textContent = "00h 00m 00s";
@@ -118,8 +161,11 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // Initialize stopwatch based on current state
-    if (isPunchedIn && !isPunchedOut) {
+    syncBreakButtonUI();
+    if (isPunchedIn && !isPunchedOut && !isOnBreak) {
         startStopwatch();
+    } else if (isPunchedIn && !isPunchedOut && isOnBreak) {
+        stopStopwatch();
     } else if (isPunchedOut) {
         updateStopwatch();
     }
@@ -168,11 +214,15 @@ document.addEventListener('DOMContentLoaded', function () {
         if (data.found) {
             isPunchedIn = Boolean(data.isPunchedIn);
             isPunchedOut = Boolean(data.isPunchedOut);
+            isOnBreak = Boolean(data.isOnBreak);
             checkInTimeRaw = data.checkInRaw || '';
             checkOutTimeRaw = data.checkOutRaw || '';
+            anchorWorkedSeconds = typeof data.workedSeconds === 'number' ? data.workedSeconds : null;
+            localAnchorMs = Date.now();
 
             station.setAttribute('data-punched-in', isPunchedIn ? 'true' : 'false');
             station.setAttribute('data-punched-out', isPunchedOut ? 'true' : 'false');
+            station.setAttribute('data-on-break', isOnBreak ? 'true' : 'false');
             station.setAttribute('data-checkin-raw', checkInTimeRaw);
             station.setAttribute('data-checkout-raw', checkOutTimeRaw);
 
@@ -180,6 +230,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (punchOutDisplay) punchOutDisplay.textContent = data.checkOutDisplay || '--:--';
 
             if (btnPunchIn) btnPunchIn.style.display = isPunchedIn ? 'none' : 'inline-block';
+            syncBreakButtonUI();
             if (btnPunchOut) {
                 btnPunchOut.style.display = (isPunchedIn && !isPunchedOut) ? 'inline-block' : 'none';
                 btnPunchOut.disabled = false;
@@ -191,6 +242,8 @@ document.addEventListener('DOMContentLoaded', function () {
             if (statusBadge) {
                 if (isPunchedOut) {
                     statusBadge.className = 'badge rounded-pill px-3 py-2 fs-7 bg-info text-dark';
+                } else if (isOnBreak) {
+                    statusBadge.className = 'badge rounded-pill px-3 py-2 fs-7 bg-warning text-dark';
                 } else if (isPunchedIn) {
                     statusBadge.className = 'badge rounded-pill px-3 py-2 fs-7 bg-success text-white';
                 } else {
@@ -199,35 +252,40 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             if (statusText) {
                 if (isPunchedOut) statusText.textContent = 'Completed for Today';
+                else if (isOnBreak) statusText.textContent = 'On Break';
                 else if (isPunchedIn) statusText.textContent = 'Punched In / Working';
                 else statusText.textContent = data.status || 'Not Punched In';
             }
             if (statusIcon) {
                 if (isPunchedOut) statusIcon.className = 'fa-solid fa-circle-check me-1';
+                else if (isOnBreak) statusIcon.className = 'fa-solid fa-pause me-1';
                 else if (isPunchedIn) statusIcon.className = 'fa-solid fa-circle-play me-1';
                 else statusIcon.className = 'fa-solid fa-circle-dot me-1';
             }
 
             if (timerTile) {
-                if (isPunchedIn && !isPunchedOut) timerTile.classList.add('active-glow');
+                if (isPunchedIn && !isPunchedOut && !isOnBreak) timerTile.classList.add('active-glow');
                 else timerTile.classList.remove('active-glow');
             }
             if (stopwatchIcon) {
-                if (isPunchedIn && !isPunchedOut) stopwatchIcon.classList.add('fa-spin');
+                if (isPunchedIn && !isPunchedOut && !isOnBreak) stopwatchIcon.classList.add('fa-spin');
                 else stopwatchIcon.classList.remove('fa-spin');
             }
             if (timerSub) {
                 if (isPunchedOut) timerSub.textContent = 'Shift Completed';
+                else if (isOnBreak) timerSub.textContent = 'On Break (Paused)';
                 else if (isPunchedIn) timerSub.textContent = 'Active Working';
                 else timerSub.textContent = 'Not Started';
             }
 
-            if (isPunchedIn && !isPunchedOut) {
+            if (isPunchedIn && !isPunchedOut && !isOnBreak) {
                 startStopwatch();
+            } else if (isPunchedIn && !isPunchedOut && isOnBreak) {
+                stopStopwatch();
             } else if (isPunchedOut) {
                 stopStopwatch();
-                if (timerDisplay) {
-                    timerDisplay.textContent = data.duration || timerDisplay.textContent;
+                if (data.duration && timerDisplay) {
+                    timerDisplay.textContent = data.duration;
                 }
             } else {
                 stopStopwatch();
@@ -237,11 +295,15 @@ document.addEventListener('DOMContentLoaded', function () {
             // Record not found - Reset to blank state cleanly
             isPunchedIn = false;
             isPunchedOut = false;
+            isOnBreak = false;
             checkInTimeRaw = '';
             checkOutTimeRaw = '';
+            anchorWorkedSeconds = null;
+            localAnchorMs = Date.now();
 
             station.setAttribute('data-punched-in', 'false');
             station.setAttribute('data-punched-out', 'false');
+            station.setAttribute('data-on-break', 'false');
             station.setAttribute('data-checkin-raw', '');
             station.setAttribute('data-checkout-raw', '');
 
@@ -252,6 +314,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 btnPunchIn.style.display = 'inline-block';
                 btnPunchIn.disabled = false;
             }
+            syncBreakButtonUI();
             if (btnPunchOut) btnPunchOut.style.display = 'none';
             if (completedBanner) completedBanner.style.setProperty('display', 'none', 'important');
 
@@ -309,6 +372,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (data.success) {
                     isPunchedIn = true;
                     isPunchedOut = false;
+                    isOnBreak = false;
+                    anchorWorkedSeconds = 0;
+                    localAnchorMs = Date.now();
                     checkInTimeRaw = data.checkInRaw || clientTime24;
 
                     const liveCheckInFormatted = data.checkIn || clientTime12;
@@ -325,6 +391,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     }
 
                     btnPunchIn.style.display = 'none';
+                    syncBreakButtonUI();
                     if (btnPunchOut) {
                         btnPunchOut.style.display = 'inline-block';
                         btnPunchOut.disabled = false;
@@ -357,6 +424,74 @@ document.addEventListener('DOMContentLoaded', function () {
                 btnPunchIn.disabled = false;
                 btnPunchIn.innerHTML = originalHtml;
                 showNotification('Network error occurred while punching in.', false);
+            }
+        });
+    }
+
+    // --- Take Break / Resume Work Action (Pauses/Resumes timer without Punch Out) ---
+    if (btnBreakToggle) {
+        btnBreakToggle.addEventListener('click', async function () {
+            btnBreakToggle.disabled = true;
+            const previousHtml = btnBreakToggle.innerHTML;
+            btnBreakToggle.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-2"></i> Updating...';
+
+            try {
+                const formData = new URLSearchParams();
+                formData.append('__RequestVerificationToken', getVerificationToken());
+
+                const empSelect = document.getElementById('selectEmployeeId');
+                if (empSelect && empSelect.value) {
+                    formData.append('employeeId', empSelect.value);
+                }
+
+                const response = await fetch('/Attendance/ToggleBreak', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: formData.toString()
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    isOnBreak = Boolean(data.isOnBreak);
+                    anchorWorkedSeconds = typeof data.workedSeconds === 'number' ? data.workedSeconds : anchorWorkedSeconds;
+                    localAnchorMs = Date.now();
+
+                    station.setAttribute('data-on-break', isOnBreak ? 'true' : 'false');
+                    syncBreakButtonUI();
+
+                    if (isOnBreak) {
+                        if (statusBadge) statusBadge.className = 'badge rounded-pill px-3 py-2 fs-7 bg-warning text-dark';
+                        if (statusText) statusText.textContent = 'On Break';
+                        if (statusIcon) statusIcon.className = 'fa-solid fa-pause me-1';
+                        if (timerTile) timerTile.classList.remove('active-glow');
+                        if (stopwatchIcon) stopwatchIcon.classList.remove('fa-spin');
+                        if (timerSub) timerSub.textContent = 'On Break (Paused)';
+                        stopStopwatch();
+                    } else {
+                        if (statusBadge) statusBadge.className = 'badge rounded-pill px-3 py-2 fs-7 bg-success text-white';
+                        if (statusText) statusText.textContent = 'Punched In / Working';
+                        if (statusIcon) statusIcon.className = 'fa-solid fa-circle-play me-1';
+                        if (timerTile) timerTile.classList.add('active-glow');
+                        if (stopwatchIcon) stopwatchIcon.classList.add('fa-spin');
+                        if (timerSub) timerSub.textContent = 'Active Working';
+                        startStopwatch();
+                    }
+
+                    showNotification(data.message || (isOnBreak ? 'Break started.' : 'Work resumed.'), true);
+                } else {
+                    btnBreakToggle.disabled = false;
+                    btnBreakToggle.innerHTML = previousHtml;
+                    showNotification(data.message || 'Could not update break status.', false);
+                }
+            } catch (err) {
+                console.error('Break toggle error:', err);
+                btnBreakToggle.disabled = false;
+                btnBreakToggle.innerHTML = previousHtml;
+                showNotification('Network error occurred while updating break.', false);
             }
         });
     }
@@ -405,6 +540,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
                 if (data.success) {
                     isPunchedOut = true;
+                    isOnBreak = false;
+                    anchorWorkedSeconds = typeof data.workedSeconds === 'number' ? data.workedSeconds : anchorWorkedSeconds;
                     checkOutTimeRaw = data.checkOutRaw || clientTime24;
 
                     const liveCheckOutFormatted = data.checkOut || clientTime12;
@@ -420,6 +557,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         checkOutPreview.textContent = liveCheckOutFormatted;
                     }
 
+                    if (btnBreakToggle) btnBreakToggle.style.display = 'none';
                     btnPunchOut.style.display = 'none';
                     if (completedBanner) completedBanner.style.setProperty('display', 'flex', 'important');
 

@@ -36,6 +36,9 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                     b.Property<DateTime>("AttendanceDate")
                         .HasColumnType("datetime2");
 
+                    b.Property<TimeSpan?>("BreakStartTime")
+                        .HasColumnType("time");
+
                     b.Property<TimeSpan?>("CheckIn")
                         .HasColumnType("time");
 
@@ -63,6 +66,9 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                     b.Property<bool>("IsEditedByEmployee")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsOnBreak")
+                        .HasColumnType("bit");
+
                     b.Property<string>("PunchSource")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
@@ -80,6 +86,9 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("TotalBreakSeconds")
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 
