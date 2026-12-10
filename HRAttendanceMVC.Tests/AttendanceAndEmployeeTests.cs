@@ -1048,13 +1048,7 @@ public class AttendanceAndEmployeeTests
         controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = http };
         controller.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(http, new NoOpTempDataProvider());
 
-        // 1. HR Delete on employee with history fails cleanly and preserves employee + records
-        var deleteRes = await controller.Delete(empToArchive.Id);
-        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(deleteRes);
-        Assert.Contains("Deactivate / Archive", controller.TempData["Error"]?.ToString());
-        Assert.NotNull(await db.Employees.FindAsync(empToArchive.Id));
-
-        // 2. Deactivate hides employee from Active List, shows in Archived tab, rotates SecurityStamp, and keeps all history
+        // 1. Deactivate hides employee from Active List, shows in Archived tab, rotates SecurityStamp, and keeps all history
         var deactivateRes = await controller.Deactivate(empToArchive.Id);
         Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(deactivateRes);
         Assert.False((await db.Employees.FindAsync(empToArchive.Id))!.IsActive);
@@ -1074,7 +1068,7 @@ public class AttendanceAndEmployeeTests
         Assert.True(db.LeaveRequests.Any(l => l.EmployeeId == empToArchive.Id));
         Assert.True(db.Payrolls.Any(p => p.EmployeeId == empToArchive.Id));
 
-        // 3. Activate restores employee back into Active List
+        // 2. Activate restores employee back into Active List
         var activateRes = await controller.Activate(empToArchive.Id);
         Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(activateRes);
         Assert.True((await db.Employees.FindAsync(empToArchive.Id))!.IsActive);
@@ -1082,6 +1076,14 @@ public class AttendanceAndEmployeeTests
         var restoredActiveListResult = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Index());
         var restoredActiveList = Assert.IsAssignableFrom<IEnumerable<Employee>>(restoredActiveListResult.Model).ToList();
         Assert.Equal(2, restoredActiveList.Count);
+
+        // 3. HR Delete removes employee and linked records cleanly
+        var deleteRes = await controller.Delete(empToArchive.Id);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(deleteRes);
+        Assert.Null(await db.Employees.FindAsync(empToArchive.Id));
+        Assert.False(db.Attendances.Any(a => a.EmployeeId == empToArchive.Id));
+        Assert.False(db.LeaveRequests.Any(l => l.EmployeeId == empToArchive.Id));
+        Assert.False(db.Payrolls.Any(p => p.EmployeeId == empToArchive.Id));
     }
 
     private static HRAttendanceMVC.Controllers.AttendanceController CreateAttendanceController(

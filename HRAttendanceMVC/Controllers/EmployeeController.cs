@@ -239,13 +239,11 @@ public class EmployeeController : Controller
         ServiceResult result;
         try
         {
-            result = IsAdminOrSuperAdmin
-                ? await _employeeService.ForceDeleteEmployeeAsync(id)
-                : await _employeeService.DeleteEmployeeAsync(id);
+            result = await _employeeService.ForceDeleteEmployeeAsync(id);
         }
         catch (Exception)
         {
-            result = ServiceResult.Failed("Unable to delete employee because linked records exist. Please use Deactivate / Archive instead to keep historical data safe.");
+            result = ServiceResult.Failed("Unable to delete employee due to database constraints. Please use Deactivate / Archive instead.");
         }
 
         if (!result.Success)
@@ -254,6 +252,8 @@ public class EmployeeController : Controller
         }
         else
         {
+            await InvalidateLinkedEmployeeSessionAsync(employee.Email);
+
             await _auditLogService.LogAsync(
                 "EmployeeDeleted",
                 userId: CurrentActorUserId > 0 ? CurrentActorUserId : null,

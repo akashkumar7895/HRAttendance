@@ -162,6 +162,18 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                     </a>
                 }
 
+                @if (User.IsInRole("Admin") || User.IsInRole("HR"))
+                {
+                    <a asp-controller="BiometricLive"
+                       asp-action="Index"
+                       class="primary-action">
+
+                        <i class="fa-solid fa-fingerprint"></i>
+                        Biometric Live Data
+
+                    </a>
+                }
+
                 @if ((User.IsInRole("Admin") || User.IsInRole("HR")) && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees))
                 {
                     <a asp-controller="Employee"
@@ -697,6 +709,24 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                         <div>
                             <h4>Employee Logins</h4>
                             <p>Create &amp; manage employee accounts</p>
+                        </div>
+
+                    </a>
+                }
+
+                @if (User.IsInRole("Admin") || User.IsInRole("HR"))
+                {
+                    <a asp-controller="BiometricLive"
+                       asp-action="Index"
+                       class="quick-card">
+
+                        <div class="quick-card-icon">
+                            <i class="fa-solid fa-fingerprint"></i>
+                        </div>
+
+                        <div>
+                            <h4>Biometric Live Data</h4>
+                            <p>Connect biometric machine &amp; view live punches</p>
                         </div>
 
                     </a>

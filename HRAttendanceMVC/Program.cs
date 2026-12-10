@@ -8,6 +8,7 @@ using HRAttendanceMVC.Domain.Helpers;
 using HRAttendanceMVC.Infrastructure.Data;
 using HRAttendanceMVC.Infrastructure.Repositories;
 using HRAttendanceMVC.Middleware;
+using HRAttendanceMVC.Services.Biometric;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
@@ -200,6 +201,10 @@ builder.Services.AddScoped<ISystemSettingService, SystemSettingService>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
 builder.Services.AddScoped<IHrInvitationService, HrInvitationService>();
 
+// Biometric Live Sync Services
+builder.Services.AddSingleton<BiometricLiveService>();
+builder.Services.AddHostedService<BiometricLanSyncHostedService>();
+
 var app = builder.Build();
 
 if (!app.Environment.IsDevelopment())
@@ -214,6 +219,108 @@ app.UseRouting();
 
 app.UseMiddleware<RequestTimingMiddleware>();
 app.UseRateLimiter();
+app.UseWebSockets();
+app.Use(async (context, next) =>
+{
+    if (context.WebSockets.IsWebSocketRequest)
+    {
+        var bioService = context.RequestServices.GetRequiredService<BiometricLiveService>();
+        var remoteIp = (context.Connection.RemoteIpAddress?.ToString() ?? "").Replace("::ffff:", "");
+        using var ws = await context.WebSockets.AcceptWebSocketAsync();
+        bioService.LogPacket("WebSocket Machine", $"Connected on HTTP port from {remoteIp}");
+        var buffer = new byte[64 * 1024];
+        string connSn = "";
+
+        while (ws.State == System.Net.WebSockets.WebSocketState.Open)
+        {
+            var msgStream = new MemoryStream();
+            System.Net.WebSockets.WebSocketReceiveResult result;
+            do
+            {
+                result = await ws.ReceiveAsync(buffer, context.RequestAborted);
+                if (result.MessageType == System.Net.WebSockets.WebSocketMessageType.Close)
+                {
+                    await ws.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.NormalClosure, "Closing", context.RequestAborted);
+                    return;
+                }
+                msgStream.Write(buffer, 0, result.Count);
+            }
+            while (!result.EndOfMessage);
+
+            var text = System.Text.Encoding.UTF8.GetString(msgStream.ToArray());
+            if (string.IsNullOrWhiteSpace(text)) continue;
+
+            bioService.LogPacket("WebSocket Data", $"From {remoteIp}", text);
+            string replyJson = System.Text.Json.JsonSerializer.Serialize(new { ret = "ok", result = false });
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(text);
+                var root = doc.RootElement;
+                if (root.TryGetProperty("sn", out var snEl)) connSn = snEl.ToString();
+                var cmd = root.TryGetProperty("cmd", out var cmdEl) ? cmdEl.ToString()
+                    : (root.TryGetProperty("request_code", out var rcEl) ? rcEl.ToString() : "");
+                var tok = root.TryGetProperty("token", out var tokEl) ? tokEl.ToString() : "";
+
+                var (orgId, authMachine) = await bioService.FindMachineAcrossAllOrgsAsync(connSn, tok);
+                var nowStr = TimeHelper.Now.ToString("yyyy-MM-dd HH:mm:ss");
+
+                if (cmd == "reg")
+                {
+                    if (authMachine == null)
+                    {
+                        bioService.RecordPendingDevice(connSn, remoteIp, "Realtime WebSocket");
+                        bioService.LogPacket("Blocked WS Register", $"Unregistered SN={(string.IsNullOrEmpty(connSn) ? "empty" : connSn)} from {remoteIp}");
+                        replyJson = System.Text.Json.JsonSerializer.Serialize(new { ret = "reg", result = false, reason = "Register machine in Setup first" });
+                    }
+                    else
+                    {
+                        await bioService.MarkAdmsHeartbeatAsync(orgId, connSn);
+                        replyJson = System.Text.Json.JsonSerializer.Serialize(new { ret = "reg", result = true, cloudtime = nowStr });
+                    }
+                }
+                else if (cmd is "sendlog" or "realtime_glog")
+                {
+                    var items = BiometricLiveService.ParseFlexiblePayload(text, connSn, remoteIp, "WebSocket Machine", tok);
+                    if (authMachine != null && orgId > 0)
+                    {
+                        var saved = await bioService.SaveIncomingPunchesAsync(orgId, items, connSn, tok, remoteIp, app.Services);
+                        replyJson = System.Text.Json.JsonSerializer.Serialize(new { ret = cmd, result = saved.Blocked == 0, count = saved.Added, cloudtime = nowStr });
+                    }
+                    else
+                    {
+                        bioService.RecordPendingDevice(connSn, remoteIp, "Realtime WebSocket");
+                        replyJson = System.Text.Json.JsonSerializer.Serialize(new { ret = cmd, result = false, count = 0, cloudtime = nowStr });
+                    }
+                }
+                else
+                {
+                    var items = BiometricLiveService.ParseFlexiblePayload(text, connSn, remoteIp, "WebSocket Machine", tok);
+                    if (items.Count > 0 && authMachine != null && orgId > 0)
+                    {
+                        await bioService.SaveIncomingPunchesAsync(orgId, items, connSn, tok, remoteIp, app.Services);
+                    }
+                    replyJson = System.Text.Json.JsonSerializer.Serialize(new { ret = string.IsNullOrEmpty(cmd) ? "ok" : cmd, result = authMachine != null });
+                }
+            }
+            catch
+            {
+                var items = BiometricLiveService.ParseFlexiblePayload(text, connSn, remoteIp, "WebSocket Machine");
+                if (items.Count > 0)
+                {
+                    var (orgId, authMachine) = await bioService.FindMachineAcrossAllOrgsAsync(connSn, "");
+                    if (authMachine != null && orgId > 0)
+                        await bioService.SaveIncomingPunchesAsync(orgId, items, connSn, "", remoteIp, app.Services);
+                }
+            }
+
+            var replyBytes = System.Text.Encoding.UTF8.GetBytes(replyJson);
+            await ws.SendAsync(replyBytes, System.Net.WebSockets.WebSocketMessageType.Text, true, context.RequestAborted);
+        }
+        return;
+    }
+
+    await next();
+});
 app.UseAuthentication();
 app.UseAuthorization();
 

@@ -66,7 +66,7 @@
                                     @Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-success">Activate</button>
                                 </form>
                             }
-                            <form asp-action="Delete" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl" method="post" class="d-inline" onsubmit="return confirm('@(User.IsInRole("SuperAdmin") || User.IsInRole("Admin") ? "Delete this employee and any linked attendance, leave, and payroll records? Use Deactivate to preserve history." : "Delete this employee? (Blocked if attendance, leave, or payroll records exist — use Deactivate instead.)")');">
+                            <form asp-action="Delete" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl" method="post" class="d-inline" onsubmit="return confirm('Delete this employee and any linked attendance, leave, and payroll records? Use Deactivate to preserve history.');">
                                 @Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button>
                             </form>
                         </td>

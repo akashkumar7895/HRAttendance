@@ -1,0 +1,402 @@
+.bio-live-root {
+  --bio-bg: #f4f6f9;
+  --bio-card: #ffffff;
+  --bio-text: #1b2430;
+  --bio-muted: #64748b;
+  --bio-border: #e2e8f0;
+  --bio-primary: #2563eb;
+  --bio-primary-hover: #1d4ed8;
+  --bio-green: #16a34a;
+  --bio-green-bg: #dcfce7;
+  --bio-orange: #d97706;
+  --bio-orange-bg: #fef3c7;
+  --bio-red: #dc2626;
+  --bio-red-bg: #fee2e2;
+  --bio-radius: 10px;
+  color: var(--bio-text);
+  font-size: 14px;
+  line-height: 1.45;
+  background: var(--bio-bg);
+  border-radius: 12px;
+  border: 1px solid var(--bio-border);
+  overflow: hidden;
+  margin-bottom: 1.5rem;
+}
+
+.bio-live-root *,
+.bio-live-root *::before,
+.bio-live-root *::after {
+  box-sizing: border-box;
+}
+
+.bio-live-root .bio-topbar {
+  background: var(--bio-card);
+  border-bottom: 1px solid var(--bio-border);
+  padding: 14px 22px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.bio-live-root .bio-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bio-live-root .bio-brand-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--bio-orange);
+  flex-shrink: 0;
+}
+
+.bio-live-root .bio-brand-dot.online {
+  background: var(--bio-green);
+  box-shadow: 0 0 0 4px var(--bio-green-bg);
+}
+
+.bio-live-root h1 {
+  font-size: 18px;
+  font-weight: 700;
+  margin: 0;
+  color: var(--bio-text);
+}
+
+.bio-live-root h2 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 10px 0;
+  color: var(--bio-text);
+}
+
+.bio-live-root .bio-subtitle {
+  font-size: 12px;
+  color: var(--bio-muted);
+  margin: 0;
+}
+
+.bio-live-root .bio-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bio-live-root .bio-auto-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--bio-muted);
+  cursor: pointer;
+  margin: 0;
+}
+
+.bio-live-root .bio-container {
+  padding: 18px 22px 28px;
+}
+
+.bio-live-root .bio-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.bio-live-root .bio-stat-card {
+  background: var(--bio-card);
+  border: 1px solid var(--bio-border);
+  border-radius: var(--bio-radius);
+  padding: 14px 16px;
+}
+
+.bio-live-root .bio-stat-label {
+  font-size: 12px;
+  color: var(--bio-muted);
+  margin-bottom: 4px;
+}
+
+.bio-live-root .bio-stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--bio-text);
+}
+
+.bio-live-root .bio-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.bio-live-root .bio-tab {
+  border: 1px solid var(--bio-border);
+  background: var(--bio-card);
+  color: var(--bio-muted);
+  padding: 8px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.bio-live-root .bio-tab.active {
+  background: var(--bio-primary);
+  color: #fff;
+  border-color: var(--bio-primary);
+}
+
+.bio-live-root .bio-panel {
+  display: none;
+}
+
+.bio-live-root .bio-panel.active {
+  display: block;
+}
+
+.bio-live-root .bio-toolbar {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.bio-live-root input,
+.bio-live-root select {
+  padding: 8px 10px;
+  border: 1px solid var(--bio-border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--bio-text);
+  font-size: 13px;
+}
+
+.bio-live-root .bio-toolbar input[type="text"] {
+  flex: 1;
+  min-width: 210px;
+}
+
+.bio-live-root .bio-btn {
+  border: 1px solid var(--bio-border);
+  border-radius: 8px;
+  padding: 8px 13px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  background: #fff;
+  color: var(--bio-text);
+}
+
+.bio-live-root .bio-btn:hover {
+  background: #f8fafc;
+}
+
+.bio-live-root .bio-btn-primary {
+  background: var(--bio-primary);
+  border-color: var(--bio-primary);
+  color: #fff;
+}
+
+.bio-live-root .bio-btn-primary:hover {
+  background: var(--bio-primary-hover);
+}
+
+.bio-live-root .bio-btn-sm {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.bio-live-root .bio-btn-danger {
+  color: var(--bio-red);
+  border-color: #fecaca;
+}
+
+.bio-live-root .bio-table-wrap {
+  background: var(--bio-card);
+  border: 1px solid var(--bio-border);
+  border-radius: var(--bio-radius);
+  overflow-x: auto;
+}
+
+.bio-live-root table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.bio-live-root th,
+.bio-live-root td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--bio-border);
+  white-space: nowrap;
+}
+
+.bio-live-root th {
+  background: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--bio-muted);
+}
+
+.bio-live-root tbody tr:hover {
+  background: #f8fafc;
+}
+
+.bio-live-root .bio-table-footer {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--bio-muted);
+}
+
+.bio-live-root .bio-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.bio-live-root .bio-badge-in {
+  background: var(--bio-green-bg);
+  color: var(--bio-green);
+}
+
+.bio-live-root .bio-badge-out {
+  background: var(--bio-orange-bg);
+  color: var(--bio-orange);
+}
+
+.bio-live-root .bio-badge-src {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.bio-live-root .bio-badge-err {
+  background: var(--bio-red-bg);
+  color: var(--bio-red);
+}
+
+.bio-live-root .bio-machines-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.bio-live-root .bio-card-box {
+  background: var(--bio-card);
+  border: 1px solid var(--bio-border);
+  border-radius: var(--bio-radius);
+  padding: 16px;
+}
+
+.bio-live-root .bio-hint {
+  color: var(--bio-muted);
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+
+.bio-live-root .bio-hint.small {
+  font-size: 12px;
+  margin-top: 10px;
+  margin-bottom: 0;
+}
+
+.bio-live-root .bio-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.bio-live-root .bio-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bio-live-root .bio-field.full {
+  grid-column: 1 / -1;
+}
+
+.bio-live-root .bio-field label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--bio-muted);
+}
+
+.bio-live-root .bio-machine-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bio-live-root .bio-machine-card {
+  border: 1px solid var(--bio-border);
+  border-radius: 8px;
+  padding: 12px;
+  background: #fafcff;
+}
+
+.bio-live-root .bio-machine-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.bio-live-root .bio-machine-meta {
+  font-size: 12px;
+  color: var(--bio-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.bio-live-root .bio-machine-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bio-live-root .bio-first-setup-wrap {
+  max-width: 560px;
+  margin: 28px auto;
+}
+
+.bio-live-root .bio-hidden {
+  display: none !important;
+}
+
+.bio-toast {
+  position: fixed;
+  bottom: 18px;
+  right: 18px;
+  background: #1e293b;
+  color: #fff;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+  z-index: 1060;
+}
+
+.bio-toast.bio-hidden {
+  display: none !important;
+}
+
+@media (max-width: 880px) {
+  .bio-live-root .bio-stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .bio-live-root .bio-machines-layout {
+    grid-template-columns: 1fr;
+  }
+  .bio-live-root .bio-form-grid {
+    grid-template-columns: 1fr;
+  }
+}

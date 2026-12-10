@@ -1,0 +1,209 @@
+@{
+    ViewData["Title"] = "Biometric Live Data";
+}
+
+<link rel="stylesheet" href="~/css/biometric-live.css" asp-append-version="true" />
+
+<form id="bioAntiforgeryForm" class="d-none">
+    @Html.AntiForgeryToken()
+</form>
+
+<div class="bio-live-root" id="bioLiveRoot">
+    <header class="bio-topbar">
+        <div class="bio-brand">
+            <div class="bio-brand-dot" id="syncDot"></div>
+            <div>
+                <h1>Biometric Live Data</h1>
+                <p class="bio-subtitle" id="syncStatusText">Checking machine setup...</p>
+            </div>
+        </div>
+        <div class="bio-topbar-actions bio-hidden" id="topbarActions">
+            <label class="bio-auto-toggle">
+                <input type="checkbox" id="autoRefresh" checked />
+                <span>Auto Sync (10s)</span>
+            </label>
+            <button type="button" class="bio-btn" id="btnSyncNow">Sync Now</button>
+            <button type="button" class="bio-btn bio-btn-primary" id="btnQuickConnect">+ Add Machine</button>
+        </div>
+    </header>
+
+    <div class="bio-container">
+        <!-- FIRST-TIME SETUP SCREEN (shown ONLY when 0 machines are connected) -->
+        <div id="firstSetupMount" class="bio-first-setup-wrap bio-hidden"></div>
+
+        <!-- MAIN DASHBOARD (shown ONLY after at least 1 machine is connected) -->
+        <div id="dashboardView" class="bio-hidden">
+            <section class="bio-stats-grid">
+                <div class="bio-stat-card">
+                    <div class="bio-stat-label">Today's Punches</div>
+                    <div class="bio-stat-value" id="statTodayPunches">0</div>
+                </div>
+                <div class="bio-stat-card">
+                    <div class="bio-stat-label">Present Today</div>
+                    <div class="bio-stat-value" id="statPresentToday">0</div>
+                </div>
+                <div class="bio-stat-card">
+                    <div class="bio-stat-label">Total Employees</div>
+                    <div class="bio-stat-value" id="statEmployees">0</div>
+                </div>
+                <div class="bio-stat-card">
+                    <div class="bio-stat-label">Connected Machines</div>
+                    <div class="bio-stat-value" id="statMachines">0</div>
+                </div>
+            </section>
+
+            <nav class="bio-tabs">
+                <button type="button" class="bio-tab active" data-tab="punches">Live Punch Data</button>
+                <button type="button" class="bio-tab" data-tab="attendance">Daily Summary</button>
+                <button type="button" class="bio-tab" data-tab="employees">Employees</button>
+                <button type="button" class="bio-tab" data-tab="machines">Machines</button>
+            </nav>
+
+            <!-- TAB 1: LIVE PUNCH DATA -->
+            <section id="tab-punches" class="bio-panel active">
+                <div class="bio-toolbar">
+                    <input type="text" id="searchPunch" placeholder="Search Name, Card No, ID, Serial..." />
+                    <select id="dateFilter">
+                        <option value="today">Today</option>
+                        <option value="7days">Last 7 Days</option>
+                        <option value="all" selected>All Records</option>
+                        <option value="custom">Custom Date</option>
+                    </select>
+                    <input type="date" id="customDate" class="bio-hidden" />
+                    <select id="machineFilter">
+                        <option value="all">All Machines</option>
+                    </select>
+                    <button type="button" class="bio-btn" id="btnExportCsv">Export CSV</button>
+                </div>
+                <div class="bio-table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Date &amp; Time</th>
+                                <th>ID / Card No</th>
+                                <th>Name</th>
+                                <th>Department</th>
+                                <th>Machine / Location</th>
+                                <th>In / Out</th>
+                                <th>Source</th>
+                            </tr>
+                        </thead>
+                        <tbody id="punchTableBody"></tbody>
+                    </table>
+                </div>
+                <div class="bio-table-footer" id="punchCountInfo"></div>
+            </section>
+
+            <!-- TAB 2: DAILY SUMMARY -->
+            <section id="tab-attendance" class="bio-panel">
+                <div class="bio-toolbar">
+                    <input type="date" id="summaryDate" />
+                    <input type="text" id="searchSummary" placeholder="Search Employee or Card No..." />
+                    <button type="button" class="bio-btn" id="btnSummaryToday">Today</button>
+                </div>
+                <div class="bio-table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Date</th>
+                                <th>Card No</th>
+                                <th>Name</th>
+                                <th>First IN</th>
+                                <th>Last OUT</th>
+                                <th>Punches</th>
+                                <th>Duration</th>
+                            </tr>
+                        </thead>
+                        <tbody id="summaryTableBody"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- TAB 3: EMPLOYEES -->
+            <section id="tab-employees" class="bio-panel">
+                <div class="bio-toolbar">
+                    <input type="text" id="searchEmp" placeholder="Search Employee Name, Code, Card No..." />
+                </div>
+                <div class="bio-table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Emp Code</th>
+                                <th>Card No</th>
+                                <th>Name</th>
+                                <th>Department</th>
+                                <th>Designation</th>
+                            </tr>
+                        </thead>
+                        <tbody id="empTableBody"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- TAB 4: MACHINES -->
+            <section id="tab-machines" class="bio-panel">
+                <div class="bio-machines-layout">
+                    <div id="tabSetupMount"></div>
+                    <div class="bio-card-box">
+                        <h2>Connected Machines</h2>
+                        <div id="machineCards" class="bio-machine-cards"></div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- SINGLE MINIMAL MACHINE SETUP CARD (moves cleanly between First Setup and Machines Tab) -->
+        <div id="setupCard" class="bio-card-box bio-hidden">
+            <h2>Machine Setup</h2>
+            <p class="bio-hint">Apni biometric machine ki details bharein — kisi bhi company ya model ke liye:</p>
+            <form id="machineForm" class="bio-form-grid">
+                <div class="bio-field">
+                    <label for="mBrand">Company</label>
+                    <select id="mBrand">
+                        <option value="Realtime">Realtime</option>
+                        <option value="eSSL">eSSL</option>
+                        <option value="ZKTeco">ZKTeco</option>
+                        <option value="Matrix">Matrix</option>
+                        <option value="Hikvision">Hikvision</option>
+                        <option value="BioMax">BioMax</option>
+                        <option value="Anviz">Anviz</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </div>
+                <div class="bio-field bio-hidden" id="otherBrandWrap">
+                    <label for="mBrandOther">Other Company Name</label>
+                    <input type="text" id="mBrandOther" placeholder="Company ka naam likhein" />
+                </div>
+                <div class="bio-field">
+                    <label for="mModel">Model Number</label>
+                    <input type="text" id="mModel" placeholder="e.g. RS9w, X990, K30" required />
+                </div>
+                <div class="bio-field">
+                    <label for="mSerial">Serial Number</label>
+                    <input type="text" id="mSerial" placeholder="e.g. RSS20240373728" required />
+                </div>
+                <div class="bio-field">
+                    <label for="mIp">Machine IP (Optional - LAN ke liye)</label>
+                    <input type="text" id="mIp" placeholder="e.g. 192.168.29.158" />
+                </div>
+                <div class="bio-field full">
+                    <label for="mLocation">Location / Branch Name</label>
+                    <input type="text" id="mLocation" placeholder="e.g. Main Office" required />
+                </div>
+                <div class="bio-field full">
+                    <button type="submit" class="bio-btn bio-btn-primary">Connect &amp; Save Machine</button>
+                </div>
+            </form>
+            <p class="bio-hint small" id="serverHintLine"></p>
+        </div>
+    </div>
+</div>
+
+<div id="toast" class="bio-toast bio-hidden"></div>
+
+@section Scripts {
+    <script src="~/js/biometric-live.js" asp-append-version="true"></script>
+}

@@ -170,6 +170,42 @@ document.addEventListener('DOMContentLoaded', function () {
         updateStopwatch();
     }
 
+    // Auto-sync personal Punch Station with biometric/server attendance every 15s
+    const empSelectEl = document.getElementById('selectEmployeeId');
+    if (!empSelectEl || empSelectEl.tagName !== 'SELECT') {
+        setInterval(async function () {
+            try {
+                const res = await fetch('/Attendance/TodayPunchStatus', {
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    cache: 'no-store'
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                if (!data || !data.found) return;
+
+                const nextIn = Boolean(data.isPunchedIn);
+                const nextOut = Boolean(data.isPunchedOut);
+                const nextBreak = Boolean(data.isOnBreak);
+                const nextInRaw = data.checkInRaw || '';
+                const nextOutRaw = data.checkOutRaw || '';
+
+                if (nextIn !== isPunchedIn ||
+                    nextOut !== isPunchedOut ||
+                    nextBreak !== isOnBreak ||
+                    nextInRaw !== checkInTimeRaw ||
+                    nextOutRaw !== checkOutTimeRaw) {
+                    window.syncPunchStationFromData(data);
+                    if (existingRemarksBadge && remarksText && data.remarks) {
+                        remarksText.textContent = data.remarks;
+                        existingRemarksBadge.style.display = 'inline-block';
+                    }
+                }
+            } catch {
+                // ignore transient network failures during background sync
+            }
+        }, 15000);
+    }
+
     // --- Toast Notification Helper ---
     function showNotification(msg, isSuccess) {
         let container = document.querySelector('.toast-notification-wrapper');

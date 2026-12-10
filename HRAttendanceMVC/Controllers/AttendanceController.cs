@@ -1096,7 +1096,7 @@ public class AttendanceController : Controller
             if (workedSeconds > 0 || att.CheckOut.HasValue || att.IsOnBreak)
             {
                 var diff = TimeSpan.FromSeconds(workedSeconds);
-                duration = $"{(int)diff.TotalHours}h {diff.Minutes}m";
+                duration = $"{(int)diff.TotalHours:D2}h {diff.Minutes:D2}m {diff.Seconds:D2}s";
             }
         }
 
@@ -1110,8 +1110,11 @@ public class AttendanceController : Controller
             totalBreakSeconds = att.TotalBreakSeconds,
             workedSeconds = workedSeconds,
             checkIn = TimeHelper.Format12(att.CheckIn),
+            checkInDisplay = TimeHelper.Format12(att.CheckIn),
             checkInRaw = att.CheckIn?.ToString(@"hh\:mm\:ss"),
             checkOut = TimeHelper.Format12(att.CheckOut),
+            checkOutDisplay = TimeHelper.Format12(att.CheckOut),
+            checkOutRaw = att.CheckOut?.ToString(@"hh\:mm\:ss"),
             status = att.Status,
             duration = duration,
             remarks = att.Remarks

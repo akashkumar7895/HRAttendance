@@ -55,6 +55,7 @@
                                 {
                                     <li><a class="dropdown-item" asp-controller="Attendance" asp-action="Index">Attendance</a></li>
                                 }
+                                <li><a class="dropdown-item" asp-controller="BiometricLive" asp-action="Index">Biometric Live Data</a></li>
                                 @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.LeaveTypes))
                                 {
                                     <li><a class="dropdown-item" asp-controller="LeaveType" asp-action="Index">Leave Types</a></li>
