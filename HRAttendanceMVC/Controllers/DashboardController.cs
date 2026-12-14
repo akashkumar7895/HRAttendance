@@ -130,6 +130,18 @@ public class DashboardController : Controller
         else if (User.IsInRole("Employee"))
         {
             var bioOrgId = PermissionConstants.GetOrganizationScopeId(User) ?? 0;
+            if (_db != null && !string.IsNullOrWhiteSpace(userEmail))
+            {
+                var empHrId = await _db.Employees.AsNoTracking()
+                    .Where(e => e.Email.ToLower() == userEmail.Trim().ToLower())
+                    .OrderByDescending(e => e.IsActive)
+                    .Select(e => (int?)e.HrUserId)
+                    .FirstOrDefaultAsync();
+                if (empHrId.HasValue && empHrId.Value > 0)
+                {
+                    bioOrgId = await OrganizationAttendancePolicyHelper.ResolveOrgAdminUserIdAsync(_db, empHrId.Value);
+                }
+            }
             if (_biometricService != null && _serviceProvider != null && bioOrgId > 0)
             {
                 await _biometricService.SyncOrgPendingToAttendanceDbAsync(bioOrgId, _serviceProvider);

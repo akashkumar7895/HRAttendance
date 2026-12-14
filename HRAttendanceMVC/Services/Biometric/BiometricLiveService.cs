@@ -818,9 +818,15 @@ public sealed class BiometricLiveService
                             existing.PunchSource = DomainStatusNames.SourceBiometric;
                         rowDirty = true;
                     }
-                    else if (existing.CheckInSource == DomainStatusNames.SourceBiometric && firstBioTime < existing.CheckIn.Value)
+                    else if (firstBioTime < existing.CheckIn.Value)
                     {
                         existing.CheckIn = firstBioTime;
+                        existing.CheckInSource = DomainStatusNames.SourceBiometric;
+                        existing.DeviceId = deviceLabel;
+                        if (existing.CheckOut.HasValue && existing.CheckOutSource == DomainStatusNames.SourceWebPortal)
+                            existing.PunchSource = DomainStatusNames.SourceHybrid;
+                        else if (string.IsNullOrEmpty(existing.PunchSource) || existing.PunchSource == DomainStatusNames.SourceWebPortal)
+                            existing.PunchSource = DomainStatusNames.SourceBiometric;
                         rowDirty = true;
                     }
 
@@ -1264,15 +1270,40 @@ public sealed class BiometricLiveService
             if (strippedMatch != null) return strippedMatch;
         }
 
+        // Unique trailing-digits EmployeeCode match (e.g., EMP045 / EMP-45 -> 45)
+        foreach (var cand in candidates)
+        {
+            var strippedCand = cand.TrimStart('0');
+            if (string.IsNullOrEmpty(strippedCand) || !Regex.IsMatch(strippedCand, @"^\d+$")) continue;
+            var trailingMatches = employees.Where(e =>
+            {
+                var m = Regex.Match(e.EmployeeCode.Trim(), @"(\d+)$");
+                return m.Success && string.Equals(m.Groups[1].Value.TrimStart('0'), strippedCand, StringComparison.OrdinalIgnoreCase);
+            }).ToList();
+            if (trailingMatches.Count == 1) return trailingMatches[0];
+        }
+
         if (deviceUserNameByKey != null)
         {
+            static string NormName(string? v) =>
+                string.IsNullOrWhiteSpace(v) ? "" : string.Join(' ', v.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
             foreach (var cand in candidates)
             {
                 if (deviceUserNameByKey.TryGetValue(cand, out var duName) && !string.IsNullOrWhiteSpace(duName))
                 {
+                    var normDu = NormName(duName);
                     var nameMatches = employees.Where(e =>
-                        string.Equals(e.FullName.Trim(), duName.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+                        string.Equals(NormName(e.FullName), normDu, StringComparison.OrdinalIgnoreCase)).ToList();
                     if (nameMatches.Count == 1) return nameMatches[0];
+
+                    // Single-word device name (e.g. "Harsh" or "ekta") uniquely matching FirstName
+                    if (!normDu.Contains(' '))
+                    {
+                        var firstMatches = employees.Where(e =>
+                            string.Equals(NormName(e.FirstName), normDu, StringComparison.OrdinalIgnoreCase)).ToList();
+                        if (firstMatches.Count == 1) return firstMatches[0];
+                    }
                 }
             }
         }

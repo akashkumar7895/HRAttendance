@@ -885,6 +885,129 @@ public class BiometricLiveTests : IDisposable
     }
 
     [Fact]
+    public async Task BiometricFirstPunch_MatchesTrailingCodeOrFirstName_OverridesLaterWebCheckIn_AndStartsPortalTimer()
+    {
+        var dbName = "BioFirstMatch_" + Guid.NewGuid().ToString("N");
+        using var sp = BuildTestServices(dbName);
+
+        int adminId, empTrailingId, empFirstNameId;
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var admin = TestDbFactory.CreateUser("admin.firstmatch@test.local", DomainStatusNames.RoleAdmin);
+            db.Users.Add(admin);
+            await db.SaveChangesAsync();
+            adminId = admin.Id;
+
+            var emp1 = new Employee
+            {
+                EmployeeCode = "EMP045",
+                FirstName = "Rajni",
+                LastName = "Ray",
+                Email = "rajni@test.local",
+                Department = "Ops",
+                Designation = "Lead",
+                JoiningDate = new DateTime(2026, 1, 1),
+                HrUserId = adminId,
+                IsActive = true
+            };
+            var emp2 = new Employee
+            {
+                EmployeeCode = "EMP900",
+                FirstName = "Harsh",
+                LastName = "Gupta",
+                Email = "harsh.g@test.local",
+                Department = "IT",
+                Designation = "Dev",
+                JoiningDate = new DateTime(2026, 1, 1),
+                HrUserId = adminId,
+                IsActive = true
+            };
+            db.Employees.AddRange(emp1, emp2);
+            await db.SaveChangesAsync();
+            empTrailingId = emp1.Id;
+            empFirstNameId = emp2.Id;
+
+            // Simulate employee Rajni accidentally clicking Web Portal at 11:15 AM before biometric punch at 10:45 AM synced
+            db.Attendances.Add(new Attendance
+            {
+                EmployeeId = empTrailingId,
+                AttendanceDate = new DateTime(2026, 12, 14),
+                Status = DomainStatusNames.AttendancePresent,
+                CheckIn = new TimeSpan(11, 15, 0),
+                CheckInSource = DomainStatusNames.SourceWebPortal,
+                PunchSource = DomainStatusNames.SourceWebPortal
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var nowTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero)); // 14:30 IST
+        var env = new StubWebHostEnvironment { ContentRootPath = _tempRoot };
+        var bioSvc = new BiometricLiveService(env, NullLogger<BiometricLiveService>.Instance, nowTime);
+
+        await bioSvc.SaveOrUpdateMachineAsync(adminId, new BiometricMachineRequest
+        {
+            Brand = "Realtime",
+            Model = "RS9W",
+            SerialNo = "SN-FIRST-1",
+            Location = "Noida"
+        }, sp);
+
+        var orgDir = Path.Combine(_tempRoot, "App_Data", "Biometric", $"org_{adminId}");
+        await File.WriteAllTextAsync(
+            Path.Combine(orgDir, "device_users.json"),
+            """
+            [
+              { "userId": "46", "cardNo": "00000046", "name": "Harsh" }
+            ]
+            """);
+
+        await bioSvc.SaveIncomingPunchesAsync(adminId, new List<BiometricIncomingPunch>
+        {
+            new() { UserId = "45", PunchTime = "2026-12-14 10:45:22", Inout = "IN", SerialNo = "SN-FIRST-1" },
+            new() { UserId = "45", PunchTime = "2026-12-14 14:24:58", Inout = "OUT", SerialNo = "SN-FIRST-1" },
+            new() { UserId = "46", PunchTime = "2026-12-14 10:08:00", Inout = "IN", SerialNo = "SN-FIRST-1" }
+        }, "SN-FIRST-1", "", "192.168.29.158", sp);
+
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var att1 = await db.Attendances.FirstOrDefaultAsync(a => a.EmployeeId == empTrailingId && a.AttendanceDate == new DateTime(2026, 12, 14));
+            var att2 = await db.Attendances.FirstOrDefaultAsync(a => a.EmployeeId == empFirstNameId && a.AttendanceDate == new DateTime(2026, 12, 14));
+
+            Assert.NotNull(att1);
+            Assert.Equal(new TimeSpan(10, 45, 22), att1!.CheckIn); // Earlier biometric first punch wins
+            Assert.Null(att1.CheckOut); // Live work timer stays running during workday
+
+            Assert.NotNull(att2);
+            Assert.Equal(new TimeSpan(10, 8, 0), att2!.CheckIn); // Unique FirstName "Harsh" matched "Harsh Gupta"
+            Assert.Null(att2.CheckOut);
+
+            // Employee with missing OrgId claim (falls back via Employee.HrUserId) gets TodayPunchStatus started
+            var uow = new UnitOfWork(db);
+            var ctrl = new AttendanceController(new AttendanceService(uow, nowTime), new EmployeeService(uow), db, null, nowTime, null, bioSvc, sp);
+            ctrl.ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+                    {
+                        new Claim(ClaimTypes.NameIdentifier, "999"),
+                        new Claim(ClaimTypes.Email, "harsh.g@test.local"),
+                        new Claim(ClaimTypes.Role, DomainStatusNames.RoleEmployee)
+                    }, "TestAuth"))
+                }
+            };
+
+            var statusRes = Assert.IsType<JsonResult>(await ctrl.TodayPunchStatus());
+            var json = System.Text.Json.JsonSerializer.Serialize(statusRes.Value);
+            Assert.Contains("\"isPunchedIn\":true", json);
+            Assert.Contains("\"isPunchedOut\":false", json);
+            Assert.Contains("\"checkInRaw\":\"10:08:00\"", json);
+        }
+    }
+
+    [Fact]
     public void AppDbContext_SqlServerModel_HasNoPendingModelChanges()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()

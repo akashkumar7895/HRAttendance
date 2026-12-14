@@ -1412,12 +1412,25 @@ public class AttendanceController : Controller
     [HttpGet]
     public async Task<IActionResult> TodayPunchStatus()
     {
-        if (_biometricService != null && _serviceProvider != null && CurrentHrUserId > 0)
+        var myId = await GetMyEmployeeIdAsync();
+        int syncOrgId = CurrentHrUserId;
+        if (myId.HasValue)
         {
-            await _biometricService.SyncOrgPendingToAttendanceDbAsync(CurrentHrUserId, _serviceProvider);
+            var empHrId = await _db.Employees.AsNoTracking()
+                .Where(e => e.Id == myId.Value)
+                .Select(e => (int?)e.HrUserId)
+                .FirstOrDefaultAsync();
+            if (empHrId.HasValue && empHrId.Value > 0)
+            {
+                syncOrgId = await OrganizationAttendancePolicyHelper.ResolveOrgAdminUserIdAsync(_db, empHrId.Value);
+            }
         }
 
-        var myId = await GetMyEmployeeIdAsync();
+        if (_biometricService != null && _serviceProvider != null && syncOrgId > 0)
+        {
+            await _biometricService.SyncOrgPendingToAttendanceDbAsync(syncOrgId, _serviceProvider);
+        }
+
         if (!myId.HasValue)
         {
             return Json(new { found = false });
