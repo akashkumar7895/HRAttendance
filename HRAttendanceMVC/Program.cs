@@ -213,7 +213,13 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
-app.UseHttpsRedirection();
+// Skip HTTPS redirection for direct biometric hardware push routes (many devices only support plain HTTP)
+app.UseWhen(
+    ctx => !ctx.Request.Path.StartsWithSegments("/iclock", StringComparison.OrdinalIgnoreCase)
+        && !ctx.Request.Path.StartsWithSegments("/Standard", StringComparison.OrdinalIgnoreCase)
+        && !ctx.Request.Path.StartsWithSegments("/api/push", StringComparison.OrdinalIgnoreCase)
+        && !ctx.Request.Path.StartsWithSegments("/api/biometric-live/push", StringComparison.OrdinalIgnoreCase),
+    branch => branch.UseHttpsRedirection());
 app.UseStaticFiles();
 app.UseRouting();
 

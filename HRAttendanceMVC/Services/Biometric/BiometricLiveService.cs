@@ -1481,6 +1481,80 @@ public sealed class BiometricLiveService
         return (true, devSn, devTime, total, users, logs, null);
     }
 
+    private static bool IsPrivateLanIp(string? ip)
+    {
+        var s = NormalizeIpStr(ip);
+        if (string.IsNullOrEmpty(s)) return false;
+        if (string.Equals(s, "localhost", StringComparison.OrdinalIgnoreCase)) return true;
+        if (!System.Net.IPAddress.TryParse(s, out var addr)) return false;
+        if (System.Net.IPAddress.IsLoopback(addr)) return true;
+        if (addr.AddressFamily == AddressFamily.InterNetwork)
+        {
+            var bytes = addr.GetAddressBytes();
+            if (bytes[0] == 10) return true;
+            if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) return true;
+            if (bytes[0] == 192 && bytes[1] == 168) return true;
+            if (bytes[0] == 169 && bytes[1] == 254) return true;
+        }
+        return false;
+    }
+
+    private bool HasActivePushOrBridge(BiometricMachineConfig machine)
+    {
+        var st = machine.LastStatus ?? "";
+        if (!st.StartsWith("Online", StringComparison.OrdinalIgnoreCase) &&
+            !st.StartsWith("Connected (Sync Bridge", StringComparison.OrdinalIgnoreCase) &&
+            !st.StartsWith("Connected (ADMS", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (DateTime.TryParseExact(machine.LastSeen, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var seen)
+            || DateTime.TryParse(machine.LastSeen, out seen))
+        {
+            var now = TimeHelper.NowFrom(_timeProvider);
+            return Math.Abs((now - seen).TotalMinutes) <= 3.0;
+        }
+
+        return false;
+    }
+
+    private BiometricVerifyResult BuildUnreachableOrBridgeFallback(
+        BiometricMachineConfig machine,
+        string cleanIp,
+        string defaultStatus,
+        string defaultMessage)
+    {
+        if (HasActivePushOrBridge(machine))
+        {
+            return new BiometricVerifyResult
+            {
+                Connected = true,
+                FromBridgeOrPush = true,
+                Status = string.IsNullOrWhiteSpace(machine.LastStatus) ? "Online (Sync Bridge)" : machine.LastStatus,
+                Message = $"Connected via Sync Bridge / Cloud Push (Last seen: {machine.LastSeen})."
+            };
+        }
+
+        if (IsPrivateLanIp(cleanIp) && ResolveScriptPath("pull_fk.ps1") == null)
+        {
+            return new BiometricVerifyResult
+            {
+                Connected = false,
+                Waiting = true,
+                Status = "Waiting for Sync Bridge / Push",
+                Message = $"Machine saved! Cloud server cannot directly reach LAN IP {cleanIp} — run Start-BiometricSync.bat on your office PC or set Cloud Push URL on the device."
+            };
+        }
+
+        return new BiometricVerifyResult
+        {
+            Connected = false,
+            Status = defaultStatus,
+            Message = defaultMessage
+        };
+    }
+
     public async Task<BiometricVerifyResult> VerifyAndSyncMachineAsync(
         int orgId,
         BiometricMachineConfig machine,
@@ -1502,6 +1576,11 @@ public sealed class BiometricLiveService
             {
                 if (OperatingSystem.IsWindows())
                 {
+                    if (HasActivePushOrBridge(machine) && IsPrivateLanIp(cleanIp))
+                    {
+                        return BuildUnreachableOrBridgeFallback(machine, cleanIp, "Not Connected (Unreachable / Busy)", "");
+                    }
+
                     var hasCachedUsers = skipUsersIfCached && File.Exists(GetDeviceUsersFile(orgId)) && new FileInfo(GetDeviceUsersFile(orgId)).Length > 10;
                     var resPull = await PullFkDirectAsync(cleanIp, port, machine.SerialNo ?? "", hasCachedUsers);
                     if (resPull.Ok)
@@ -1548,24 +1627,33 @@ public sealed class BiometricLiveService
                         }
                     }
 
-                    return new BiometricVerifyResult
-                    {
-                        Connected = false,
-                        Status = "Not Connected (Unreachable / Busy)",
-                        Message = resPull.Error ?? $"Machine {cleanIp}:{port} se connect nahi ho paya."
-                    };
+                    return BuildUnreachableOrBridgeFallback(
+                        machine,
+                        cleanIp,
+                        "Not Connected (Unreachable / Busy)",
+                        resPull.Error ?? $"Machine {cleanIp}:{port} se connect nahi ho paya.");
                 }
                 else
                 {
+                    if (HasActivePushOrBridge(machine) && IsPrivateLanIp(cleanIp))
+                    {
+                        return BuildUnreachableOrBridgeFallback(machine, cleanIp, "Not Connected (Unreachable)", "");
+                    }
+
                     var tcpOk = await ProbePortAsync(cleanIp, port, 2500);
                     return tcpOk
                         ? new BiometricVerifyResult { Connected = true, Status = "Connected (TCP)", Message = $"Connected to {cleanIp}:{port}" }
-                        : new BiometricVerifyResult { Connected = false, Status = "Not Connected (Unreachable)", Message = $"Cannot reach {cleanIp}:{port} from cloud server." };
+                        : BuildUnreachableOrBridgeFallback(machine, cleanIp, "Not Connected (Unreachable)", $"Cannot reach {cleanIp}:{port} from cloud server.");
                 }
             }
 
             if (port == 4370 || Regex.IsMatch(machine.Brand ?? "", @"essl|zk", RegexOptions.IgnoreCase))
             {
+                if (HasActivePushOrBridge(machine) && IsPrivateLanIp(cleanIp))
+                {
+                    return BuildUnreachableOrBridgeFallback(machine, cleanIp, "Not Connected (Unreachable)", "");
+                }
+
                 var zk = await ZKTecoTcpPuller.PullLogsAsync(cleanIp, port, machine.SerialNo ?? "", 3500);
                 if (zk.Ok)
                 {
@@ -1583,20 +1671,19 @@ public sealed class BiometricLiveService
                     };
                 }
 
-                return new BiometricVerifyResult
-                {
-                    Connected = false,
-                    Status = (zk.Error ?? "").Contains("mismatch", StringComparison.OrdinalIgnoreCase)
+                return BuildUnreachableOrBridgeFallback(
+                    machine,
+                    cleanIp,
+                    (zk.Error ?? "").Contains("mismatch", StringComparison.OrdinalIgnoreCase)
                         ? "Not Connected (Wrong Serial)"
                         : "Not Connected (Unreachable)",
-                    Message = zk.Error ?? $"Cannot reach {cleanIp}:{port}"
-                };
+                    zk.Error ?? $"Cannot reach {cleanIp}:{port}");
             }
 
             var okPort = await ProbePortAsync(cleanIp, port, 2500);
             return okPort
                 ? new BiometricVerifyResult { Connected = true, Status = "Connected (LAN)", Message = $"Connected to {cleanIp}:{port}" }
-                : new BiometricVerifyResult { Connected = false, Status = "Not Connected (Unreachable)", Message = $"Cannot reach {cleanIp}:{port}" };
+                : BuildUnreachableOrBridgeFallback(machine, cleanIp, "Not Connected (Unreachable)", $"Cannot reach {cleanIp}:{port}");
         }
 
         if (hasLocalMdb)
@@ -2093,7 +2180,7 @@ public sealed class BiometricLiveService
                 if (!m.Enabled || string.IsNullOrWhiteSpace(m.Ip)) continue;
                 var check = await VerifyAndSyncMachineAsync(orgId, m, serviceProvider, callerHoldsOrgLock: true);
                 m.LastStatus = check.Status;
-                if (check.Connected) m.LastSeen = FormatNow();
+                if (check.Connected && !check.FromBridgeOrPush) m.LastSeen = FormatNow();
                 changed = true;
             }
             if (changed) WriteJson(GetMachinesFile(orgId), machines);
@@ -2129,6 +2216,7 @@ public sealed class BiometricLiveService
             var model = string.IsNullOrWhiteSpace(input.Model) ? "RS9w" : input.Model.Trim();
             var defaultPort = Regex.IsMatch($"{brand} {model}", @"realtime|rs9|fk|ebkn", RegexOptions.IgnoreCase) ? 5005 : 4370;
 
+            var preserveBridge = existing != null && HasActivePushOrBridge(existing);
             machine = new BiometricMachineConfig
             {
                 Id = existing?.Id ?? (!string.IsNullOrWhiteSpace(input.Id) ? input.Id : "m-" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString("x")),
@@ -2143,8 +2231,8 @@ public sealed class BiometricLiveService
                 Token = existing?.Token ?? MakeToken(),
                 Enabled = true,
                 Notes = (input.Notes ?? "").Trim(),
-                LastStatus = "Checking...",
-                LastSeen = FormatNow()
+                LastStatus = preserveBridge ? existing!.LastStatus : "Checking...",
+                LastSeen = preserveBridge ? existing!.LastSeen : FormatNow()
             };
 
             var idx = machines.FindIndex(x => x.Id == machine.Id);
@@ -2156,7 +2244,7 @@ public sealed class BiometricLiveService
             var refreshed = ReadJson(GetMachinesFile(orgId), new List<BiometricMachineConfig>());
             var savedEntry = refreshed.FirstOrDefault(x => x.Id == machine.Id) ?? machine;
             savedEntry.LastStatus = verify.Status;
-            if (verify.Connected) savedEntry.LastSeen = FormatNow();
+            if (verify.Connected && !verify.FromBridgeOrPush) savedEntry.LastSeen = FormatNow();
             WriteJson(GetMachinesFile(orgId), refreshed);
 
             LogPacket("Machine Setup", $"{savedEntry.Brand} {savedEntry.Model} (SN: {savedEntry.SerialNo}) -> {savedEntry.LastStatus}");
@@ -2270,8 +2358,14 @@ public sealed class BiometricLiveService
                 {
                     if (m != null)
                     {
-                        m.LastStatus = "Not Connected (Unreachable / Busy)";
+                        var fb = BuildUnreachableOrBridgeFallback(m, cleanIp, "Not Connected (Unreachable / Busy)", zk.Error ?? "Pull failed");
+                        if (fb.Connected)
+                        {
+                            return (true, 0, 0, "", null);
+                        }
+                        m.LastStatus = fb.Status;
                         WriteJson(GetMachinesFile(orgId), machines);
+                        return (false, 0, 0, "", fb.Message);
                     }
                     return (false, 0, 0, "", zk.Error ?? "Pull failed");
                 }
@@ -2303,8 +2397,14 @@ public sealed class BiometricLiveService
                 {
                     if (m != null)
                     {
-                        m.LastStatus = "Not Connected (Unreachable / Busy)";
+                        var fb = BuildUnreachableOrBridgeFallback(m, cleanIp, "Not Connected (Unreachable / Busy)", resPull.Error ?? "Pull failed");
+                        if (fb.Connected)
+                        {
+                            return (true, 0, 0, "", null);
+                        }
+                        m.LastStatus = fb.Status;
                         WriteJson(GetMachinesFile(orgId), machines);
+                        return (false, 0, 0, "", fb.Message);
                     }
                     return (false, 0, 0, "", resPull.Error ?? "Pull failed");
                 }
@@ -2384,6 +2484,135 @@ public sealed class BiometricLiveService
         return list;
     }
 
+    public List<BiometricBridgeMachineItem> GetBridgeMachines()
+    {
+        var items = new List<BiometricBridgeMachineItem>();
+        foreach (var orgId in GetAllConfiguredOrgIds())
+        {
+            var machines = ReadJson(GetMachinesFile(orgId), new List<BiometricMachineConfig>());
+            foreach (var m in machines)
+            {
+                if (!m.Enabled) continue;
+                var isRealtime = Regex.IsMatch($"{m.Brand} {m.Model}", @"realtime|rs9|fk|ebkn", RegexOptions.IgnoreCase);
+                var port = m.Port > 0 ? m.Port : (isRealtime ? 5005 : 4370);
+                items.Add(new BiometricBridgeMachineItem
+                {
+                    OrgId = orgId,
+                    MachineId = m.Id,
+                    Name = m.Name,
+                    Brand = m.Brand,
+                    Model = m.Model,
+                    SerialNo = m.SerialNo,
+                    Ip = NormalizeIpStr(m.Ip),
+                    Port = port
+                });
+            }
+        }
+        return items;
+    }
+
+    public async Task<(bool Ok, int Added, string Status)> ApplyBridgeSyncAsync(
+        BiometricBridgeSyncRequest req,
+        IServiceProvider serviceProvider)
+    {
+        if (req == null) return (false, 0, "Invalid payload");
+
+        var orgId = req.OrgId;
+        if (orgId <= 0)
+        {
+            var found = await FindMachineAcrossAllOrgsAsync(req.SerialNo, null);
+            orgId = found.OrgId;
+        }
+        if (orgId <= 0) return (false, 0, "Machine not registered");
+
+        var sem = GetOrgLock(orgId);
+        await sem.WaitAsync();
+        try
+        {
+            var machines = ReadJson(GetMachinesFile(orgId), new List<BiometricMachineConfig>());
+            var sn = (req.SerialNo ?? "").Trim();
+            var target = machines.FirstOrDefault(m =>
+                m.Enabled &&
+                ((!string.IsNullOrWhiteSpace(req.MachineId) && string.Equals(m.Id, req.MachineId, StringComparison.OrdinalIgnoreCase)) ||
+                 (!string.IsNullOrWhiteSpace(sn) && string.Equals((m.SerialNo ?? "").Trim(), sn, StringComparison.OrdinalIgnoreCase))));
+
+            if (target == null) return (false, 0, "Machine not found or disabled");
+
+            if (req.Users is { Count: > 0 })
+            {
+                var duList = req.Users
+                    .Where(u => !string.IsNullOrWhiteSpace(u.UserId))
+                    .Select(u => new BiometricDeviceUser
+                    {
+                        UserId = u.UserId.Trim(),
+                        CardNo = NormalizeCard(!string.IsNullOrWhiteSpace(u.CardNo) ? u.CardNo : u.UserId),
+                        Name = u.Name?.Trim() ?? ""
+                    })
+                    .ToList();
+                SaveDeviceUsersUnlocked(orgId, duList);
+            }
+
+            int added = 0;
+            if (req.Connected)
+            {
+                target.LastStatus = "Online (Sync Bridge)";
+                target.LastSeen = FormatNow();
+                WriteJson(GetMachinesFile(orgId), machines);
+
+                if (req.Punches is { Count: > 0 })
+                {
+                    var incoming = req.Punches
+                        .Where(p => !string.IsNullOrWhiteSpace(p.UserId) || !string.IsNullOrWhiteSpace(p.CardNo))
+                        .Select(p => new BiometricIncomingPunch
+                        {
+                            UserId = !string.IsNullOrWhiteSpace(p.UserId) ? p.UserId.Trim() : p.CardNo.Trim(),
+                            CardNo = NormalizeCard(!string.IsNullOrWhiteSpace(p.CardNo) ? p.CardNo : p.UserId),
+                            PunchTime = NormalizePunchTime(p.PunchTime),
+                            Inout = MapVerifyInOut(p.Inout),
+                            SerialNo = target.SerialNo,
+                            Token = target.Token,
+                            RemoteIp = target.Ip,
+                            Source = "Sync Bridge"
+                        })
+                        .ToList();
+
+                    var res = await SaveCustomPunchesInternalAsync(
+                        orgId,
+                        incoming,
+                        target.SerialNo,
+                        target.Token,
+                        target.Ip,
+                        serviceProvider,
+                        callerHoldsOrgLock: true);
+                    added = res.Added;
+
+                    // Keep Online (Sync Bridge) status & LastSeen current after SaveCustomPunchesInternalAsync
+                    var refreshed = ReadJson(GetMachinesFile(orgId), new List<BiometricMachineConfig>());
+                    var rm = refreshed.FirstOrDefault(x => x.Id == target.Id);
+                    if (rm != null)
+                    {
+                        rm.LastStatus = "Online (Sync Bridge)";
+                        rm.LastSeen = FormatNow();
+                        WriteJson(GetMachinesFile(orgId), refreshed);
+                    }
+                }
+
+                LogPacket("Sync Bridge", $"SN={target.SerialNo} online (+{added} punches)");
+                return (true, added, target.LastStatus);
+            }
+
+            target.LastStatus = string.IsNullOrWhiteSpace(req.StatusMessage)
+                ? "Not Connected (Unreachable / Busy)"
+                : req.StatusMessage.Trim();
+            WriteJson(GetMachinesFile(orgId), machines);
+            return (true, 0, target.LastStatus);
+        }
+        finally
+        {
+            sem.Release();
+        }
+    }
+
     public async Task PollAllLanMachinesAsync(IServiceProvider serviceProvider, CancellationToken ct)
     {
         foreach (var orgId in GetAllConfiguredOrgIds())
@@ -2408,7 +2637,7 @@ public sealed class BiometricLiveService
                             m.LastStatus = check.Status;
                             changed = true;
                         }
-                        if (check.Connected)
+                        if (check.Connected && !check.FromBridgeOrPush)
                         {
                             m.LastSeen = FormatNow();
                             changed = true;

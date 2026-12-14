@@ -1,0 +1,9 @@
+{
+  "DeviceIp": "192.168.29.158",
+  "DevicePort": 5005,
+  "DeviceSerial": "RSS1800022061092",
+  "MachineNumber": 1,
+  "PortalUrl": "https://hrattendance.tryasp.net",
+  "BiometricApiKey": "HRAtt-Bio-2026-ChangeMeInProduction",
+  "PollIntervalSeconds": 10
+}

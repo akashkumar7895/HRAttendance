@@ -5,133 +5,173 @@ using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
-using System.Threading;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace RealtimeSyncTool;
 
+internal sealed class SyncSettings
+{
+    public string DeviceIp { get; set; } = "192.168.29.158";
+    public int DevicePort { get; set; } = 5005;
+    public string DeviceSerial { get; set; } = "RSS1800022061092";
+    public int MachineNumber { get; set; } = 1;
+    public string PortalUrl { get; set; } = "https://hrattendance.tryasp.net";
+    public string BiometricApiKey { get; set; } = "HRAtt-Bio-2026-ChangeMeInProduction";
+    public int PollIntervalSeconds { get; set; } = 10;
+}
+
+internal sealed class CloudMachineDto
+{
+    public int OrgId { get; set; }
+    public string MachineId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Brand { get; set; } = "";
+    public string Model { get; set; } = "";
+    public string SerialNo { get; set; } = "";
+    public string Ip { get; set; } = "";
+    public int Port { get; set; } = 5005;
+}
+
+internal sealed class CloudMachinesResponse
+{
+    public bool Ok { get; set; }
+    public string ServerTime { get; set; } = "";
+    public List<CloudMachineDto> Machines { get; set; } = new();
+}
+
 internal class Program
 {
-    private const string DeviceIp = "192.168.29.158";
-    private static readonly int[] CandidatePorts = new[] { 5005, 4370 };
-    private static int _activePort = 5005;
-    private const string CloudServerUrl = "https://hrattendance.tryasp.net";
-    private static readonly string BiometricApiKey = Environment.GetEnvironmentVariable("BIOMETRIC_API_KEY") ?? "HRAtt-Bio-2026-ChangeMeInProduction";
-    private const string CacheFile = "synced_logs.json";
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true
+    };
 
-    private static readonly HttpClient HttpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-    private static HashSet<string> _syncedKeys = new HashSet<string>();
+    private static readonly HttpClient HttpClient = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private static readonly string CacheFile = Path.Combine(AppContext.BaseDirectory, "synced_logs.json");
+    private static readonly Dictionary<string, DateTime> LastUsersSyncUtc = new(StringComparer.OrdinalIgnoreCase);
+    private static HashSet<string> _syncedKeys = new(StringComparer.OrdinalIgnoreCase);
 
     private static async Task Main(string[] args)
     {
-        Console.Title = "Realtime Biometric IP Sync Tool - HR Attendance";
+        Console.Title = "Realtime Biometric LAN-to-Cloud Bridge - HR Attendance";
+        var settings = LoadSettings();
+
         Console.ForegroundColor = ConsoleColor.Cyan;
         Console.WriteLine("==================================================================");
-        Console.WriteLine("    REALTIME BIOMETRIC IP SYNC TOOL (100% READ-ONLY)              ");
+        Console.WriteLine("   REALTIME BIOMETRIC LAN-TO-CLOUD BRIDGE (100% READ-ONLY)       ");
         Console.WriteLine("==================================================================");
         Console.ResetColor();
 
         Console.ForegroundColor = ConsoleColor.Green;
-        Console.WriteLine($"[*] Target Biometric IP: {DeviceIp} (Ports: 5005 / 4370)");
-        Console.WriteLine($"[*] Cloud Portal URL:    {CloudServerUrl}");
-        Console.WriteLine($"[*] Safety Mode:         100% READ-ONLY (No machine data will be modified)");
+        Console.WriteLine($"[*] Cloud Portal URL:    {settings.PortalUrl}");
+        Console.WriteLine($"[*] Fallback Machine IP: {settings.DeviceIp}:{settings.DevicePort}");
+        Console.WriteLine($"[*] Poll Interval:       {settings.PollIntervalSeconds}s");
+        Console.WriteLine("[*] Safety Mode:         100% READ-ONLY (No machine data modified)");
         Console.ResetColor();
         Console.WriteLine("------------------------------------------------------------------");
 
         LoadSyncedCache();
 
-        // 1. Health check cloud
         Console.Write("[1/2] Connecting to Cloud Portal API... ");
-        bool cloudOk = await CheckCloudStatusAsync();
+        bool cloudOk = await CheckCloudStatusAsync(settings);
         if (cloudOk)
         {
             Console.ForegroundColor = ConsoleColor.Green;
             Console.WriteLine("ONLINE (Ready)");
-            Console.ResetColor();
         }
         else
         {
             Console.ForegroundColor = ConsoleColor.Yellow;
             Console.WriteLine("WARNING (Portal offline or slow, will retry)");
-            Console.ResetColor();
         }
-
-        // 2. Loop sync
-        Console.ForegroundColor = ConsoleColor.White;
-        Console.WriteLine("\n[2/2] Starting Biometric Polling Loop (Press Ctrl+C to stop)...");
         Console.ResetColor();
-        Console.WriteLine("Listening for employee punches on machine...\n");
 
-        int checkCount = 0;
+        Console.WriteLine("\n[2/2] Starting Biometric Bridge Loop (Press Ctrl+C to stop)...");
+        Console.WriteLine("Watching for machines added by Admin/HR on the Cloud Portal...\n");
+
+        int cycle = 0;
         while (true)
         {
-            checkCount++;
+            cycle++;
             try
             {
-                bool connected = false;
-                foreach (var port in CandidatePorts)
+                var machines = await FetchConfiguredMachinesAsync(settings);
+                if (machines == null)
                 {
-                    using var client = new ZkClient(DeviceIp, port);
-                    if (client.Connect())
+                    if (cycle % 6 == 1)
                     {
-                        connected = true;
-                        _activePort = port;
-                        var logs = client.ReadAttendanceLogs();
-                        if (logs.Count > 0)
-                        {
-                            int newPunches = 0;
-                            foreach (var log in logs)
-                            {
-                                string key = $"{log.UserId}_{log.PunchTime:yyyyMMddHHmmss}";
-                                if (!_syncedKeys.Contains(key))
-                                {
-                                    bool synced = await SyncPunchToCloudAsync(log);
-                                    if (synced)
-                                    {
-                                        _syncedKeys.Add(key);
-                                        newPunches++;
-                                    }
-                                }
-                            }
-
-                            if (newPunches > 0)
-                            {
-                                SaveSyncedCache();
-                                Console.ForegroundColor = ConsoleColor.Green;
-                                Console.WriteLine($"[{DateTime.Now:hh:mm:ss tt}] Synced {newPunches} new punch(es) to Web Portal!");
-                                Console.ResetColor();
-                            }
-                        }
-                        break;
+                        Console.ForegroundColor = ConsoleColor.Yellow;
+                        Console.WriteLine($"[{DateTime.Now:hh:mm:ss tt}] Unable to fetch machine list from {settings.PortalUrl} (check internet or BiometricApiKey).");
+                        Console.ResetColor();
                     }
                 }
-
-                if (!connected)
+                else if (machines.Count == 0)
                 {
-                    if (checkCount % 6 == 1)
+                    if (cycle % 6 == 1)
                     {
                         Console.ForegroundColor = ConsoleColor.DarkYellow;
-                        Console.WriteLine($"[{DateTime.Now:hh:mm:ss tt}] Waiting for machine connection at {DeviceIp}:5005 / 4370 (WiFi)...");
+                        Console.WriteLine($"[{DateTime.Now:hh:mm:ss tt}] Waiting — no enabled machines found on portal yet. Add a machine in Biometric Live Data.");
                         Console.ResetColor();
+                    }
+                }
+                else
+                {
+                    foreach (var machine in machines)
+                    {
+                        await SyncSingleMachineAsync(settings, machine, cycle);
                     }
                 }
             }
             catch (Exception ex)
             {
                 Console.ForegroundColor = ConsoleColor.Red;
-                Console.WriteLine($"[Error] Sync loop exception: {ex.Message}");
+                Console.WriteLine($"[{DateTime.Now:hh:mm:ss tt}] [Error] Bridge loop exception: {ex.Message}");
                 Console.ResetColor();
             }
 
-            await Task.Delay(10000);
+            await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(settings.PollIntervalSeconds, 5, 120)));
         }
     }
 
-    private static async Task<bool> CheckCloudStatusAsync()
+    private static SyncSettings LoadSettings()
+    {
+        var settings = new SyncSettings();
+        var candidates = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "syncsettings.json"),
+            Path.Combine(Directory.GetCurrentDirectory(), "syncsettings.json")
+        };
+
+        var file = candidates.FirstOrDefault(File.Exists);
+        if (file != null)
+        {
+            try
+            {
+                var loaded = JsonSerializer.Deserialize<SyncSettings>(File.ReadAllText(file), JsonOpts);
+                if (loaded != null) settings = loaded;
+            }
+            catch { }
+        }
+
+        var envKey = Environment.GetEnvironmentVariable("BIOMETRIC_API_KEY");
+        if (!string.IsNullOrWhiteSpace(envKey)) settings.BiometricApiKey = envKey.Trim();
+
+        var envPortal = Environment.GetEnvironmentVariable("PORTAL_URL");
+        if (!string.IsNullOrWhiteSpace(envPortal)) settings.PortalUrl = envPortal.Trim();
+
+        settings.PortalUrl = (settings.PortalUrl ?? "https://hrattendance.tryasp.net").Trim().TrimEnd('/');
+        if (settings.PollIntervalSeconds < 5) settings.PollIntervalSeconds = 10;
+        if (settings.MachineNumber <= 0) settings.MachineNumber = 1;
+        return settings;
+    }
+
+    private static async Task<bool> CheckCloudStatusAsync(SyncSettings settings)
     {
         try
         {
-            var res = await HttpClient.GetAsync($"{CloudServerUrl}/api/biometric/status");
+            var res = await HttpClient.GetAsync($"{settings.PortalUrl}/api/biometric/status");
             return res.IsSuccessStatusCode;
         }
         catch
@@ -140,46 +180,212 @@ internal class Program
         }
     }
 
-    private static async Task<bool> SyncPunchToCloudAsync(BiometricRecord record)
+    private static async Task<List<CloudMachineDto>?> FetchConfiguredMachinesAsync(SyncSettings settings)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"{settings.PortalUrl}/api/biometric-live/bridge/machines");
+            req.Headers.Add("X-Biometric-Key", settings.BiometricApiKey);
+
+            using var res = await HttpClient.SendAsync(req);
+            var body = await res.Content.ReadAsStringAsync();
+            if (!res.IsSuccessStatusCode)
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine($"[{DateTime.Now:hh:mm:ss tt}] Cloud bridge auth/fetch error ({(int)res.StatusCode}): {body}");
+                Console.ResetColor();
+                return null;
+            }
+
+            var parsed = JsonSerializer.Deserialize<CloudMachinesResponse>(body, JsonOpts);
+            return parsed?.Machines ?? new List<CloudMachineDto>();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task SyncSingleMachineAsync(SyncSettings settings, CloudMachineDto machine, int cycle)
+    {
+        var targetIp = !string.IsNullOrWhiteSpace(machine.Ip)
+            ? machine.Ip.Trim()
+            : settings.DeviceIp.Trim();
+
+        if (string.IsNullOrWhiteSpace(targetIp))
+        {
+            return;
+        }
+
+        bool isRealtime = machine.Port == 5005
+            || Regex.IsMatch($"{machine.Brand} {machine.Model}", @"realtime|rs9|fk|ebkn", RegexOptions.IgnoreCase);
+        int targetPort = machine.Port > 0 ? machine.Port : (isRealtime ? 5005 : 4370);
+
+        bool needUsers = !LastUsersSyncUtc.TryGetValue(machine.MachineId, out var lastUsersAt)
+            || (DateTime.UtcNow - lastUsersAt).TotalMinutes >= 10;
+
+        bool deviceConnected = false;
+        string? statusMsg = null;
+        string deviceTime = "";
+        var users = new List<RealtimeDeviceUser>();
+        var rawLogs = new List<RealtimeDeviceLog>();
+
+        if (isRealtime)
+        {
+            var pull = RealtimeSdkClient.PullLogs(targetIp, targetPort, settings.MachineNumber, includeUsers: needUsers);
+            if (pull.Ok)
+            {
+                deviceConnected = true;
+                deviceTime = pull.DeviceTime;
+                users = pull.Users;
+                rawLogs = pull.Logs;
+                if (needUsers && users.Count > 0)
+                {
+                    LastUsersSyncUtc[machine.MachineId] = DateTime.UtcNow;
+                }
+            }
+            else
+            {
+                statusMsg = pull.Error;
+            }
+        }
+        else
+        {
+            using var zk = new ZkClient(targetIp, targetPort);
+            if (zk.Connect())
+            {
+                deviceConnected = true;
+                var zkLogs = zk.ReadAttendanceLogs();
+                rawLogs = zkLogs.Select(l => new RealtimeDeviceLog
+                {
+                    UserId = l.UserId,
+                    PunchTime = l.PunchTime.ToString("yyyy-MM-dd HH:mm:ss"),
+                    Inout = l.InOutMode == 1 ? "OUT" : "IN"
+                }).ToList();
+            }
+            else
+            {
+                statusMsg = $"Cannot connect to ZK/eSSL machine at {targetIp}:{targetPort}";
+            }
+        }
+
+        if (!deviceConnected)
+        {
+            if (cycle % 6 == 1)
+            {
+                Console.ForegroundColor = ConsoleColor.DarkYellow;
+                Console.WriteLine($"[{DateTime.Now:hh:mm:ss tt}] {machine.Name} ({machine.SerialNo}) @ {targetIp}:{targetPort} offline: {statusMsg}");
+                Console.ResetColor();
+            }
+
+            await PostBridgeSyncAsync(settings, machine, connected: false, statusMsg, "", null, null);
+            return;
+        }
+
+        var unsentLogs = new List<(string Key, RealtimeDeviceLog Log)>();
+        foreach (var log in rawLogs)
+        {
+            var key = $"{machine.SerialNo}_{log.UserId}_{log.PunchTime}";
+            if (!_syncedKeys.Contains(key))
+            {
+                unsentLogs.Add((key, log));
+            }
+        }
+
+        const int batchSize = 400;
+        if (unsentLogs.Count == 0)
+        {
+            var ok = await PostBridgeSyncAsync(settings, machine, connected: true, null, deviceTime, users, null);
+            if (ok && cycle % 6 == 1)
+            {
+                Console.ForegroundColor = ConsoleColor.DarkGreen;
+                Console.WriteLine($"[{DateTime.Now:hh:mm:ss tt}] Heartbeat OK -> {machine.Name} ({machine.SerialNo}) @ {targetIp}:{targetPort} | Device Logs: {rawLogs.Count}");
+                Console.ResetColor();
+            }
+            return;
+        }
+
+        int totalSentOk = 0;
+        for (int i = 0; i < unsentLogs.Count; i += batchSize)
+        {
+            var chunk = unsentLogs.Skip(i).Take(batchSize).ToList();
+            var ok = await PostBridgeSyncAsync(
+                settings,
+                machine,
+                connected: true,
+                statusMsg: null,
+                deviceTime: deviceTime,
+                users: i == 0 ? users : null,
+                punches: chunk.Select(c => c.Log).ToList());
+
+            if (!ok)
+            {
+                break;
+            }
+
+            foreach (var c in chunk)
+            {
+                _syncedKeys.Add(c.Key);
+            }
+            totalSentOk += chunk.Count;
+        }
+
+        if (totalSentOk > 0)
+        {
+            SaveSyncedCache();
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine($"[{DateTime.Now:hh:mm:ss tt}] [SYNCED] {machine.Name} ({machine.SerialNo}): +{totalSentOk} punch(es) sent to Cloud Portal!");
+            Console.ResetColor();
+        }
+    }
+
+    private static async Task<bool> PostBridgeSyncAsync(
+        SyncSettings settings,
+        CloudMachineDto machine,
+        bool connected,
+        string? statusMsg,
+        string deviceTime,
+        List<RealtimeDeviceUser>? users,
+        List<RealtimeDeviceLog>? punches)
     {
         try
         {
             var payload = new
             {
-                userId = record.UserId,
-                punchTime = record.PunchTime.ToString("yyyy-MM-dd HH:mm:ss"),
-                deviceId = $"Realtime-{DeviceIp}",
-                type = record.InOutMode == 0 ? "CheckIn" : "CheckOut"
+                orgId = machine.OrgId,
+                machineId = machine.MachineId,
+                serialNo = machine.SerialNo,
+                connected,
+                statusMessage = statusMsg,
+                deviceTime,
+                users = users?.Select(u => new { u.UserId, u.CardNo, u.Name }).ToList(),
+                punches = punches?.Select(p => new { p.UserId, CardNo = "", p.PunchTime, p.Inout }).ToList()
             };
 
-            var json = JsonSerializer.Serialize(payload);
-            var content = new StringContent(json, Encoding.UTF8, "application/json");
-
-            using var request = new HttpRequestMessage(HttpMethod.Post, $"{CloudServerUrl}/api/biometric/punch")
+            var json = JsonSerializer.Serialize(payload, JsonOpts);
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{settings.PortalUrl}/api/biometric-live/bridge/sync")
             {
-                Content = content
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
             };
-            request.Headers.Add("X-Biometric-Key", BiometricApiKey);
-            var response = await HttpClient.SendAsync(request);
-            if (response.IsSuccessStatusCode)
+            req.Headers.Add("X-Biometric-Key", settings.BiometricApiKey);
+
+            using var res = await HttpClient.SendAsync(req);
+            if (res.IsSuccessStatusCode)
             {
-                Console.ForegroundColor = ConsoleColor.Cyan;
-                Console.WriteLine($"  -> [SYNCED] Employee ID: {record.UserId,-6} | Time: {record.PunchTime:hh:mm tt} | Type: {payload.type}");
-                Console.ResetColor();
                 return true;
             }
-            else
-            {
-                var body = await response.Content.ReadAsStringAsync();
-                Console.ForegroundColor = ConsoleColor.Yellow;
-                Console.WriteLine($"  -> [NOTICE] Employee ID {record.UserId} ({(int)response.StatusCode}): {body}");
-                Console.ResetColor();
-                return response.StatusCode == System.Net.HttpStatusCode.Conflict;
-            }
+
+            var errBody = await res.Content.ReadAsStringAsync();
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine($"[{DateTime.Now:hh:mm:ss tt}] [Cloud Notice] {(int)res.StatusCode}: {errBody}");
+            Console.ResetColor();
+            return false;
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[!] Cloud sync post failed: {ex.Message}");
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine($"[{DateTime.Now:hh:mm:ss tt}] [Cloud Sync Warning] {ex.Message}");
+            Console.ResetColor();
             return false;
         }
     }
@@ -190,11 +396,10 @@ internal class Program
         {
             if (File.Exists(CacheFile))
             {
-                var json = File.ReadAllText(CacheFile);
-                var list = JsonSerializer.Deserialize<List<string>>(json);
+                var list = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(CacheFile));
                 if (list != null)
                 {
-                    _syncedKeys = new HashSet<string>(list);
+                    _syncedKeys = new HashSet<string>(list, StringComparer.OrdinalIgnoreCase);
                 }
             }
         }
@@ -205,9 +410,8 @@ internal class Program
     {
         try
         {
-            var recent = _syncedKeys.TakeLast(5000).ToList();
-            var json = JsonSerializer.Serialize(recent);
-            File.WriteAllText(CacheFile, json);
+            var recent = _syncedKeys.TakeLast(10000).ToList();
+            File.WriteAllText(CacheFile, JsonSerializer.Serialize(recent));
         }
         catch { }
     }

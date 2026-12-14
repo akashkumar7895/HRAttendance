@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using System.Text;
+using HRAttendanceMVC.Domain.Helpers;
 using HRAttendanceMVC.Services.Biometric;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -16,11 +18,16 @@ public class BiometricPushController : ControllerBase
 {
     private readonly BiometricLiveService _biometricService;
     private readonly IServiceProvider _serviceProvider;
+    private readonly IConfiguration? _configuration;
 
-    public BiometricPushController(BiometricLiveService biometricService, IServiceProvider serviceProvider)
+    public BiometricPushController(
+        BiometricLiveService biometricService,
+        IServiceProvider serviceProvider,
+        IConfiguration? configuration = null)
     {
         _biometricService = biometricService;
         _serviceProvider = serviceProvider;
+        _configuration = configuration;
     }
 
     private string RemoteIp => (HttpContext.Connection.RemoteIpAddress?.ToString() ?? "").Replace("::ffff:", "");
@@ -147,5 +154,74 @@ public class BiometricPushController : ControllerBase
 
         _biometricService.LogPacket("HTTP Push API", $"POST {Request.Path} from {RemoteIp} (+{result.Added})", body);
         return Ok(new { ok = true, added = result.Added });
+    }
+
+    // Authenticated LAN Sync Bridge endpoints (used by office PC RealtimeSyncTool)
+    [HttpGet("/api/biometric-live/bridge/machines")]
+    public IActionResult BridgeGetMachines()
+    {
+        if (!IsValidBridgeKey(out var authError))
+        {
+            return Unauthorized(new { ok = false, error = authError });
+        }
+
+        var machines = _biometricService.GetBridgeMachines();
+        return Ok(new
+        {
+            ok = true,
+            serverTime = TimeHelper.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+            machines
+        });
+    }
+
+    [HttpPost("/api/biometric-live/bridge/sync")]
+    [EnableRateLimiting("biometric")]
+    public async Task<IActionResult> BridgeSync([FromBody] BiometricBridgeSyncRequest req)
+    {
+        if (!IsValidBridgeKey(out var authError))
+        {
+            return Unauthorized(new { ok = false, error = authError });
+        }
+
+        if (req == null)
+        {
+            return BadRequest(new { ok = false, error = "Invalid sync payload" });
+        }
+
+        var res = await _biometricService.ApplyBridgeSyncAsync(req, _serviceProvider);
+        if (!res.Ok)
+        {
+            return NotFound(new { ok = false, error = res.Status });
+        }
+
+        return Ok(new { ok = true, added = res.Added, status = res.Status });
+    }
+
+    private bool IsValidBridgeKey(out string error)
+    {
+        var configuredKey = _configuration?["BiometricAuth:ApiKey"];
+        if (string.IsNullOrWhiteSpace(configuredKey))
+        {
+            error = "Biometric API authentication is not configured on the server.";
+            return false;
+        }
+
+        var providedKey = Request.Headers["X-Biometric-Key"].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(providedKey))
+        {
+            error = "Missing X-Biometric-Key authentication header.";
+            return false;
+        }
+
+        var expectedBytes = Encoding.UTF8.GetBytes(configuredKey);
+        var actualBytes = Encoding.UTF8.GetBytes(providedKey);
+        if (!CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes))
+        {
+            error = "Invalid biometric bridge key.";
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
     }
 }

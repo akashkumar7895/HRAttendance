@@ -185,6 +185,46 @@ public sealed class BiometricVerifyResult
 {
     public bool Connected { get; set; }
     public bool Waiting { get; set; }
+    public bool FromBridgeOrPush { get; set; }
     public string Status { get; set; } = "";
     public string Message { get; set; } = "";
+}
+
+public sealed class BiometricBridgeMachineItem
+{
+    public int OrgId { get; set; }
+    public string MachineId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Brand { get; set; } = "";
+    public string Model { get; set; } = "";
+    public string SerialNo { get; set; } = "";
+    public string Ip { get; set; } = "";
+    public int Port { get; set; } = 5005;
+}
+
+public sealed class BiometricBridgeUserDto
+{
+    public string UserId { get; set; } = "";
+    public string CardNo { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
+public sealed class BiometricBridgePunchDto
+{
+    public string UserId { get; set; } = "";
+    public string CardNo { get; set; } = "";
+    public string PunchTime { get; set; } = "";
+    public string Inout { get; set; } = "IN";
+}
+
+public sealed class BiometricBridgeSyncRequest
+{
+    public int OrgId { get; set; }
+    public string? MachineId { get; set; }
+    public string? SerialNo { get; set; }
+    public bool Connected { get; set; }
+    public string? StatusMessage { get; set; }
+    public string? DeviceTime { get; set; }
+    public List<BiometricBridgeUserDto>? Users { get; set; }
+    public List<BiometricBridgePunchDto>? Punches { get; set; }
 }

@@ -159,7 +159,7 @@ function updateHeaderClock() {
     dot.classList.remove('online');
     txt.textContent = `Time: ${nowStr}  •  Machine Setup Required`;
   } else {
-    const anyConnected = (state.machines || []).some((m) => m.enabled !== false && /^Connected/i.test(m.lastStatus || ''));
+    const anyConnected = (state.machines || []).some((m) => m.enabled !== false && /^Connected|^Online/i.test(m.lastStatus || ''));
     dot.classList.toggle('online', anyConnected);
     txt.textContent = anyConnected
       ? `Time: ${nowStr}  •  Connected (Last Sync: ${formatDateTime12(state.syncedAt)})`

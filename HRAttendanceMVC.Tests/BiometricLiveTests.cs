@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -632,6 +633,113 @@ public class BiometricLiveTests : IDisposable
             Assert.Equal(new TimeSpan(19, 25, 0), bioAtt.CheckOut);
             Assert.Equal(new TimeSpan(20, 42, 15), webAtt.CheckOut);
             Assert.Equal(DomainStatusNames.SourceHybrid, webAtt.PunchSource);
+        }
+    }
+
+    [Fact]
+    public async Task BiometricPushController_BridgeEndpoints_RequireValidKey_AndSyncPrivateLanMachine()
+    {
+        var dbName = "BioBridge_" + Guid.NewGuid().ToString("N");
+        using var sp = BuildTestServices(dbName);
+
+        int adminId;
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var admin = TestDbFactory.CreateUser("admin.bridge@test.local", DomainStatusNames.RoleAdmin);
+            db.Users.Add(admin);
+            await db.SaveChangesAsync();
+            adminId = admin.Id;
+
+            db.Employees.Add(new Employee
+            {
+                EmployeeCode = "301",
+                FirstName = "Riya",
+                LastName = "Verma",
+                Email = "riya@test.local",
+                Department = "Ops",
+                Designation = "Lead",
+                JoiningDate = new DateTime(2026, 1, 1),
+                HrUserId = adminId,
+                IsActive = true
+            });
+            await db.SaveChangesAsync();
+        }
+
+        // Empty temp ContentRootPath has no BiometricSdk/pull_fk.ps1 (simulates cloud host)
+        var env = new StubWebHostEnvironment { ContentRootPath = _tempRoot };
+        var midDay = new FakeTimeProvider(new DateTimeOffset(2026, 12, 14, 5, 0, 0, TimeSpan.Zero)); // 10:30 IST
+        var service = new BiometricLiveService(env, NullLogger<BiometricLiveService>.Instance, midDay);
+
+        // Register machine with private LAN IP
+        var saveRes = await service.SaveOrUpdateMachineAsync(adminId, new BiometricMachineRequest
+        {
+            Brand = "Realtime",
+            Model = "RS9W",
+            SerialNo = "RSS1800022061092",
+            Ip = "192.168.29.158",
+            Location = "Noida"
+        }, sp);
+        Assert.True(saveRes.Ok);
+        Assert.NotNull(saveRes.Machine);
+
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["BiometricAuth:ApiKey"] = "TestBridgeKey-123"
+            })
+            .Build();
+
+        var ctrl = new BiometricPushController(service, sp, config);
+
+        // Missing or wrong key -> 401
+        ctrl.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        Assert.IsType<UnauthorizedObjectResult>(ctrl.BridgeGetMachines());
+
+        var badKeyCtx = new DefaultHttpContext();
+        badKeyCtx.Request.Headers["X-Biometric-Key"] = "WrongKey";
+        ctrl.ControllerContext = new ControllerContext { HttpContext = badKeyCtx };
+        Assert.IsType<UnauthorizedObjectResult>(await ctrl.BridgeSync(new BiometricBridgeSyncRequest()));
+
+        // Valid key -> returns registered machine
+        var goodCtx = new DefaultHttpContext();
+        goodCtx.Request.Headers["X-Biometric-Key"] = "TestBridgeKey-123";
+        ctrl.ControllerContext = new ControllerContext { HttpContext = goodCtx };
+        var getRes = Assert.IsType<OkObjectResult>(ctrl.BridgeGetMachines());
+        var getJson = System.Text.Json.JsonSerializer.Serialize(getRes.Value);
+        Assert.Contains("RSS1800022061092", getJson);
+
+        // Bridge sync -> marks Online (Sync Bridge) and records punch into Attendance
+        var syncRes = Assert.IsType<OkObjectResult>(await ctrl.BridgeSync(new BiometricBridgeSyncRequest
+        {
+            OrgId = adminId,
+            MachineId = saveRes.Machine.Id,
+            SerialNo = "RSS1800022061092",
+            Connected = true,
+            Users = new List<BiometricBridgeUserDto>
+            {
+                new() { UserId = "301", CardNo = "00000301", Name = "Riya Verma" }
+            },
+            Punches = new List<BiometricBridgePunchDto>
+            {
+                new() { UserId = "301", PunchTime = "2026-12-14 09:45:00", Inout = "IN" }
+            }
+        }));
+        var syncJson = System.Text.Json.JsonSerializer.Serialize(syncRes.Value);
+        Assert.Contains("Online (Sync Bridge)", syncJson);
+
+        // Cloud background poll must preserve Online (Sync Bridge) while heartbeat is fresh
+        await service.PollAllLanMachinesAsync(sp, CancellationToken.None);
+        var machinesAfterPoll = service.GetMachines(adminId);
+        Assert.Equal("Online (Sync Bridge)", machinesAfterPoll[0].LastStatus);
+
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var att = await db.Attendances.FirstOrDefaultAsync(a => a.AttendanceDate == new DateTime(2026, 12, 14));
+            Assert.NotNull(att);
+            Assert.Equal(new TimeSpan(9, 45, 0), att!.CheckIn);
+            Assert.Null(att.CheckOut);
         }
     }
 
