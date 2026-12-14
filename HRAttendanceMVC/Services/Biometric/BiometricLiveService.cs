@@ -641,6 +641,30 @@ public sealed class BiometricLiveService
         IServiceProvider serviceProvider)
         => SaveCustomPunchesInternalAsync(orgId, incomingList, defaultSn, defaultToken, remoteIp, serviceProvider, callerHoldsOrgLock: false);
 
+    private static readonly TimeSpan AutoCheckOutCutoffIst = new(23, 0, 0);
+
+    public async Task SyncOrgPendingToAttendanceDbAsync(int orgId, IServiceProvider serviceProvider)
+    {
+        if (orgId <= 0 || serviceProvider == null) return;
+
+        var sem = GetOrgLock(orgId);
+        await sem.WaitAsync();
+        try
+        {
+            var punchesFile = GetPunchesFile(orgId);
+            var punches = ReadJson(punchesFile, new List<BiometricStoredPunch>());
+            if (punches.Count > 0)
+            {
+                var syncedCount = await SyncPunchesToAttendanceDbAsync(orgId, punches, serviceProvider);
+                if (syncedCount > 0) WriteJson(punchesFile, punches);
+            }
+        }
+        finally
+        {
+            sem.Release();
+        }
+    }
+
     private async Task<int> SyncPunchesToAttendanceDbAsync(
         int orgId,
         List<BiometricStoredPunch> punches,
@@ -708,10 +732,7 @@ public sealed class BiometricLiveService
 
             if (employees.Count == 0) return 0;
 
-            var setting = await db.SystemSettings.AsNoTracking().FirstOrDefaultAsync();
-            var shiftEndTime = TimeSpan.TryParse(setting?.DefaultShiftEnd, out var parsedEnd)
-                ? parsedEnd
-                : new TimeSpan(18, 30, 0);
+            var shiftEndTime = AutoCheckOutCutoffIst;
 
             var now = TimeHelper.NowFrom(_timeProvider);
             var deviceUserNameByKey = BuildDeviceUserNameLookup(deviceUsers);
@@ -886,6 +907,299 @@ public sealed class BiometricLiveService
             _logger.LogWarning(ex, "Error reconciling biometric punches to Attendance table for org {OrgId}", orgId);
             return 0;
         }
+    }
+
+    public async Task<List<HRAttendanceMVC.Domain.Enities.Attendance>> SyncAndGetUnmatchedHistoryAsync(
+        int orgId,
+        IServiceProvider serviceProvider,
+        DateTime minDate,
+        int selectedYear,
+        int selectedMonth,
+        DateTime? exactDate = null,
+        bool includeUnmatchedRows = true)
+    {
+        var result = new List<HRAttendanceMVC.Domain.Enities.Attendance>();
+        if (orgId <= 0 || serviceProvider == null) return result;
+
+        List<BiometricMachineConfig> savedMachines;
+        List<BiometricStoredPunch> storedPunches;
+        List<BiometricDeviceUser> deviceUsers;
+        var sem = GetOrgLock(orgId);
+        await sem.WaitAsync();
+        try
+        {
+            savedMachines = ReadJson(GetMachinesFile(orgId), new List<BiometricMachineConfig>());
+            storedPunches = ReadJson(GetPunchesFile(orgId), new List<BiometricStoredPunch>());
+            deviceUsers = ReadJson(GetDeviceUsersFile(orgId), new List<BiometricDeviceUser>());
+        }
+        finally
+        {
+            sem.Release();
+        }
+
+        var activeMachines = savedMachines.Where(m => m.Enabled).ToList();
+        if (savedMachines.Count > 0 && activeMachines.Count == 0)
+        {
+            return result;
+        }
+
+        var activeMachineIds = new HashSet<string>(activeMachines.Select(m => m.Id), StringComparer.OrdinalIgnoreCase);
+        var activeSerials = new HashSet<string>(
+            activeMachines.Select(m => (m.SerialNo ?? "").Trim()).Where(s => !string.IsNullOrEmpty(s)),
+            StringComparer.OrdinalIgnoreCase);
+
+        bool IsMachineEnabled(string? machineId, string? serialNo)
+        {
+            if (savedMachines.Count == 0) return true;
+            if (!string.IsNullOrWhiteSpace(machineId) && activeMachineIds.Contains(machineId.Trim())) return true;
+            if (!string.IsNullOrWhiteSpace(serialNo) && activeSerials.Contains(serialNo.Trim())) return true;
+            return false;
+        }
+
+        bool MatchesPeriod(DateTime dt)
+        {
+            if (dt.Date < minDate.Date) return false;
+            if (exactDate.HasValue) return dt.Date == exactDate.Value.Date;
+            if (selectedMonth == 0) return dt.Year == selectedYear;
+            return dt.Year == selectedYear && dt.Month == selectedMonth;
+        }
+
+        var periodItems = new List<(string CardNo, string RawUserId, string PunchTimeStr, DateTime PunchDt, string Inout, string MachineName, string SerialNo, string DeviceLabel, BiometricStoredPunch? Ref)>();
+        var seenMinuteKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var cp in storedPunches)
+        {
+            if (!IsMachineEnabled(cp.MachineId, cp.SerialNo)) continue;
+            if (!DateTime.TryParseExact(cp.PunchTime, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var punchDt)
+                && !DateTime.TryParse(cp.PunchTime, out punchDt))
+            {
+                continue;
+            }
+            if (!MatchesPeriod(punchDt)) continue;
+
+            var cardNo = (cp.CardNo ?? "").Trim();
+            var rawId = (cp.RawUserId ?? "").Trim();
+            var shortId = (!string.IsNullOrWhiteSpace(rawId) ? rawId : cardNo).TrimStart('0');
+            if (string.IsNullOrEmpty(shortId)) shortId = !string.IsNullOrWhiteSpace(rawId) ? rawId : cardNo;
+            var minPrefix = cp.PunchTime.Length >= 16 ? cp.PunchTime[..16] : punchDt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            seenMinuteKeys.Add($"{shortId}|{minPrefix}");
+
+            var deviceLabel = !string.IsNullOrWhiteSpace(cp.MachineName)
+                ? $"{cp.MachineName} ({cp.SerialNo})"
+                : $"Biometric-{cp.SerialNo}";
+
+            periodItems.Add((cardNo, rawId, cp.PunchTime, punchDt, MapVerifyInOut(cp.Inout), cp.MachineName, cp.SerialNo, deviceLabel, cp));
+        }
+
+        var settings = GetSettings(orgId);
+        if (OperatingSystem.IsWindows() && File.Exists(settings.MdbPath))
+        {
+            var mdb = await SyncRealtimeMdbAsync(orgId, force: false);
+            if (mdb.Ok && mdb.Punches.Count > 0)
+            {
+                var machineBySn = activeMachines
+                    .Where(m => !string.IsNullOrWhiteSpace(m.SerialNo))
+                    .GroupBy(m => m.SerialNo!.Trim(), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+                foreach (var mp in mdb.Punches)
+                {
+                    mp.TryGetValue("DeviceIp_SRNo", out var sn);
+                    sn = (sn ?? "").Trim();
+                    if (savedMachines.Count > 0 && !machineBySn.ContainsKey(sn)) continue;
+
+                    mp.TryGetValue("PunchDatetime", out var pTime);
+                    if (string.IsNullOrWhiteSpace(pTime) || !DateTime.TryParse(pTime, out var punchDt)) continue;
+                    if (!MatchesPeriod(punchDt)) continue;
+
+                    mp.TryGetValue("CardNo", out var c1);
+                    mp.TryGetValue("PayCode", out var c2);
+                    var card = (!string.IsNullOrWhiteSpace(c1) ? c1 : (c2 ?? "")).Trim();
+                    var shortId = card.TrimStart('0');
+                    if (string.IsNullOrEmpty(shortId)) shortId = card;
+                    if (string.IsNullOrEmpty(shortId)) continue;
+
+                    var minPrefix = pTime.Length >= 16 ? pTime[..16] : punchDt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+                    if (!seenMinuteKeys.Add($"{shortId}|{minPrefix}")) continue;
+
+                    mp.TryGetValue("inout", out var rawInOut);
+                    machineBySn.TryGetValue(sn, out var mach);
+                    var mName = mach?.Name ?? "Biometric Machine";
+                    var deviceLabel = !string.IsNullOrWhiteSpace(mName) ? $"{mName} ({sn})" : $"Biometric-{sn}";
+
+                    periodItems.Add((card, shortId, punchDt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), punchDt, MapVerifyInOut(rawInOut), mName, sn, deviceLabel, null));
+                }
+            }
+        }
+
+        if (periodItems.Count == 0) return result;
+
+        var employees = new List<HRAttendanceMVC.Domain.Enities.Employee>();
+        var existingSqlKeys = new HashSet<(int EmployeeId, DateTime Date)>();
+        var shiftEndTime = AutoCheckOutCutoffIst;
+
+        try
+        {
+            using var scope = serviceProvider.CreateScope();
+            var db = scope.ServiceProvider.GetService<AppDbContext>();
+            if (db != null)
+            {
+                var allowedHrIds = await GetOrgHrIdsAsync(db, orgId);
+                employees = await db.Employees.AsNoTracking()
+                    .Where(e => e.IsActive && allowedHrIds.Contains(e.HrUserId))
+                    .ToListAsync();
+
+                var empIds = employees.Select(e => e.Id).ToList();
+                if (empIds.Count > 0)
+                {
+                    var attQuery = db.Attendances.AsNoTracking()
+                        .Where(a => empIds.Contains(a.EmployeeId) && a.AttendanceDate >= minDate.Date);
+                    if (exactDate.HasValue)
+                    {
+                        var d = exactDate.Value.Date;
+                        attQuery = attQuery.Where(a => a.AttendanceDate == d);
+                    }
+                    else if (selectedMonth == 0)
+                    {
+                        attQuery = attQuery.Where(a => a.AttendanceDate.Year == selectedYear);
+                    }
+                    else
+                    {
+                        attQuery = attQuery.Where(a => a.AttendanceDate.Year == selectedYear && a.AttendanceDate.Month == selectedMonth);
+                    }
+
+                    foreach (var pair in await attQuery.Select(a => new { a.EmployeeId, Date = a.AttendanceDate.Date }).ToListAsync())
+                    {
+                        existingSqlKeys.Add((pair.EmployeeId, pair.Date));
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Error loading employees/attendances for biometric history org {OrgId}", orgId);
+        }
+
+        var now = TimeHelper.NowFrom(_timeProvider);
+        var deviceUserNameByKey = BuildDeviceUserNameLookup(deviceUsers);
+
+        var matchedInputs = new List<(string CardNo, string RawUserId, string PunchTime, string MachineName, string SerialNo, BiometricStoredPunch? Ref)>();
+        var unmatchedItems = new List<(string ShortId, string CardNo, DateTime PunchDt, string Inout, string DeviceLabel)>();
+
+        foreach (var item in periodItems)
+        {
+            var emp = employees.Count > 0 ? MatchEmployee(employees, item.CardNo, item.RawUserId, deviceUserNameByKey) : null;
+            if (emp != null)
+            {
+                if (!existingSqlKeys.Contains((emp.Id, item.PunchDt.Date))
+                    || item.PunchDt.Date == now.Date
+                    || (item.Ref != null && !item.Ref.SyncedToAttendance))
+                {
+                    matchedInputs.Add((item.CardNo, item.RawUserId, item.PunchTimeStr, item.MachineName, item.SerialNo, item.Ref));
+                }
+                continue;
+            }
+
+            if (includeUnmatchedRows)
+            {
+                var rawKey = (!string.IsNullOrWhiteSpace(item.RawUserId) ? item.RawUserId : item.CardNo).Trim();
+                var shortId = rawKey.TrimStart('0');
+                if (string.IsNullOrEmpty(shortId)) shortId = rawKey;
+                if (!string.IsNullOrEmpty(shortId))
+                {
+                    unmatchedItems.Add((shortId, item.CardNo, item.PunchDt, item.Inout, item.DeviceLabel));
+                }
+            }
+        }
+
+        if (matchedInputs.Count > 0)
+        {
+            var syncedRefs = await ReconcileBiometricAttendanceAsync(orgId, matchedInputs, deviceUsers, serviceProvider);
+            if (syncedRefs > 0)
+            {
+                await sem.WaitAsync();
+                try
+                {
+                    var latestPunches = ReadJson(GetPunchesFile(orgId), new List<BiometricStoredPunch>());
+                    var syncedIds = matchedInputs
+                        .Where(m => m.Ref != null && m.Ref.SyncedToAttendance)
+                        .Select(m => m.Ref!.Id)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    bool changed = false;
+                    foreach (var lp in latestPunches)
+                    {
+                        if (syncedIds.Contains(lp.Id) && !lp.SyncedToAttendance)
+                        {
+                            lp.SyncedToAttendance = true;
+                            changed = true;
+                        }
+                    }
+                    if (changed) WriteJson(GetPunchesFile(orgId), latestPunches);
+                }
+                finally
+                {
+                    sem.Release();
+                }
+            }
+        }
+
+        if (!includeUnmatchedRows || unmatchedItems.Count == 0)
+        {
+            return result;
+        }
+
+        foreach (var grp in unmatchedItems.GroupBy(x => (Key: x.ShortId.ToLowerInvariant(), x.PunchDt.Date)))
+        {
+            var ordered = grp.OrderBy(x => x.PunchDt).ToList();
+            var targetDate = grp.Key.Date;
+            var shortId = ordered[0].ShortId;
+            var cardNo = ordered[0].CardNo;
+            var firstBioTime = ordered[0].PunchDt.TimeOfDay;
+            var lastBioTime = ordered[^1].PunchDt.TimeOfDay;
+            var deviceLabel = ordered[^1].DeviceLabel;
+            bool isEndOfDay = targetDate < now.Date || (targetDate == now.Date && now.TimeOfDay >= shiftEndTime);
+            bool hasExplicitOut = ordered.Any(x => string.Equals(x.Inout, "OUT", StringComparison.OrdinalIgnoreCase));
+            TimeSpan? checkOut = (lastBioTime > firstBioTime && (isEndOfDay || hasExplicitOut)) ? lastBioTime : null;
+
+            string? resolvedName = null;
+            if (!deviceUserNameByKey.TryGetValue(shortId, out resolvedName) && !string.IsNullOrWhiteSpace(cardNo))
+            {
+                deviceUserNameByKey.TryGetValue(cardNo, out resolvedName);
+            }
+
+            var displayName = !string.IsNullOrWhiteSpace(resolvedName) ? resolvedName.Trim() : $"User {shortId}";
+            var nameParts = displayName.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+            var firstName = nameParts.Length > 0 ? nameParts[0] : displayName;
+            var lastName = nameParts.Length > 1 ? nameParts[1] : "";
+
+            result.Add(new HRAttendanceMVC.Domain.Enities.Attendance
+            {
+                Id = 0,
+                EmployeeId = 0,
+                Employee = new HRAttendanceMVC.Domain.Enities.Employee
+                {
+                    Id = 0,
+                    EmployeeCode = shortId,
+                    FirstName = firstName,
+                    LastName = lastName,
+                    Department = "Biometric Machine",
+                    Designation = "Device User",
+                    HrUserId = orgId,
+                    IsActive = true
+                },
+                AttendanceDate = targetDate,
+                Status = DomainStatusNames.AttendancePresent,
+                CheckIn = firstBioTime,
+                CheckOut = checkOut,
+                PunchSource = DomainStatusNames.SourceBiometric,
+                CheckInSource = DomainStatusNames.SourceBiometric,
+                CheckOutSource = checkOut.HasValue ? DomainStatusNames.SourceBiometric : null,
+                DeviceId = deviceLabel,
+                Remarks = $"Biometric ({deviceLabel})"
+            });
+        }
+
+        return result;
     }
 
     private static Dictionary<string, string> BuildDeviceUserNameLookup(List<BiometricDeviceUser> deviceUsers)
@@ -2081,27 +2395,29 @@ public sealed class BiometricLiveService
             {
                 var machines = ReadJson(GetMachinesFile(orgId), new List<BiometricMachineConfig>());
                 var lanTargets = machines.Where(m => m.Enabled && !string.IsNullOrWhiteSpace(m.Ip)).ToList();
-                if (lanTargets.Count == 0) continue;
 
-                bool changed = false;
-                foreach (var m in lanTargets)
+                if (lanTargets.Count > 0)
                 {
-                    if (ct.IsCancellationRequested) break;
-                    var check = await VerifyAndSyncMachineAsync(orgId, m, serviceProvider, callerHoldsOrgLock: true, skipUsersIfCached: true);
-                    if (m.LastStatus != check.Status)
+                    bool changed = false;
+                    foreach (var m in lanTargets)
                     {
-                        m.LastStatus = check.Status;
-                        changed = true;
+                        if (ct.IsCancellationRequested) break;
+                        var check = await VerifyAndSyncMachineAsync(orgId, m, serviceProvider, callerHoldsOrgLock: true, skipUsersIfCached: true);
+                        if (m.LastStatus != check.Status)
+                        {
+                            m.LastStatus = check.Status;
+                            changed = true;
+                        }
+                        if (check.Connected)
+                        {
+                            m.LastSeen = FormatNow();
+                            changed = true;
+                        }
                     }
-                    if (check.Connected)
-                    {
-                        m.LastSeen = FormatNow();
-                        changed = true;
-                    }
+                    if (changed) WriteJson(GetMachinesFile(orgId), machines);
                 }
-                if (changed) WriteJson(GetMachinesFile(orgId), machines);
 
-                // Ensure today's punches reconcile into SQL Attendances even if no new punches arrived (e.g. end-of-day shift cutoff reached)
+                // Ensure today's punches reconcile into SQL Attendances even if no new punches arrived (e.g. 11:00 PM IST cutoff reached)
                 var storedPunches = ReadJson(GetPunchesFile(orgId), new List<BiometricStoredPunch>());
                 if (storedPunches.Count > 0)
                 {
@@ -2117,6 +2433,157 @@ public sealed class BiometricLiveService
             {
                 sem.Release();
             }
+        }
+
+        await AutoCheckOutOpenAttendancesAtCutoffAsync(serviceProvider, ct);
+    }
+
+    public async Task<int> AutoCheckOutOpenAttendancesAtCutoffAsync(IServiceProvider serviceProvider, CancellationToken ct = default)
+    {
+        if (serviceProvider == null) return 0;
+
+        var now = TimeHelper.NowFrom(_timeProvider);
+        var today = now.Date;
+        var minDate = today.AddDays(-7);
+        bool isTodayPastCutoff = now.TimeOfDay >= AutoCheckOutCutoffIst;
+
+        try
+        {
+            using var scope = serviceProvider.CreateScope();
+            var db = scope.ServiceProvider.GetService<AppDbContext>();
+            if (db == null) return 0;
+
+            var openAttendances = await db.Attendances
+                .Include(a => a.Employee)
+                .Where(a => a.CheckIn.HasValue
+                    && !a.CheckOut.HasValue
+                    && a.AttendanceDate >= minDate
+                    && (a.AttendanceDate < today || (isTodayPastCutoff && a.AttendanceDate == today)))
+                .ToListAsync(ct);
+
+            if (openAttendances.Count == 0) return 0;
+
+            // Load desktop work logs safely (table may not exist yet if Desktop API hasn't started)
+            var desktopLogsByKey = new Dictionary<(int EmployeeId, DateTime Date), HRAttendanceMVC.Domain.Entities.DesktopWorkLog>();
+            try
+            {
+                var dLogs = await db.DesktopWorkLogs
+                    .AsNoTracking()
+                    .Where(w => w.WorkDate >= minDate && w.WorkDate <= today)
+                    .ToListAsync(ct);
+                foreach (var dl in dLogs)
+                {
+                    desktopLogsByKey[(dl.EmployeeId, dl.WorkDate.Date)] = dl;
+                }
+            }
+            catch
+            {
+                // DesktopWorkLogs table not present yet
+            }
+
+            // Build lookup of latest biometric punch time per (EmployeeId, Date) across configured orgs
+            var bioLastTimeByKey = new Dictionary<(int EmployeeId, DateTime Date), TimeSpan>();
+            var activeEmployees = openAttendances
+                .Where(a => a.Employee != null)
+                .Select(a => a.Employee!)
+                .GroupBy(e => e.Id)
+                .Select(g => g.First())
+                .ToList();
+
+            foreach (var orgId in GetAllConfiguredOrgIds())
+            {
+                var allowedHrIds = await GetOrgHrIdsAsync(db, orgId);
+                var orgEmps = activeEmployees.Where(e => allowedHrIds.Contains(e.HrUserId)).ToList();
+                if (orgEmps.Count == 0) continue;
+
+                List<BiometricStoredPunch> punches;
+                List<BiometricDeviceUser> deviceUsers;
+                var sem = GetOrgLock(orgId);
+                await sem.WaitAsync(ct);
+                try
+                {
+                    punches = ReadJson(GetPunchesFile(orgId), new List<BiometricStoredPunch>());
+                    deviceUsers = ReadJson(GetDeviceUsersFile(orgId), new List<BiometricDeviceUser>());
+                }
+                finally
+                {
+                    sem.Release();
+                }
+
+                var duLookup = BuildDeviceUserNameLookup(deviceUsers);
+                foreach (var p in punches)
+                {
+                    if (!DateTime.TryParseExact(p.PunchTime, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt)
+                        && !DateTime.TryParse(p.PunchTime, out dt))
+                        continue;
+                    if (dt.Date < minDate || dt.Date > today) continue;
+
+                    var emp = MatchEmployee(orgEmps, p.CardNo, p.RawUserId, duLookup);
+                    if (emp == null) continue;
+
+                    var key = (emp.Id, dt.Date);
+                    if (!bioLastTimeByKey.TryGetValue(key, out var existingBio) || dt.TimeOfDay > existingBio)
+                    {
+                        bioLastTimeByKey[key] = dt.TimeOfDay;
+                    }
+                }
+            }
+
+            int updated = 0;
+            foreach (var att in openAttendances)
+            {
+                var key = (att.EmployeeId, att.AttendanceDate.Date);
+                TimeSpan? bestOut = null;
+                string? outSource = null;
+
+                if (bioLastTimeByKey.TryGetValue(key, out var bioTime) && bioTime > att.CheckIn!.Value)
+                {
+                    bestOut = bioTime;
+                    outSource = DomainStatusNames.SourceBiometric;
+                }
+
+                if (desktopLogsByKey.TryGetValue(key, out var dLog))
+                {
+                    var desktopCandidate = dLog.ClockOutTime ?? dLog.LastActivityTime;
+                    if (desktopCandidate.HasValue
+                        && desktopCandidate.Value > att.CheckIn!.Value
+                        && (!bestOut.HasValue || desktopCandidate.Value > bestOut.Value))
+                    {
+                        bestOut = desktopCandidate.Value;
+                        outSource = "Desktop App";
+                    }
+                }
+
+                if (!bestOut.HasValue) continue;
+                if (att.AttendanceDate.Date == today && bestOut.Value > now.TimeOfDay)
+                    bestOut = now.TimeOfDay;
+
+                if (att.IsOnBreak && att.BreakStartTime.HasValue && bestOut.Value > att.BreakStartTime.Value)
+                {
+                    att.TotalBreakSeconds += (int)Math.Max(0, (bestOut.Value - att.BreakStartTime.Value).TotalSeconds);
+                }
+                att.IsOnBreak = false;
+                att.BreakStartTime = null;
+                att.CheckOut = bestOut.Value;
+                att.CheckOutSource = outSource;
+                att.PunchSource = (!string.IsNullOrEmpty(att.CheckInSource) && att.CheckInSource != outSource)
+                    ? DomainStatusNames.SourceHybrid
+                    : (outSource ?? att.PunchSource);
+                db.Attendances.Update(att);
+                updated++;
+            }
+
+            if (updated > 0)
+            {
+                await db.SaveChangesAsync(ct);
+            }
+
+            return updated;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Error running 11:00 PM IST auto-checkout reconciliation");
+            return 0;
         }
     }
 }

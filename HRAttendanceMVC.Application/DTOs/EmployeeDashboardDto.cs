@@ -26,4 +26,16 @@ public class EmployeeDashboardDto
     public int RejectedLeavesCount { get; set; }
     public IReadOnlyList<Attendance> RecentAttendances { get; set; } = new List<Attendance>();
     public IReadOnlyList<LeaveRequest> RecentLeaves { get; set; } = new List<LeaveRequest>();
+
+    // Desktop App Monitoring Summary (Today)
+    public bool HasDesktopActivity { get; set; }
+    public string DesktopState { get; set; } = string.Empty;
+    public int DesktopActiveSeconds { get; set; }
+    public int DesktopBreakSeconds { get; set; }
+    public int DesktopIdleSeconds { get; set; }
+    public TimeSpan? DesktopFirstLogin { get; set; }
+    public TimeSpan? DesktopLastActivity { get; set; }
+    public TimeSpan? DesktopClockOut { get; set; }
+    public string? DesktopDeviceName { get; set; }
+    public DateTime? DesktopLastEventUtc { get; set; }
 }

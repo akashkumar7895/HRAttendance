@@ -119,8 +119,8 @@ public class BiometricLiveTests : IDisposable
         }
 
         var env = new StubWebHostEnvironment { ContentRootPath = _tempRoot };
-        // 19:00 IST on 2026-12-10 -> after DefaultShiftEnd (18:30), so end-of-day punch-out reconciliation applies
-        var eodTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 13, 30, 0, TimeSpan.Zero));
+        // 23:05 IST on 2026-12-10 (17:35 UTC) -> after 11:00 PM IST cutoff, so end-of-day punch-out reconciliation applies
+        var eodTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 17, 35, 0, TimeSpan.Zero));
         var service = new BiometricLiveService(env, NullLogger<BiometricLiveService>.Instance, eodTime);
 
         // 1. Before setup: requireSetup = true, and unregistered machine push is blocked
@@ -195,8 +195,8 @@ public class BiometricLiveTests : IDisposable
         using var sp = BuildTestServices(dbName);
 
         var env = new StubWebHostEnvironment { ContentRootPath = _tempRoot };
-        // 19:00 IST on 2026-12-10 -> after DefaultShiftEnd (18:30), so end-of-day punch-out reconciliation applies
-        var eodTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 13, 30, 0, TimeSpan.Zero));
+        // 23:05 IST on 2026-12-10 (17:35 UTC) -> after 11:00 PM IST cutoff, so end-of-day punch-out reconciliation applies
+        var eodTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 17, 35, 0, TimeSpan.Zero));
         var service = new BiometricLiveService(env, NullLogger<BiometricLiveService>.Instance, eodTime);
 
         await service.SaveOrUpdateMachineAsync(10, new BiometricMachineRequest
@@ -313,8 +313,19 @@ public class BiometricLiveTests : IDisposable
             Assert.Null(attA.CheckOut); // Live Work Timer continues running during workday!
         }
 
-        // 2. End of day at 18:35 IST (13:05 UTC, after 18:30 DefaultShiftEnd):
-        var eodTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 13, 5, 0, TimeSpan.Zero));
+        // 2. At 19:00 IST (13:30 UTC) still before 11:00 PM IST cutoff -> Employee A CheckOut stays null
+        var eveningTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 13, 30, 0, TimeSpan.Zero));
+        var eveningService = new BiometricLiveService(env, NullLogger<BiometricLiveService>.Instance, eveningTime);
+        await eveningService.BuildDashboardPayloadAsync(hrId, false, 5000, sp);
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var attA = await db.Attendances.FirstAsync(a => a.EmployeeId == empAId && a.AttendanceDate == new DateTime(2026, 12, 10));
+            Assert.Null(attA.CheckOut);
+        }
+
+        // 3. End of day at 23:05 IST (17:35 UTC, after 11:00 PM IST cutoff):
+        var eodTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 17, 35, 0, TimeSpan.Zero));
         var eodService = new BiometricLiveService(env, NullLogger<BiometricLiveService>.Instance, eodTime);
         await eodService.BuildDashboardPayloadAsync(hrId, false, 5000, sp);
 
@@ -329,5 +340,308 @@ public class BiometricLiveTests : IDisposable
             Assert.Equal(new TimeSpan(18, 20, 0), attB.CheckOut); // Biometric 18:20 > App 18:00 -> took greater
             Assert.Equal(new TimeSpan(18, 45, 0), attC.CheckOut); // App 18:45 > Biometric 18:15 -> kept greater
         }
+    }
+
+    [Fact]
+    public async Task AttendanceHistory_IncludesSyncedAndMachineBiometricRecords_WithCheckInCheckOutAndNames()
+    {
+        var dbName = "BioHistory_" + Guid.NewGuid().ToString("N");
+        using var sp = BuildTestServices(dbName);
+
+        int adminId;
+        int sqlEmpId;
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var admin = TestDbFactory.CreateUser("admin.biohist@test.local", DomainStatusNames.RoleAdmin);
+            db.Users.Add(admin);
+            await db.SaveChangesAsync();
+            adminId = admin.Id;
+
+            var sqlEmp = new Employee
+            {
+                EmployeeCode = "001",
+                FirstName = "Alok",
+                LastName = "Kumar",
+                Email = "alok@test.local",
+                Department = "IT",
+                Designation = "Developer",
+                JoiningDate = new DateTime(2026, 1, 1),
+                HrUserId = adminId,
+                IsActive = true
+            };
+            db.Employees.Add(sqlEmp);
+            await db.SaveChangesAsync();
+            sqlEmpId = sqlEmp.Id;
+        }
+
+        // Fixed time: 2026-12-11 13:10 IST (07:40 UTC)
+        var nowTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 11, 7, 40, 0, TimeSpan.Zero));
+        var env = new StubWebHostEnvironment { ContentRootPath = _tempRoot };
+        var bioService = new BiometricLiveService(env, NullLogger<BiometricLiveService>.Instance, nowTime);
+
+        await bioService.SaveOrUpdateMachineAsync(adminId, new BiometricMachineRequest
+        {
+            Brand = "Realtime",
+            Model = "RS9W",
+            SerialNo = "SN-HIST-1",
+            Location = "Noida"
+        }, sp);
+
+        // Seed device_users.json for machine-only user 46 -> "Harsh" and 47 -> "Vishal Kumar"
+        var orgDir = Path.Combine(_tempRoot, "App_Data", "Biometric", $"org_{adminId}");
+        Directory.CreateDirectory(orgDir);
+        await File.WriteAllTextAsync(
+            Path.Combine(orgDir, "device_users.json"),
+            """
+            [
+              { "userId": "46", "cardNo": "00000046", "name": "Harsh" },
+              { "userId": "47", "cardNo": "00000047", "name": "Vishal Kumar" }
+            ]
+            """);
+
+        // Push punches for:
+        // - SQL-matched employee "1" ("001" Alok Kumar) on 2026-12-10
+        // - Unmatched machine user "46" (Harsh) on 2026-12-10 (09:30 -> 18:15)
+        // - Unmatched machine user "47" (Vishal Kumar) on 2026-12-11 (10:00 -> 13:05 OUT)
+        await bioService.SaveIncomingPunchesAsync(adminId, new List<BiometricIncomingPunch>
+        {
+            new() { UserId = "1", PunchTime = "2026-12-10 09:15:00", Inout = "IN", SerialNo = "SN-HIST-1" },
+            new() { UserId = "1", PunchTime = "2026-12-10 18:05:00", Inout = "OUT", SerialNo = "SN-HIST-1" },
+            new() { UserId = "46", PunchTime = "2026-12-10 09:30:00", Inout = "IN", SerialNo = "SN-HIST-1" },
+            new() { UserId = "46", PunchTime = "2026-12-10 18:15:00", Inout = "IN", SerialNo = "SN-HIST-1" },
+            new() { UserId = "47", PunchTime = "2026-12-11 10:00:00", Inout = "IN", SerialNo = "SN-HIST-1" },
+            new() { UserId = "47", PunchTime = "2026-12-11 13:05:00", Inout = "OUT", SerialNo = "SN-HIST-1" }
+        }, "SN-HIST-1", "", "192.168.29.158", sp);
+
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var uow = new UnitOfWork(db);
+            var attSvc = new AttendanceService(uow, nowTime);
+            var empSvc = new EmployeeService(uow);
+
+            var ctrl = new AttendanceController(attSvc, empSvc, db, null, nowTime, null, bioService, sp);
+            ctrl.ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+                    {
+                        new Claim(ClaimTypes.NameIdentifier, adminId.ToString()),
+                        new Claim(ClaimTypes.Email, "admin.biohist@test.local"),
+                        new Claim(ClaimTypes.Role, DomainStatusNames.RoleAdmin),
+                        new Claim("OrgId", adminId.ToString())
+                    }, "TestAuth"))
+                }
+            };
+
+            var viewRes = Assert.IsType<ViewResult>(await ctrl.Index(date: null, month: 12, year: 2026, search: null, status: null));
+            var rows = Assert.IsAssignableFrom<IEnumerable<Attendance>>(viewRes.Model).ToList();
+
+            Assert.Equal(3, rows.Count);
+            Assert.All(rows, r => Assert.Equal(DomainStatusNames.SourceBiometric, r.PunchSource));
+
+            var alok = rows.First(r => r.Employee?.EmployeeCode == "001");
+            Assert.True(alok.Id > 0);
+            Assert.Equal("Alok Kumar", alok.Employee!.FullName);
+            Assert.Equal(new TimeSpan(9, 15, 0), alok.CheckIn);
+            Assert.Equal(new TimeSpan(18, 5, 0), alok.CheckOut);
+
+            var harsh = rows.First(r => r.Employee?.EmployeeCode == "46");
+            Assert.Equal("Harsh", harsh.Employee!.FullName.Trim());
+            Assert.Equal(new DateTime(2026, 12, 10), harsh.AttendanceDate);
+            Assert.Equal(new TimeSpan(9, 30, 0), harsh.CheckIn);
+            Assert.Equal(new TimeSpan(18, 15, 0), harsh.CheckOut);
+
+            var vishal = rows.First(r => r.Employee?.EmployeeCode == "47");
+            Assert.Equal("Vishal Kumar", vishal.Employee!.FullName);
+            Assert.Equal(new DateTime(2026, 12, 11), vishal.AttendanceDate);
+            Assert.Equal(new TimeSpan(10, 0, 0), vishal.CheckIn);
+            Assert.Equal(new TimeSpan(13, 5, 0), vishal.CheckOut);
+
+            // Search filter also works on machine-only biometric records
+            var searchRes = Assert.IsType<ViewResult>(await ctrl.Index(date: null, month: 12, year: 2026, search: "Harsh", status: null));
+            var filtered = Assert.IsAssignableFrom<IEnumerable<Attendance>>(searchRes.Model).ToList();
+            Assert.Single(filtered);
+            Assert.Equal("46", filtered[0].Employee!.EmployeeCode);
+
+            // Employee role only sees their own attendance, never unmatched machine logs
+            ctrl.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+            {
+                new Claim(ClaimTypes.NameIdentifier, "999"),
+                new Claim(ClaimTypes.Email, "alok@test.local"),
+                new Claim(ClaimTypes.Role, DomainStatusNames.RoleEmployee),
+                new Claim("OrgId", adminId.ToString())
+            }, "TestAuth"));
+            var empViewRes = Assert.IsType<ViewResult>(await ctrl.Index(date: null, month: 12, year: 2026, search: null, status: null));
+            var empRows = Assert.IsAssignableFrom<IEnumerable<Attendance>>(empViewRes.Model).ToList();
+            Assert.Single(empRows);
+            Assert.Equal(sqlEmpId, empRows[0].EmployeeId);
+        }
+    }
+
+    [Fact]
+    public async Task BiometricPunch_StartsWebTimer_And_AutoChecksOutAt11PmIst_FromLastUpdatedOutTime()
+    {
+        var dbName = "BioWebAutoOut_" + Guid.NewGuid().ToString("N");
+        using var sp = BuildTestServices(dbName);
+
+        int adminId, bioEmpId, webEmpId;
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var admin = TestDbFactory.CreateUser("admin.autoout@test.local", DomainStatusNames.RoleAdmin);
+            db.Users.Add(admin);
+            await db.SaveChangesAsync();
+            adminId = admin.Id;
+
+            var bioEmp = new Employee
+            {
+                EmployeeCode = "201",
+                FirstName = "Karan",
+                LastName = "Mehta",
+                Email = "karan@test.local",
+                Department = "Engineering",
+                Designation = "Dev",
+                JoiningDate = new DateTime(2026, 1, 1),
+                HrUserId = adminId,
+                IsActive = true
+            };
+            var webEmp = new Employee
+            {
+                EmployeeCode = "202",
+                FirstName = "Pooja",
+                LastName = "Rao",
+                Email = "pooja@test.local",
+                Department = "HR",
+                Designation = "Exec",
+                JoiningDate = new DateTime(2026, 1, 1),
+                HrUserId = adminId,
+                IsActive = true
+            };
+            db.Employees.AddRange(bioEmp, webEmp);
+            await db.SaveChangesAsync();
+            bioEmpId = bioEmp.Id;
+            webEmpId = webEmp.Id;
+
+            // Web-punched employee forgot to punch out, but worked on Desktop App until 20:42:15
+            db.Attendances.Add(new Attendance
+            {
+                EmployeeId = webEmpId,
+                AttendanceDate = new DateTime(2026, 12, 11),
+                Status = DomainStatusNames.AttendancePresent,
+                CheckIn = new TimeSpan(10, 0, 0),
+                CheckInSource = DomainStatusNames.SourceWebPortal,
+                PunchSource = DomainStatusNames.SourceWebPortal
+            });
+            db.DesktopWorkLogs.Add(new HRAttendanceMVC.Domain.Entities.DesktopWorkLog
+            {
+                OrganizationId = adminId,
+                EmployeeId = webEmpId,
+                WorkDate = new DateTime(2026, 12, 11),
+                FirstLoginTime = new TimeSpan(10, 5, 0),
+                LastActivityTime = new TimeSpan(20, 42, 15),
+                CurrentState = "LoggedOut",
+                ActiveSeconds = 25000,
+                BreakSeconds = 1200,
+                IdleSeconds = 300,
+                LastEventUtc = DateTime.UtcNow,
+                LastDeviceName = "WIN-POOJAPC"
+            });
+            await db.SaveChangesAsync();
+        }
+
+        // 1. Mid-day (14:00 IST = 08:30 UTC): biometric punch starts Web TodayPunchStatus timer
+        var midTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 11, 8, 30, 0, TimeSpan.Zero));
+        var env = new StubWebHostEnvironment { ContentRootPath = _tempRoot };
+        var midBioSvc = new BiometricLiveService(env, NullLogger<BiometricLiveService>.Instance, midTime);
+
+        await midBioSvc.SaveOrUpdateMachineAsync(adminId, new BiometricMachineRequest
+        {
+            Brand = "Realtime",
+            Model = "RS9W",
+            SerialNo = "SN-AUTO-1",
+            Location = "Main"
+        }, sp);
+
+        await midBioSvc.SaveIncomingPunchesAsync(adminId, new List<BiometricIncomingPunch>
+        {
+            new() { UserId = "201", PunchTime = "2026-12-11 09:40:00", Inout = "IN", SerialNo = "SN-AUTO-1" },
+            new() { UserId = "201", PunchTime = "2026-12-11 19:25:00", Inout = "OUT", SerialNo = "SN-AUTO-1" }
+        }, "SN-AUTO-1", "", "192.168.1.10", sp);
+
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var uow = new UnitOfWork(db);
+            var ctrl = new AttendanceController(new AttendanceService(uow, midTime), new EmployeeService(uow), db, null, midTime, null, midBioSvc, sp);
+            ctrl.ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+                    {
+                        new Claim(ClaimTypes.NameIdentifier, "501"),
+                        new Claim(ClaimTypes.Email, "karan@test.local"),
+                        new Claim(ClaimTypes.Role, DomainStatusNames.RoleEmployee),
+                        new Claim("OrgId", adminId.ToString())
+                    }, "TestAuth"))
+                }
+            };
+
+            var statusJson = Assert.IsType<JsonResult>(await ctrl.TodayPunchStatus());
+            var json = System.Text.Json.JsonSerializer.Serialize(statusJson.Value);
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            Assert.True(doc.RootElement.GetProperty("isPunchedIn").GetBoolean());
+            Assert.False(doc.RootElement.GetProperty("isPunchedOut").GetBoolean());
+            Assert.Equal("09:40:00", doc.RootElement.GetProperty("checkInRaw").GetString());
+
+            // HR DesktopActivity view also works and lists Pooja's DesktopWorkLog
+            ctrl.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+            {
+                new Claim(ClaimTypes.NameIdentifier, adminId.ToString()),
+                new Claim(ClaimTypes.Email, "admin.autoout@test.local"),
+                new Claim(ClaimTypes.Role, DomainStatusNames.RoleAdmin),
+                new Claim("OrgId", adminId.ToString())
+            }, "TestAuth"));
+            var desktopView = Assert.IsType<ViewResult>(await ctrl.DesktopActivity(new DateTime(2026, 12, 11)));
+            var desktopRows = Assert.IsAssignableFrom<IEnumerable<HRAttendanceMVC.Models.DesktopActivityRowViewModel>>(desktopView.Model).ToList();
+            var poojaRow = desktopRows.First(r => r.EmployeeId == webEmpId);
+            Assert.True(poojaRow.HasDesktopLog);
+            Assert.Equal(25000, poojaRow.ActiveSeconds);
+        }
+
+        // 2. Before 11:00 PM IST (22:45 IST = 17:15 UTC): auto-checkout must NOT fire yet
+        var preCutoffTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 11, 17, 15, 0, TimeSpan.Zero));
+        var preCutoffSvc = new BiometricLiveService(env, NullLogger<BiometricLiveService>.Instance, preCutoffTime);
+        Assert.Equal(0, await preCutoffSvc.AutoCheckOutOpenAttendancesAtCutoffAsync(sp));
+
+        // 3. At 11:05 PM IST (23:05 IST = 17:35 UTC): auto-checkout fills CheckOut from last updated out/activity time
+        var cutoffTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 11, 17, 35, 0, TimeSpan.Zero));
+        var cutoffSvc = new BiometricLiveService(env, NullLogger<BiometricLiveService>.Instance, cutoffTime);
+        var autoCount = await cutoffSvc.AutoCheckOutOpenAttendancesAtCutoffAsync(sp);
+        Assert.Equal(2, autoCount);
+
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var bioAtt = await db.Attendances.FirstAsync(a => a.EmployeeId == bioEmpId && a.AttendanceDate == new DateTime(2026, 12, 11));
+            var webAtt = await db.Attendances.FirstAsync(a => a.EmployeeId == webEmpId && a.AttendanceDate == new DateTime(2026, 12, 11));
+
+            Assert.Equal(new TimeSpan(19, 25, 0), bioAtt.CheckOut);
+            Assert.Equal(new TimeSpan(20, 42, 15), webAtt.CheckOut);
+            Assert.Equal(DomainStatusNames.SourceHybrid, webAtt.PunchSource);
+        }
+    }
+
+    [Fact]
+    public void AppDbContext_SqlServerModel_HasNoPendingModelChanges()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlServer("Server=(local);Database=HRAttendanceMVC;Trusted_Connection=True;TrustServerCertificate=True;")
+            .Options;
+        using var db = new AppDbContext(options);
+        Assert.False(db.Database.HasPendingModelChanges());
     }
 }

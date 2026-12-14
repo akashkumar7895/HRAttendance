@@ -1,0 +1,192 @@
+@model IEnumerable<HRAttendanceMVC.Models.DesktopActivityRowViewModel>
+@{
+    ViewData["Title"] = "Desktop Activity Monitor";
+    var selectedDate = ViewBag.SelectedDate is DateTime dt ? dt : HRAttendanceMVC.Domain.Helpers.TimeHelper.Today;
+    var rows = Model?.ToList() ?? new List<HRAttendanceMVC.Models.DesktopActivityRowViewModel>();
+    int workingCount = rows.Count(r => r.DesktopState == "Working");
+    int breakCount = rows.Count(r => r.DesktopState == "OnBreak");
+    int idleCount = rows.Count(r => r.DesktopState == "Idle");
+    int trackedCount = rows.Count(r => r.HasDesktopLog);
+
+    string FormatSecs(int totalSeconds)
+    {
+        var ts = TimeSpan.FromSeconds(Math.Max(0, totalSeconds));
+        return $"{(int)ts.TotalHours:D2}h {ts.Minutes:D2}m {ts.Seconds:D2}s";
+    }
+}
+
+<div class="container-fluid px-0">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h2 class="mb-0 fw-bold">
+                <i class="fa-solid fa-desktop text-primary me-2"></i>Desktop Activity Monitor
+            </h2>
+            <p class="text-muted small mb-0">
+                Real-time desktop work hours, breaks &amp; idle time alongside official office Check-In / Check-Out.
+            </p>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-outline-secondary" asp-action="Index">
+                <i class="fa-solid fa-arrow-left me-1"></i> Attendance History
+            </a>
+            <a class="btn btn-outline-primary" asp-controller="Dashboard" asp-action="Index">
+                <i class="fa-solid fa-gauge me-1"></i> Dashboard
+            </a>
+        </div>
+    </div>
+
+    <!-- Summary Cards -->
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm p-3 bg-light">
+                <span class="text-muted small d-block">Tracked on Desktop</span>
+                <strong class="fs-4 text-dark">@trackedCount / @rows.Count</strong>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm p-3 bg-light">
+                <span class="text-muted small d-block">Working Now</span>
+                <strong class="fs-4 text-success">@workingCount</strong>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm p-3 bg-light">
+                <span class="text-muted small d-block">On Break</span>
+                <strong class="fs-4 text-warning">@breakCount</strong>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm p-3 bg-light">
+                <span class="text-muted small d-block">Idle</span>
+                <strong class="fs-4 text-danger">@idleCount</strong>
+            </div>
+        </div>
+    </div>
+
+    <!-- Date Filter -->
+    <div class="card border-0 shadow-sm mb-3">
+        <div class="card-body p-3">
+            <form method="get" asp-action="DesktopActivity" class="row g-2 align-items-end">
+                <div class="col-auto">
+                    <label class="form-label small fw-semibold text-muted mb-1">Select Date</label>
+                    <input type="date" name="date" value="@selectedDate.ToString("yyyy-MM-dd")" min="2022-01-01" class="form-control form-control-sm" />
+                </div>
+                <div class="col-auto">
+                    <button type="submit" class="btn btn-primary btn-sm px-3">
+                        <i class="fa-solid fa-filter me-1"></i> View Date
+                    </button>
+                    <a asp-action="DesktopActivity" class="btn btn-outline-secondary btn-sm px-3">Today</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Activity Table -->
+    <div class="card border-0 shadow-sm">
+        <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+            <h5 class="mb-0 fw-bold fs-6">
+                <i class="fa-regular fa-calendar-check text-primary me-2"></i>Desktop Activity for @selectedDate.ToString("dd-MMM-yyyy")
+            </h5>
+            <span class="badge bg-primary rounded-pill px-3 py-2">@rows.Count employees</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover table-sm align-middle mb-0">
+                <thead class="table-light text-uppercase small text-muted">
+                    <tr>
+                        <th>#</th>
+                        <th>Employee</th>
+                        <th>Live Status</th>
+                        <th>Office In / Out</th>
+                        <th>Desktop First / Last</th>
+                        <th>Active Work</th>
+                        <th>Break Time</th>
+                        <th>Idle Time</th>
+                        <th>Device</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @{
+                        int idx = 1;
+                        foreach (var r in rows)
+                        {
+                            string stateBadge = r.DesktopState switch
+                            {
+                                "Working" => "bg-success text-white",
+                                "OnBreak" => "bg-warning text-dark",
+                                "Idle" => "bg-danger text-white",
+                                "ClockedOut" => "bg-secondary text-white",
+                                "LoggedOut" => "bg-secondary text-white",
+                                "Offline" => "bg-dark text-white",
+                                _ => "bg-light text-muted border"
+                            };
+                            <tr>
+                                <td class="text-muted small">@idx</td>
+                                <td>
+                                    <div class="fw-semibold text-dark">@r.EmployeeName</div>
+                                    <span class="badge bg-light text-secondary border" style="font-size:10px;">@r.EmployeeCode</span>
+                                    <span class="text-muted small ms-1">@r.Department</span>
+                                </td>
+                                <td>
+                                    <span class="badge @stateBadge px-2 py-1">@r.DesktopState</span>
+                                </td>
+                                <td class="small">
+                                    <div>
+                                        <span class="text-success fw-semibold">In:</span> @(r.OfficeCheckIn.HasValue ? DateTime.Today.Add(r.OfficeCheckIn.Value).ToString("hh:mm tt") : "-")
+                                    </div>
+                                    <div>
+                                        <span class="text-danger fw-semibold">Out:</span> @(r.OfficeCheckOut.HasValue ? DateTime.Today.Add(r.OfficeCheckOut.Value).ToString("hh:mm tt") : "-")
+                                    </div>
+                                </td>
+                                <td class="small">
+                                    @if (r.HasDesktopLog)
+                                    {
+                                        <div>First: @(r.FirstLoginTime.HasValue ? DateTime.Today.Add(r.FirstLoginTime.Value).ToString("hh:mm tt") : "-")</div>
+                                        <div class="text-muted">Last: @(r.LastActivityTime.HasValue ? DateTime.Today.Add(r.LastActivityTime.Value).ToString("hh:mm tt") : "-")</div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">-</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (r.HasDesktopLog)
+                                    {
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle font-monospace px-2 py-1">@FormatSecs(r.ActiveSeconds)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">-</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (r.HasDesktopLog)
+                                    {
+                                        <span class="badge bg-warning-subtle text-dark border border-warning-subtle font-monospace px-2 py-1">@FormatSecs(r.BreakSeconds)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">-</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (r.HasDesktopLog)
+                                    {
+                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle font-monospace px-2 py-1">@FormatSecs(r.IdleSeconds)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">-</span>
+                                    }
+                                </td>
+                                <td class="small text-muted">
+                                    @(string.IsNullOrWhiteSpace(r.DeviceName) ? "-" : r.DeviceName)
+                                </td>
+                            </tr>
+                            idx++;
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

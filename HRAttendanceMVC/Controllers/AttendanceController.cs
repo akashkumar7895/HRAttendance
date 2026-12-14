@@ -3,6 +3,7 @@ using HRAttendanceMVC.Domain.Helpers;
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Helpers;
 using HRAttendanceMVC.Infrastructure.Data;
+using HRAttendanceMVC.Services.Biometric;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +22,8 @@ public class AttendanceController : Controller
     private readonly ISystemSettingService? _systemSettingService;
     private readonly TimeProvider _timeProvider;
     private readonly IAuditLogService? _auditLogService;
+    private readonly BiometricLiveService? _biometricService;
+    private readonly IServiceProvider? _serviceProvider;
 
     public AttendanceController(
         IAttendanceService attendanceService,
@@ -28,7 +31,9 @@ public class AttendanceController : Controller
         AppDbContext db,
         ISystemSettingService? systemSettingService = null,
         TimeProvider? timeProvider = null,
-        IAuditLogService? auditLogService = null)
+        IAuditLogService? auditLogService = null,
+        BiometricLiveService? biometricService = null,
+        IServiceProvider? serviceProvider = null)
     {
         _attendanceService = attendanceService;
         _employeeService = employeeService;
@@ -36,6 +41,8 @@ public class AttendanceController : Controller
         _systemSettingService = systemSettingService;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _auditLogService = auditLogService;
+        _biometricService = biometricService;
+        _serviceProvider = serviceProvider;
     }
 
     // Company formation year floor: records prior to 01-01-2022 cannot be accessed.
@@ -188,6 +195,32 @@ public class AttendanceController : Controller
             ? date.Value.Month
             : (month.HasValue && month.Value >= 0 && month.Value <= 12 ? month.Value : now.Month);
 
+        var machineOnlyRows = new List<Attendance>();
+        if (!isPreFormationRequest && _biometricService != null && _serviceProvider != null)
+        {
+            var bioOrgIds = IsSuperAdmin
+                ? _biometricService.GetAllConfiguredOrgIds()
+                : (CurrentHrUserId > 0 ? new List<int> { CurrentHrUserId } : new List<int>());
+
+            bool includeUnmatched = !IsEmployeeRole && !mine && !editedOnly;
+            foreach (var orgId in bioOrgIds)
+            {
+                var rows = await _biometricService.SyncAndGetUnmatchedHistoryAsync(
+                    orgId,
+                    _serviceProvider,
+                    MinAttendanceDate,
+                    selectedYear,
+                    selectedMonth,
+                    date,
+                    includeUnmatchedRows: includeUnmatched);
+
+                if (rows.Count > 0)
+                {
+                    machineOnlyRows.AddRange(rows);
+                }
+            }
+        }
+
         var query = _db.Attendances
             .Include(x => x.Employee)
             .AsNoTracking()
@@ -279,6 +312,33 @@ public class AttendanceController : Controller
             .ThenBy(x => x.Employee != null ? x.Employee.FirstName : "")
             .ToListAsync();
 
+        if (!isPreFormationRequest && machineOnlyRows.Count > 0)
+        {
+            IEnumerable<Attendance> filteredMachine = machineOnlyRows;
+            if (!string.IsNullOrWhiteSpace(status))
+            {
+                filteredMachine = filteredMachine.Where(x => string.Equals(x.Status, status, StringComparison.OrdinalIgnoreCase));
+            }
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim().ToLower();
+                filteredMachine = filteredMachine.Where(x =>
+                    (x.Employee != null && (
+                        ($"{x.Employee.FirstName} {x.Employee.LastName}").ToLower().Contains(term) ||
+                        x.Employee.EmployeeCode.ToLower().Contains(term) ||
+                        x.Employee.Department.ToLower().Contains(term)
+                    )) ||
+                    x.Status.ToLower().Contains(term) ||
+                    (x.Remarks != null && x.Remarks.ToLower().Contains(term)));
+            }
+
+            list.AddRange(filteredMachine);
+            list = list
+                .OrderByDescending(x => x.AttendanceDate)
+                .ThenBy(x => x.Employee != null ? x.Employee.FirstName : "")
+                .ToList();
+        }
+
         ViewBag.SelectedMonth = selectedMonth;
         ViewBag.SelectedYear = selectedYear;
         ViewBag.Search = search ?? "";
@@ -325,7 +385,142 @@ public class AttendanceController : Controller
         ViewBag.EditedOnly = editedOnly;
         ViewBag.EmployeeEditedCount = list.Count(x => x.IsEditedByEmployee);
 
+        var desktopWorkLogsByKey = new Dictionary<(int EmployeeId, DateTime Date), HRAttendanceMVC.Domain.Entities.DesktopWorkLog>();
+        var sqlEmpIds = list.Where(x => x.EmployeeId > 0).Select(x => x.EmployeeId).Distinct().ToList();
+        if (sqlEmpIds.Count > 0)
+        {
+            try
+            {
+                var minPeriodDate = list.Min(x => x.AttendanceDate.Date);
+                var maxPeriodDate = list.Max(x => x.AttendanceDate.Date);
+                var dLogs = await _db.DesktopWorkLogs
+                    .AsNoTracking()
+                    .Where(w => sqlEmpIds.Contains(w.EmployeeId)
+                        && w.WorkDate >= minPeriodDate
+                        && w.WorkDate <= maxPeriodDate)
+                    .ToListAsync();
+                foreach (var dl in dLogs)
+                {
+                    desktopWorkLogsByKey[(dl.EmployeeId, dl.WorkDate.Date)] = dl;
+                }
+            }
+            catch
+            {
+                // DesktopWorkLogs table may not exist yet
+            }
+        }
+        ViewBag.DesktopWorkLogsByKey = desktopWorkLogsByKey;
+
         return View(list);
+    }
+
+    [Authorize(Roles = "Admin,HR")]
+    [HttpGet]
+    public async Task<IActionResult> DesktopActivity(DateTime? date = null)
+    {
+        var targetDate = (date ?? TimeHelper.NowFrom(_timeProvider).Date).Date;
+        if (targetDate < MinAttendanceDate)
+        {
+            targetDate = MinAttendanceDate;
+        }
+
+        var allowedHrIds = await GetAllowedHrScopeIdsAsync();
+        var empQuery = _db.Employees.AsNoTracking().Where(e => e.IsActive);
+        if (!IsSuperAdmin && allowedHrIds.Count > 0)
+        {
+            empQuery = empQuery.Where(e => allowedHrIds.Contains(e.HrUserId));
+        }
+        var employees = await empQuery.OrderBy(e => e.FirstName).ThenBy(e => e.LastName).ToListAsync();
+        var empIds = employees.Select(e => e.Id).ToList();
+
+        var attByEmp = new Dictionary<int, Attendance>();
+        if (empIds.Count > 0)
+        {
+            var atts = await _db.Attendances
+                .AsNoTracking()
+                .Where(a => empIds.Contains(a.EmployeeId) && a.AttendanceDate == targetDate)
+                .ToListAsync();
+            foreach (var a in atts) attByEmp[a.EmployeeId] = a;
+        }
+
+        var dLogByEmp = new Dictionary<int, HRAttendanceMVC.Domain.Entities.DesktopWorkLog>();
+        if (empIds.Count > 0)
+        {
+            try
+            {
+                var dLogs = await _db.DesktopWorkLogs
+                    .AsNoTracking()
+                    .Where(w => empIds.Contains(w.EmployeeId) && w.WorkDate == targetDate)
+                    .ToListAsync();
+                foreach (var dl in dLogs) dLogByEmp[dl.EmployeeId] = dl;
+            }
+            catch
+            {
+                // DesktopWorkLogs table may not exist yet
+            }
+        }
+
+        var staleCutoffUtc = DateTime.UtcNow.AddMinutes(-5);
+        var rows = employees.Select(emp =>
+        {
+            attByEmp.TryGetValue(emp.Id, out var att);
+            dLogByEmp.TryGetValue(emp.Id, out var dl);
+
+            string effectiveState = "Not Started";
+            if (dl != null)
+            {
+                bool isStaleLive = (dl.CurrentState == "Working" || dl.CurrentState == "OnBreak" || dl.CurrentState == "Idle")
+                    && dl.LastEventUtc < staleCutoffUtc;
+                effectiveState = isStaleLive ? "Offline" : dl.CurrentState;
+            }
+
+            return new HRAttendanceMVC.Models.DesktopActivityRowViewModel
+            {
+                EmployeeId = emp.Id,
+                EmployeeCode = emp.EmployeeCode,
+                EmployeeName = emp.FullName,
+                Department = emp.Department,
+                Designation = emp.Designation,
+                OfficeCheckIn = att?.CheckIn,
+                OfficeCheckOut = att?.CheckOut,
+                OfficePunchSource = att?.PunchSource,
+                HasDesktopLog = dl != null,
+                DesktopState = effectiveState,
+                FirstLoginTime = dl?.FirstLoginTime,
+                LastActivityTime = dl?.LastActivityTime,
+                ClockOutTime = dl?.ClockOutTime,
+                ActiveSeconds = dl?.ActiveSeconds ?? 0,
+                BreakSeconds = dl?.BreakSeconds ?? 0,
+                IdleSeconds = dl?.IdleSeconds ?? 0,
+                DeviceName = dl?.LastDeviceName,
+                LastEventUtc = dl?.LastEventUtc
+            };
+        }).ToList();
+
+        ViewBag.SelectedDate = targetDate;
+        ViewBag.ServerNow = TimeHelper.NowFrom(_timeProvider);
+        return View(rows);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Authorize(Roles = "Admin,HR")]
+    public async Task<IActionResult> SyncBiometric()
+    {
+        if (_biometricService != null && _serviceProvider != null && CurrentHrUserId > 0)
+        {
+            var httpPort = HttpContext?.Connection.LocalPort is > 0 ? HttpContext.Connection.LocalPort : 5000;
+            var payload = await _biometricService.SyncOrgMachinesAsync(CurrentHrUserId, httpPort, _serviceProvider);
+            if (payload.RequireSetup || payload.Machines.Count == 0)
+            {
+                TempData["Error"] = "No biometric machines configured. Please add a machine in Biometric Live Data.";
+            }
+            else
+            {
+                TempData["Success"] = $"Biometric machine synced! {payload.Punches.Count} punch log(s) fetched.";
+            }
+        }
+        return RedirectToAction(nameof(Index));
     }
 
     [HttpGet]
@@ -1076,6 +1271,11 @@ public class AttendanceController : Controller
     [HttpGet]
     public async Task<IActionResult> TodayPunchStatus()
     {
+        if (_biometricService != null && _serviceProvider != null && CurrentHrUserId > 0)
+        {
+            await _biometricService.SyncOrgPendingToAttendanceDbAsync(CurrentHrUserId, _serviceProvider);
+        }
+
         var myId = await GetMyEmployeeIdAsync();
         if (!myId.HasValue)
         {

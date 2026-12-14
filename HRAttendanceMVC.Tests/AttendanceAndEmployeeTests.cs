@@ -922,6 +922,318 @@ public class AttendanceAndEmployeeTests
     }
 
     [Fact]
+    public async Task FooterController_AddOnboarding_And_CompleteOnboarding_PreventDuplicateEmployeeOnboarding()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr1 = TestDbFactory.CreateUser("hr.onb1@test.local", DomainStatusNames.RoleHR);
+        var hr2 = TestDbFactory.CreateUser("hr.onb2@test.local", DomainStatusNames.RoleHR);
+        db.Users.AddRange(hr1, hr2);
+        await db.SaveChangesAsync();
+
+        HRAttendanceMVC.Controllers.FooterController CreateController(HRAttendanceMVC.Domain.Entities.User actor)
+        {
+            var contactService = new ContactService(new ContactRepository(db));
+            var ctrl = new HRAttendanceMVC.Controllers.FooterController(contactService, db);
+            var claims = new List<System.Security.Claims.Claim>
+            {
+                new(System.Security.Claims.ClaimTypes.NameIdentifier, actor.Id.ToString()),
+                new(System.Security.Claims.ClaimTypes.Email, actor.Email),
+                new(System.Security.Claims.ClaimTypes.Role, actor.Role)
+            };
+            var httpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(claims, "TestAuth"))
+            };
+            ctrl.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = httpContext };
+            ctrl.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(httpContext, new NoOpTempDataProvider());
+            return ctrl;
+        }
+
+        var controller1 = CreateController(hr1);
+
+        // 1. First onboarding succeeds
+        await controller1.AddOnboarding(new OnboardingRecord
+        {
+            CandidateName = "Aman Gupta",
+            Email = "aman@test.local",
+            Phone = "9876543210",
+            Department = "IT",
+            Designation = "Developer"
+        });
+        Assert.Single(db.OnboardingRecords);
+        Assert.NotNull(controller1.TempData["Success"]);
+
+        // 2. Duplicate by email (different casing & spaces) is rejected with TempData["Error"]
+        controller1.TempData.Clear();
+        await controller1.AddOnboarding(new OnboardingRecord
+        {
+            CandidateName = "Aman Gupta",
+            Email = "  AMAN@TEST.LOCAL ",
+            Phone = "9123456789",
+            Department = "IT",
+            Designation = "Developer"
+        });
+        Assert.Single(db.OnboardingRecords);
+        Assert.NotNull(controller1.TempData["Error"]);
+
+        // 3. Duplicate by phone (different email) is rejected with TempData["Error"]
+        controller1.TempData.Clear();
+        await controller1.AddOnboarding(new OnboardingRecord
+        {
+            CandidateName = "Aman Duplicate Phone",
+            Email = "aman2@test.local",
+            Phone = "9876543210",
+            Department = "IT",
+            Designation = "Developer"
+        });
+        Assert.Single(db.OnboardingRecords);
+        Assert.NotNull(controller1.TempData["Error"]);
+
+        // 4. Two distinct employees without phones can both be onboarded
+        controller1.TempData.Clear();
+        await controller1.AddOnboarding(new OnboardingRecord
+        {
+            CandidateName = "No Phone One",
+            Email = "nophone1@test.local",
+            Phone = null,
+            Department = "HR",
+            Designation = "Executive"
+        });
+        await controller1.AddOnboarding(new OnboardingRecord
+        {
+            CandidateName = "No Phone Two",
+            Email = "nophone2@test.local",
+            Phone = "   ",
+            Department = "HR",
+            Designation = "Executive"
+        });
+        Assert.Equal(3, db.OnboardingRecords.Count());
+
+        // 5. Existing employee in Employees table cannot be onboarded again (by email or phone)
+        db.Employees.Add(new Employee
+        {
+            EmployeeCode = "EMP100",
+            FirstName = "Existing",
+            LastName = "Worker",
+            Email = "existing.emp@test.local",
+            Phone = "9988776655",
+            Department = "Sales",
+            Designation = "Lead",
+            HrUserId = hr1.Id,
+            IsActive = true
+        });
+        await db.SaveChangesAsync();
+
+        controller1.TempData.Clear();
+        await controller1.AddOnboarding(new OnboardingRecord
+        {
+            CandidateName = "Existing Worker",
+            Email = "existing.emp@test.local",
+            Phone = "9000000001",
+            Department = "Sales",
+            Designation = "Lead"
+        });
+        Assert.Equal(3, db.OnboardingRecords.Count());
+        Assert.NotNull(controller1.TempData["Error"]);
+
+        controller1.TempData.Clear();
+        await controller1.AddOnboarding(new OnboardingRecord
+        {
+            CandidateName = "Existing Worker Phone",
+            Email = "new.email@test.local",
+            Phone = "9988776655",
+            Department = "Sales",
+            Designation = "Lead"
+        });
+        Assert.Equal(3, db.OnboardingRecords.Count());
+        Assert.NotNull(controller1.TempData["Error"]);
+
+        // 6. CompleteOnboarding succeeds once and rejects duplicate completion
+        var amanOnb = db.OnboardingRecords.First(o => o.Email == "aman@test.local");
+        controller1.TempData.Clear();
+        await controller1.CompleteOnboarding(amanOnb.Id, createEmployeeRecord: true);
+        Assert.Equal("Completed", amanOnb.Status);
+        Assert.Equal(2, db.Employees.Count());
+        Assert.NotNull(controller1.TempData["Success"]);
+
+        controller1.TempData.Clear();
+        await controller1.CompleteOnboarding(amanOnb.Id, createEmployeeRecord: true);
+        Assert.Equal(2, db.Employees.Count());
+        Assert.NotNull(controller1.TempData["Error"]);
+
+        // 7. Different organization can still onboard an email used in another org
+        var controller2 = CreateController(hr2);
+        await controller2.AddOnboarding(new OnboardingRecord
+        {
+            CandidateName = "Aman Other Org",
+            Email = "aman@test.local",
+            Phone = "9876543210",
+            Department = "IT",
+            Designation = "Developer"
+        });
+        Assert.Equal(4, db.OnboardingRecords.Count());
+        Assert.NotNull(controller2.TempData["Success"]);
+    }
+
+    [Fact]
+    public async Task EmployeeService_And_EmployeeController_EnforceUniqueContactNumber()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr1 = TestDbFactory.CreateUser("hr.contact1@test.local", DomainStatusNames.RoleHR);
+        var hr2 = TestDbFactory.CreateUser("hr.contact2@test.local", DomainStatusNames.RoleHR);
+        db.Users.AddRange(hr1, hr2);
+        await db.SaveChangesAsync();
+
+        var service = new EmployeeService(new UnitOfWork(db));
+        var auditService = new AuditLogService(new AuditLogRepository(db));
+        var userRepo = new UserRepository(db);
+
+        HRAttendanceMVC.Controllers.EmployeeController CreateEmpController(HRAttendanceMVC.Domain.Entities.User actor)
+        {
+            var ctrl = new HRAttendanceMVC.Controllers.EmployeeController(service, auditService, userRepo);
+            var claims = new List<System.Security.Claims.Claim>
+            {
+                new(System.Security.Claims.ClaimTypes.NameIdentifier, actor.Id.ToString()),
+                new(System.Security.Claims.ClaimTypes.Email, actor.Email),
+                new(System.Security.Claims.ClaimTypes.Role, actor.Role)
+            };
+            var httpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(claims, "TestAuth"))
+            };
+            ctrl.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = httpContext };
+            ctrl.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(httpContext, new NoOpTempDataProvider());
+            return ctrl;
+        }
+
+        // 1. Create first employee with a contact number
+        var emp1Res = await service.CreateEmployeeAsync(new Employee
+        {
+            EmployeeCode = "CN01",
+            FirstName = "Ravi",
+            LastName = "Patel",
+            Email = "ravi@test.local",
+            Phone = "9876543210",
+            Department = "IT",
+            Designation = "Engineer",
+            JoiningDate = DateTime.Today,
+            HrUserId = hr1.Id
+        });
+        Assert.True(emp1Res.Success);
+
+        // 2. Duplicate contact number on Create in same org -> rejected with Phone error and not saved
+        var ctrl1 = CreateEmpController(hr1);
+        var dupCreateView = await ctrl1.Create(new Employee
+        {
+            EmployeeCode = "CN02",
+            FirstName = "Neha",
+            LastName = "Sharma",
+            Email = "neha@test.local",
+            Phone = " 9876543210 ",
+            Department = "IT",
+            Designation = "Engineer",
+            JoiningDate = DateTime.Today
+        });
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(dupCreateView);
+        Assert.True(ctrl1.ModelState.ContainsKey(nameof(Employee.Phone)));
+        Assert.Single(db.Employees);
+
+        // 3. Different contact number on Create succeeds
+        var emp2Res = await service.CreateEmployeeAsync(new Employee
+        {
+            EmployeeCode = "CN02",
+            FirstName = "Neha",
+            LastName = "Sharma",
+            Email = "neha@test.local",
+            Phone = "9123456789",
+            Department = "IT",
+            Designation = "Engineer",
+            JoiningDate = DateTime.Today,
+            HrUserId = hr1.Id
+        });
+        Assert.True(emp2Res.Success);
+
+        // 4. Updating emp2 to emp1's contact number -> rejected with Phone error and original phone preserved
+        var emp2Id = emp2Res.Data!.Id;
+        var dupEditView = await ctrl1.Edit(emp2Id, new Employee
+        {
+            Id = emp2Id,
+            EmployeeCode = "CN02",
+            FirstName = "Neha",
+            LastName = "Sharma",
+            Email = "neha@test.local",
+            Phone = "9876543210",
+            Department = "IT",
+            Designation = "Engineer",
+            JoiningDate = DateTime.Today,
+            IsActive = true
+        });
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(dupEditView);
+        Assert.True(ctrl1.ModelState.ContainsKey(nameof(Employee.Phone)));
+        Assert.Equal("9123456789", (await db.Employees.FindAsync(emp2Id))!.Phone);
+
+        // 5. Updating emp2 keeping its own contact number -> succeeds
+        var selfUpdateRes = await service.UpdateEmployeeAsync(emp2Id, new Employee
+        {
+            Id = emp2Id,
+            EmployeeCode = "CN02",
+            FirstName = "Neha",
+            LastName = "Verma",
+            Email = "neha@test.local",
+            Phone = "9123456789",
+            Department = "IT",
+            Designation = "Senior Engineer",
+            JoiningDate = DateTime.Today,
+            IsActive = true
+        });
+        Assert.True(selfUpdateRes.Success);
+
+        // 6. Multiple employees without phone numbers (null / empty) are allowed
+        var noPhone1 = await service.CreateEmployeeAsync(new Employee
+        {
+            EmployeeCode = "CN03",
+            FirstName = "No",
+            LastName = "Phone1",
+            Email = "np1@test.local",
+            Phone = null,
+            Department = "HR",
+            Designation = "Exec",
+            JoiningDate = DateTime.Today,
+            HrUserId = hr1.Id
+        });
+        var noPhone2 = await service.CreateEmployeeAsync(new Employee
+        {
+            EmployeeCode = "CN04",
+            FirstName = "No",
+            LastName = "Phone2",
+            Email = "np2@test.local",
+            Phone = "   ",
+            Department = "HR",
+            Designation = "Exec",
+            JoiningDate = DateTime.Today,
+            HrUserId = hr1.Id
+        });
+        Assert.True(noPhone1.Success);
+        Assert.True(noPhone2.Success);
+
+        // 7. Same contact number in a different organization -> allowed
+        var otherOrgRes = await service.CreateEmployeeAsync(new Employee
+        {
+            EmployeeCode = "CN01",
+            FirstName = "Other",
+            LastName = "Org",
+            Email = "other@test.local",
+            Phone = "9876543210",
+            Department = "IT",
+            Designation = "Engineer",
+            JoiningDate = DateTime.Today,
+            HrUserId = hr2.Id
+        });
+        Assert.True(otherOrgRes.Success);
+        Assert.Equal(5, db.Employees.Count());
+    }
+
+    [Fact]
     public async Task HR_AttendanceHistory_ShowsAllOrganizationAndLegacyHrEmployees_WhileIsolatingOtherOrgs()
     {
         using var db = TestDbFactory.CreateInMemoryContext();

@@ -32,6 +32,17 @@ public class EmployeeRepository : Repository<Employee>, IEmployeeRepository
         return !await query.AnyAsync(cancellationToken);
     }
 
+    public async Task<bool> IsPhoneUniqueAsync(string phone, int? excludeId = null, int? hrUserId = null, CancellationToken cancellationToken = default)
+    {
+        var normalized = phone.Trim();
+        if (string.IsNullOrEmpty(normalized)) return true;
+
+        var query = DbSet.AsNoTracking().Where(x => x.Phone != null && x.Phone.Trim() == normalized);
+        if (excludeId.HasValue) query = query.Where(x => x.Id != excludeId.Value);
+        if (hrUserId.HasValue) query = query.Where(x => x.HrUserId == hrUserId.Value);
+        return !await query.AnyAsync(cancellationToken);
+    }
+
     public async Task<bool> HasRelatedRecordsAsync(int employeeId, CancellationToken cancellationToken = default)
     {
         var hasAttendance = await Context.Attendances.AnyAsync(x => x.EmployeeId == employeeId, cancellationToken);

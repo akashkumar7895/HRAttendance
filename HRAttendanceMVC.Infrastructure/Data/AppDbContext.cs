@@ -27,6 +27,7 @@ public class AppDbContext : DbContext
     public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<HrInvitation> HrInvitations => Set<HrInvitation>();
+    public DbSet<DesktopWorkLog> DesktopWorkLogs => Set<DesktopWorkLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -156,6 +157,13 @@ public class AppDbContext : DbContext
             entity.HasKey(x => x.Id);
             entity.HasIndex(x => x.TokenHash).IsUnique();
             entity.HasIndex(x => x.Email);
+        });
+
+        modelBuilder.Entity<DesktopWorkLog>(entity =>
+        {
+            entity.ToTable("DesktopWorkLogs", t => t.ExcludeFromMigrations());
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.OrganizationId, x.EmployeeId, x.WorkDate }).IsUnique();
         });
     }
 }

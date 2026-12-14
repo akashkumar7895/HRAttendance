@@ -1,6 +1,9 @@
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Domain.Helpers;
+using HRAttendanceMVC.Infrastructure.Data;
+using HRAttendanceMVC.Services.Biometric;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 
 namespace HRAttendanceMVC.Controllers;
@@ -10,11 +13,52 @@ public class DashboardController : Controller
 {
     private readonly IDashboardService _dashboardService;
     private readonly IEmployeeService? _employeeService;
+    private readonly AppDbContext? _db;
+    private readonly BiometricLiveService? _biometricService;
+    private readonly IServiceProvider? _serviceProvider;
 
-    public DashboardController(IDashboardService dashboardService, IEmployeeService? employeeService = null)
+    public DashboardController(
+        IDashboardService dashboardService,
+        IEmployeeService? employeeService = null,
+        AppDbContext? db = null,
+        BiometricLiveService? biometricService = null,
+        IServiceProvider? serviceProvider = null)
     {
         _dashboardService = dashboardService;
         _employeeService = employeeService;
+        _db = db;
+        _biometricService = biometricService;
+        _serviceProvider = serviceProvider;
+    }
+
+    private async Task EnrichEmployeeDesktopSummaryAsync(HRAttendanceMVC.Application.DTOs.EmployeeDashboardDto? dto)
+    {
+        if (dto == null || !dto.IsFound || dto.Employee == null || _db == null) return;
+        try
+        {
+            var today = TimeHelper.Today;
+            var dLog = await _db.DesktopWorkLogs
+                .AsNoTracking()
+                .FirstOrDefaultAsync(w => w.EmployeeId == dto.Employee.Id && w.WorkDate == today);
+
+            if (dLog != null)
+            {
+                dto.HasDesktopActivity = true;
+                dto.DesktopState = dLog.CurrentState;
+                dto.DesktopActiveSeconds = dLog.ActiveSeconds;
+                dto.DesktopBreakSeconds = dLog.BreakSeconds;
+                dto.DesktopIdleSeconds = dLog.IdleSeconds;
+                dto.DesktopFirstLogin = dLog.FirstLoginTime;
+                dto.DesktopLastActivity = dLog.LastActivityTime;
+                dto.DesktopClockOut = dLog.ClockOutTime;
+                dto.DesktopDeviceName = dLog.LastDeviceName;
+                dto.DesktopLastEventUtc = dLog.LastEventUtc;
+            }
+        }
+        catch
+        {
+            // DesktopWorkLogs table may not exist yet if Desktop API has not run
+        }
     }
 
     public async Task<IActionResult> Index()
@@ -28,6 +72,10 @@ public class DashboardController : Controller
         else if (User.IsInRole("Admin") || User.IsInRole("HR"))
         {
             int? orgId = PermissionConstants.GetOrganizationScopeId(User);
+            if (_biometricService != null && _serviceProvider != null && orgId.HasValue && orgId.Value > 0)
+            {
+                await _biometricService.SyncOrgPendingToAttendanceDbAsync(orgId.Value, _serviceProvider);
+            }
             if (User.IsInRole("HR") && _employeeService != null && !string.IsNullOrWhiteSpace(userEmail))
             {
                 var userId = int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var uid) ? uid : 0;
@@ -44,16 +92,45 @@ public class DashboardController : Controller
             ViewBag.TodayAbsent = Math.Max(0, summary.ActiveEmployees - summary.TodayPresent);
             ViewBag.PendingLeaves = summary.PendingLeaves;
             ViewBag.TotalLeaveTypes = summary.TotalLeaveTypes;
-            ViewBag.EmployeeData = User.IsInRole("HR") && !string.IsNullOrWhiteSpace(userEmail)
+            var hrEmpDto = User.IsInRole("HR") && !string.IsNullOrWhiteSpace(userEmail)
                 ? await _dashboardService.GetEmployeeDashboardSummaryAsync(userEmail)
                 : null;
+            await EnrichEmployeeDesktopSummaryAsync(hrEmpDto);
+            ViewBag.EmployeeData = hrEmpDto;
+
+            int desktopOnlineCount = 0;
+            if (_db != null && orgId.HasValue && orgId.Value > 0)
+            {
+                try
+                {
+                    var today = TimeHelper.Today;
+                    var cutoffUtc = DateTime.UtcNow.AddMinutes(-5);
+                    desktopOnlineCount = await _db.DesktopWorkLogs
+                        .AsNoTracking()
+                        .CountAsync(w => w.OrganizationId == orgId.Value
+                            && w.WorkDate == today
+                            && w.LastEventUtc >= cutoffUtc
+                            && (w.CurrentState == "Working" || w.CurrentState == "OnBreak" || w.CurrentState == "Idle"));
+                }
+                catch
+                {
+                    desktopOnlineCount = 0;
+                }
+            }
+            ViewBag.DesktopOnlineCount = desktopOnlineCount;
         }
         else if (User.IsInRole("Employee"))
         {
+            var bioOrgId = PermissionConstants.GetOrganizationScopeId(User) ?? 0;
+            if (_biometricService != null && _serviceProvider != null && bioOrgId > 0)
+            {
+                await _biometricService.SyncOrgPendingToAttendanceDbAsync(bioOrgId, _serviceProvider);
+            }
             var empData = await _dashboardService.GetEmployeeDashboardSummaryAsync(userEmail);
                                                                                                                                                                
             if (empData.IsFound && empData.Employee != null)
             {
+                await EnrichEmployeeDesktopSummaryAsync(empData);
                 bool isPresentToday = empData.TodayAttendanceStatus == "Present"
                     || empData.TodayAttendanceStatus == "Half Day"
                     || empData.TodayAttendanceStatus == "Work From Home";

@@ -91,6 +91,28 @@ public class EmployeeService : IEmployeeService
         return hrEmployee;
     }
 
+    private async Task<(bool Success, string? NormalizedPhone, string? ErrorMessage)> ValidateAndNormalizeUniquePhoneAsync(
+        string? rawPhone,
+        int? excludeEmployeeId,
+        int hrUserId)
+    {
+        if (!PhoneValidationHelper.TryNormalize(rawPhone, out var normalizedPhone, out var phoneError))
+        {
+            return (false, null, phoneError);
+        }
+
+        if (!string.IsNullOrEmpty(normalizedPhone))
+        {
+            var isPhoneUnique = await _unitOfWork.Employees.IsPhoneUniqueAsync(normalizedPhone, excludeEmployeeId, hrUserId);
+            if (!isPhoneUnique)
+            {
+                return (false, null, "Contact number already exists for another employee.");
+            }
+        }
+
+        return (true, normalizedPhone, null);
+    }
+
     public async Task<ServiceResult<Employee>> CreateEmployeeAsync(Employee employee)
     {
         if (string.IsNullOrWhiteSpace(employee.EmployeeCode))
@@ -104,14 +126,15 @@ public class EmployeeService : IEmployeeService
             return ServiceResult<Employee>.Failed("Employee Code already exists.", nameof(employee.EmployeeCode));
         }
 
-        if (!PhoneValidationHelper.TryNormalize(employee.Phone, out var normalizedPhone, out var phoneError))
+        var phoneCheck = await ValidateAndNormalizeUniquePhoneAsync(employee.Phone, null, employee.HrUserId);
+        if (!phoneCheck.Success)
         {
-            return ServiceResult<Employee>.Failed(phoneError, nameof(employee.Phone));
+            return ServiceResult<Employee>.Failed(phoneCheck.ErrorMessage!, nameof(employee.Phone));
         }
 
         employee.EmployeeCode = employee.EmployeeCode.Trim();
         employee.Email = employee.Email.Trim();
-        employee.Phone = normalizedPhone;
+        employee.Phone = phoneCheck.NormalizedPhone;
         await _unitOfWork.Employees.AddAsync(employee);
         await _unitOfWork.SaveChangesAsync();
 
@@ -137,16 +160,17 @@ public class EmployeeService : IEmployeeService
             return ServiceResult<Employee>.Failed("Employee Code already exists.", nameof(employee.EmployeeCode));
         }
 
-        if (!PhoneValidationHelper.TryNormalize(employee.Phone, out var normalizedPhone, out var phoneError))
+        var phoneCheck = await ValidateAndNormalizeUniquePhoneAsync(employee.Phone, id, existing.HrUserId);
+        if (!phoneCheck.Success)
         {
-            return ServiceResult<Employee>.Failed(phoneError, nameof(employee.Phone));
+            return ServiceResult<Employee>.Failed(phoneCheck.ErrorMessage!, nameof(employee.Phone));
         }
 
         existing.EmployeeCode = employee.EmployeeCode.Trim();
         existing.FirstName = employee.FirstName.Trim();
         existing.LastName = employee.LastName.Trim();
         existing.Email = employee.Email.Trim();
-        existing.Phone = normalizedPhone;
+        existing.Phone = phoneCheck.NormalizedPhone;
         existing.Department = employee.Department.Trim();
         existing.Designation = employee.Designation.Trim();
         existing.JoiningDate = employee.JoiningDate;

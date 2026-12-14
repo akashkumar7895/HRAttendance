@@ -600,31 +600,106 @@ namespace HRAttendanceMVC.Controllers
             return View("OnboardingOffboarding");
         }
 
+        private async Task<string?> FindDuplicateOnboardingErrorAsync(
+            int effectiveHrUserId,
+            string normalizedEmail,
+            string? normalizedPhone,
+            int? excludeOnboardingId = null)
+        {
+            var emailLower = normalizedEmail.ToLowerInvariant();
+
+            var onboardingQuery = _context.OnboardingRecords
+                .AsNoTracking()
+                .Where(o => o.HrUserId == effectiveHrUserId);
+
+            if (excludeOnboardingId.HasValue)
+            {
+                onboardingQuery = onboardingQuery.Where(o => o.Id != excludeOnboardingId.Value);
+            }
+
+            var existingOnboardingByEmail = await onboardingQuery
+                .FirstOrDefaultAsync(o => o.Email != null && o.Email.Trim().ToLower() == emailLower);
+            if (existingOnboardingByEmail != null)
+            {
+                return $"Onboarding for '{normalizedEmail}' ({existingOnboardingByEmail.CandidateName}) already exists (Status: {existingOnboardingByEmail.Status}). An employee can only be onboarded once.";
+            }
+
+            var existingEmployeeByEmail = await _context.Employees
+                .AsNoTracking()
+                .FirstOrDefaultAsync(e => e.HrUserId == effectiveHrUserId
+                    && e.Email != null
+                    && e.Email.Trim().ToLower() == emailLower);
+            if (existingEmployeeByEmail != null)
+            {
+                return $"An employee with email '{normalizedEmail}' ({existingEmployeeByEmail.FullName}) is already onboarded. Duplicate onboarding is not allowed.";
+            }
+
+            if (!string.IsNullOrEmpty(normalizedPhone))
+            {
+                var existingOnboardingByPhone = await onboardingQuery
+                    .FirstOrDefaultAsync(o => o.Phone != null && o.Phone.Trim() == normalizedPhone);
+                if (existingOnboardingByPhone != null)
+                {
+                    return $"Onboarding already exists with phone number '{normalizedPhone}' ({existingOnboardingByPhone.CandidateName}, Status: {existingOnboardingByPhone.Status}). An employee can only be onboarded once.";
+                }
+
+                var existingEmployeeByPhone = await _context.Employees
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(e => e.HrUserId == effectiveHrUserId
+                        && e.Phone != null
+                        && e.Phone.Trim() == normalizedPhone);
+                if (existingEmployeeByPhone != null)
+                {
+                    return $"An employee with phone number '{normalizedPhone}' ({existingEmployeeByPhone.FullName}) is already onboarded. Duplicate onboarding is not allowed.";
+                }
+            }
+
+            return null;
+        }
+
         [Authorize(Roles = "Admin,HR")]
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddOnboarding(OnboardingRecord record)
         {
-            if (!string.IsNullOrWhiteSpace(record.CandidateName) && !string.IsNullOrWhiteSpace(record.Email))
+            if (string.IsNullOrWhiteSpace(record.CandidateName) || string.IsNullOrWhiteSpace(record.Email))
             {
-                if (!PhoneValidationHelper.TryNormalize(record.Phone, out var normalizedPhone, out var phoneError))
-                {
-                    TempData["Error"] = phoneError;
-                    return RedirectToAction(nameof(OnboardingOffboarding));
-                }
-
-                var hrId = await GetEffectiveHrUserIdAsync();
-                record.Phone = normalizedPhone;
-                record.CreatedAt = DateTime.Now;
-                record.HrUserId = (hrId.HasValue && hrId.Value > 0) ? hrId.Value : (CurrentUserId > 0 ? CurrentUserId : 1);
-                if (string.IsNullOrWhiteSpace(record.Status)) record.Status = "Pending";
-                if (string.IsNullOrWhiteSpace(record.Department)) record.Department = "General";
-                if (string.IsNullOrWhiteSpace(record.Designation)) record.Designation = "Team Member";
-                record.RecalculateProgress();
-                _context.OnboardingRecords.Add(record);
-                await _context.SaveChangesAsync();
-                TempData["Success"] = $"Onboarding initiated for {record.CandidateName}!";
+                TempData["Error"] = "Candidate Name and Email Address are required for onboarding.";
+                return RedirectToAction(nameof(OnboardingOffboarding));
             }
+
+            if (!PhoneValidationHelper.TryNormalize(record.Phone, out var normalizedPhone, out var phoneError))
+            {
+                TempData["Error"] = phoneError;
+                return RedirectToAction(nameof(OnboardingOffboarding));
+            }
+
+            var hrId = await GetEffectiveHrUserIdAsync();
+            var effectiveHrUserId = (hrId.HasValue && hrId.Value > 0) ? hrId.Value : (CurrentUserId > 0 ? CurrentUserId : 1);
+            var normalizedEmail = record.Email.Trim();
+
+            var duplicateError = await FindDuplicateOnboardingErrorAsync(effectiveHrUserId, normalizedEmail, normalizedPhone);
+            if (!string.IsNullOrEmpty(duplicateError))
+            {
+                TempData["Error"] = duplicateError;
+                return RedirectToAction(nameof(OnboardingOffboarding));
+            }
+
+            record.CandidateName = record.CandidateName.Trim();
+            record.Email = normalizedEmail;
+            record.Phone = normalizedPhone;
+            record.CreatedAt = DateTime.Now;
+            record.HrUserId = effectiveHrUserId;
+            if (string.IsNullOrWhiteSpace(record.Status)) record.Status = "Pending";
+            if (string.IsNullOrWhiteSpace(record.Department)) record.Department = "General";
+            else record.Department = record.Department.Trim();
+            if (string.IsNullOrWhiteSpace(record.Designation)) record.Designation = "Team Member";
+            else record.Designation = record.Designation.Trim();
+            if (!string.IsNullOrWhiteSpace(record.ReportingManager)) record.ReportingManager = record.ReportingManager.Trim();
+            record.RecalculateProgress();
+            _context.OnboardingRecords.Add(record);
+            await _context.SaveChangesAsync();
+            TempData["Success"] = $"Onboarding initiated for {record.CandidateName}!";
             return RedirectToAction(nameof(OnboardingOffboarding));
         }
 
@@ -678,6 +753,51 @@ namespace HRAttendanceMVC.Controllers
             var record = await _context.OnboardingRecords.FindAsync(id);
             if (record != null && CanModifyHrRecord(record.HrUserId))
             {
+                if (string.Equals(record.Status, "Completed", StringComparison.OrdinalIgnoreCase))
+                {
+                    TempData["Error"] = $"Onboarding for '{record.CandidateName}' is already completed. An employee can only be onboarded once.";
+                    return RedirectToAction(nameof(OnboardingOffboarding));
+                }
+
+                var hrId = await GetEffectiveHrUserIdAsync();
+                var effectiveHrUserId = (hrId.HasValue && hrId.Value > 0) ? hrId.Value : (CurrentUserId > 0 ? CurrentUserId : 1);
+                var normalizedEmail = (record.Email ?? string.Empty).Trim();
+                var normalizedPhone = string.IsNullOrWhiteSpace(record.Phone) ? null : record.Phone.Trim();
+
+                if (createEmployeeRecord)
+                {
+                    var duplicateError = await FindDuplicateOnboardingErrorAsync(
+                        effectiveHrUserId,
+                        normalizedEmail,
+                        normalizedPhone,
+                        excludeOnboardingId: record.Id);
+                    if (!string.IsNullOrEmpty(duplicateError))
+                    {
+                        TempData["Error"] = duplicateError;
+                        return RedirectToAction(nameof(OnboardingOffboarding));
+                    }
+
+                    var parts = record.CandidateName.Trim().Split(' ', 2);
+                    var firstName = parts[0];
+                    var lastName = parts.Length > 1 ? parts[1] : "-";
+                    var empCode = "EMP" + DateTime.Now.ToString("yyMM") + new Random().Next(100, 999);
+
+                    var newEmp = new Employee
+                    {
+                        EmployeeCode = empCode,
+                        FirstName = firstName,
+                        LastName = lastName,
+                        Email = normalizedEmail,
+                        Phone = normalizedPhone,
+                        Department = string.IsNullOrWhiteSpace(record.Department) ? "General" : record.Department.Trim(),
+                        Designation = string.IsNullOrWhiteSpace(record.Designation) ? "Team Member" : record.Designation.Trim(),
+                        JoiningDate = record.JoiningDate,
+                        IsActive = true,
+                        HrUserId = effectiveHrUserId
+                    };
+                    _context.Employees.Add(newEmp);
+                }
+
                 record.HasDocumentsSubmitted = true;
                 record.HasAssetAssigned = true;
                 record.HasEmailCreated = true;
@@ -685,34 +805,6 @@ namespace HRAttendanceMVC.Controllers
                 record.HasBankDetailsVerified = true;
                 record.ProgressPercentage = 100;
                 record.Status = "Completed";
-
-                if (createEmployeeRecord)
-                {
-                    bool exists = await _context.Employees.AnyAsync(e => e.Email.ToLower() == record.Email.ToLower());
-                    if (!exists)
-                    {
-                        var parts = record.CandidateName.Trim().Split(' ', 2);
-                        var firstName = parts[0];
-                        var lastName = parts.Length > 1 ? parts[1] : "-";
-                        var empCode = "EMP" + DateTime.Now.ToString("yyMM") + new Random().Next(100, 999);
-                        var hrId = await GetEffectiveHrUserIdAsync();
-
-                        var newEmp = new Employee
-                        {
-                            EmployeeCode = empCode,
-                            FirstName = firstName,
-                            LastName = lastName,
-                            Email = record.Email.Trim(),
-                            Phone = record.Phone?.Trim(),
-                            Department = string.IsNullOrWhiteSpace(record.Department) ? "General" : record.Department.Trim(),
-                            Designation = string.IsNullOrWhiteSpace(record.Designation) ? "Team Member" : record.Designation.Trim(),
-                            JoiningDate = record.JoiningDate,
-                            IsActive = true,
-                            HrUserId = (hrId.HasValue && hrId.Value > 0) ? hrId.Value : (CurrentUserId > 0 ? CurrentUserId : 1)
-                        };
-                        _context.Employees.Add(newEmp);
-                    }
-                }
 
                 await _context.SaveChangesAsync();
                 TempData["Success"] = $"Onboarding marked completed for {record.CandidateName}! Workforce status updated.";

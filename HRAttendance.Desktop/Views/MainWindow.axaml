@@ -1,0 +1,249 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:HRAttendance.Desktop.ViewModels"
+        x:Class="HRAttendance.Desktop.Views.MainWindow"
+        Title="HR Attendance Desktop Tracker"
+        Width="780"
+        Height="640"
+        MinWidth="640"
+        MinHeight="540"
+        Background="#F8FAFC"
+        WindowStartupLocation="CenterScreen">
+
+  <ScrollViewer>
+    <StackPanel Margin="24" Spacing="16">
+
+      <!-- HEADER -->
+      <Border Background="#1E1B4B" CornerRadius="12" Padding="20">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="4">
+            <TextBlock Text="HR Attendance Desktop Agent"
+                       FontSize="20"
+                       FontWeight="Bold"
+                       Foreground="White" />
+            <TextBlock Text="{Binding PlatformDisplay}"
+                       FontSize="12"
+                       Foreground="#C7D2FE" />
+          </StackPanel>
+          <Border Grid.Column="1"
+                  IsVisible="{Binding IsLoggedIn}"
+                  Background="{Binding StateBadgeColor}"
+                  CornerRadius="16"
+                  Padding="14,6"
+                  VerticalAlignment="Center">
+            <TextBlock Text="{Binding CurrentStateDisplay}"
+                       Foreground="White"
+                       FontWeight="SemiBold"
+                       FontSize="13" />
+          </Border>
+        </Grid>
+      </Border>
+
+      <!-- LOGIN PANEL -->
+      <Border IsVisible="{Binding IsLoggedOut}"
+              Background="White"
+              BorderBrush="#E2E8F0"
+              BorderThickness="1"
+              CornerRadius="12"
+              Padding="24">
+        <StackPanel Spacing="14" MaxWidth="460" HorizontalAlignment="Center" Width="460">
+          <TextBlock Text="Sign in with your Employee Account"
+                     FontSize="18"
+                     FontWeight="SemiBold"
+                     Foreground="#0F172A" />
+          <TextBlock Text="Tracks active work hours, breaks, and idle time scoped to your Organization."
+                     FontSize="13"
+                     Foreground="#64748B"
+                     TextWrapping="Wrap" />
+
+          <StackPanel Spacing="4">
+            <TextBlock Text="Desktop API URL" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
+            <TextBox Text="{Binding ApiBaseUrl}" Watermark="http://localhost:5150" />
+          </StackPanel>
+
+          <StackPanel Spacing="4">
+            <TextBlock Text="Organization (Optional: Company Name, Org ID, or Admin Email)" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
+            <TextBox Text="{Binding OrganizationInput}" Watermark="e.g. Company Name or Org ID" />
+          </StackPanel>
+
+          <StackPanel Spacing="4">
+            <TextBlock Text="Email or Employee Code" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
+            <TextBox Text="{Binding Identifier}" Watermark="e.g. employee@company.com or EMP001" />
+          </StackPanel>
+
+          <StackPanel Spacing="4">
+            <TextBlock Text="Password" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
+            <TextBox Text="{Binding Password}" PasswordChar="•" Watermark="Enter your password" />
+          </StackPanel>
+
+          <Border IsVisible="{Binding HasError}"
+                  Background="#FEF2F2"
+                  BorderBrush="#FECACA"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="10">
+            <TextBlock Text="{Binding ErrorMessage}"
+                       Foreground="#B91C1C"
+                       FontSize="13"
+                       TextWrapping="Wrap" />
+          </Border>
+
+          <Button Content="Sign In &amp; Start Tracking"
+                  Command="{Binding LoginCommand}"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Padding="14,10"
+                  Background="#4F46E5"
+                  Foreground="White"
+                  FontWeight="SemiBold"
+                  CornerRadius="8" />
+        </StackPanel>
+      </Border>
+
+      <!-- TRACKER DASHBOARD -->
+      <StackPanel IsVisible="{Binding IsLoggedIn}" Spacing="16">
+
+        <!-- ORGANIZATION & EMPLOYEE INFO -->
+        <Border Background="White"
+                BorderBrush="#E2E8F0"
+                BorderThickness="1"
+                CornerRadius="12"
+                Padding="16">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="4">
+              <TextBlock Text="{Binding OrganizationDisplay}"
+                         FontSize="12"
+                         FontWeight="Bold"
+                         Foreground="#4F46E5" />
+              <TextBlock Text="{Binding EmployeeNameDisplay}"
+                         FontSize="18"
+                         FontWeight="Bold"
+                         Foreground="#0F172A" />
+              <TextBlock Text="{Binding EmployeeMetaDisplay}"
+                         FontSize="13"
+                         Foreground="#475569" />
+              <TextBlock Text="{Binding EmployeeEmailDisplay}"
+                         FontSize="12"
+                         Foreground="#64748B" />
+            </StackPanel>
+            <Button Grid.Column="1"
+                    Content="Logout"
+                    Command="{Binding LogoutCommand}"
+                    VerticalAlignment="Top"
+                    Padding="14,8"
+                    Background="#FEE2E2"
+                    Foreground="#B91C1C"
+                    FontWeight="SemiBold"
+                    CornerRadius="8" />
+          </Grid>
+        </Border>
+
+        <!-- LIVE TIME METRICS -->
+        <Grid ColumnDefinitions="*,*,*,*">
+          <Border Grid.Column="0" Margin="0,0,10,0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14">
+            <StackPanel Spacing="4">
+              <TextBlock Text="Active Work" FontSize="12" Foreground="#64748B" />
+              <TextBlock Text="{Binding ActiveTimeDisplay}" FontSize="22" FontWeight="Bold" Foreground="#16A34A" />
+            </StackPanel>
+          </Border>
+          <Border Grid.Column="1" Margin="0,0,10,0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14">
+            <StackPanel Spacing="4">
+              <TextBlock Text="Break Time" FontSize="12" Foreground="#64748B" />
+              <TextBlock Text="{Binding BreakTimeDisplay}" FontSize="22" FontWeight="Bold" Foreground="#D97706" />
+            </StackPanel>
+          </Border>
+          <Border Grid.Column="2" Margin="0,0,10,0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14">
+            <StackPanel Spacing="4">
+              <TextBlock Text="Idle Time" FontSize="12" Foreground="#64748B" />
+              <TextBlock Text="{Binding IdleTimeDisplay}" FontSize="22" FontWeight="Bold" Foreground="#EA580C" />
+            </StackPanel>
+          </Border>
+          <Border Grid.Column="3" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14">
+            <StackPanel Spacing="4">
+              <TextBlock Text="Total Session" FontSize="12" Foreground="#64748B" />
+              <TextBlock Text="{Binding TotalTimeDisplay}" FontSize="22" FontWeight="Bold" Foreground="#0F172A" />
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <!-- ACTION CONTROLS -->
+        <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="12" Padding="16">
+          <StackPanel Spacing="12">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Button Content="Resume / Clock In"
+                      Command="{Binding ResumeWorkCommand}"
+                      IsEnabled="{Binding CanResumeWork}"
+                      Padding="14,9"
+                      Background="#16A34A"
+                      Foreground="White"
+                      FontWeight="SemiBold"
+                      CornerRadius="8" />
+              <Button Content="{Binding BreakButtonLabel}"
+                      Command="{Binding ToggleBreakCommand}"
+                      IsEnabled="{Binding CanToggleBreak}"
+                      Padding="14,9"
+                      Background="#D97706"
+                      Foreground="White"
+                      FontWeight="SemiBold"
+                      CornerRadius="8" />
+              <Button Content="Clock Out"
+                      Command="{Binding ClockOutCommand}"
+                      IsEnabled="{Binding CanClockOut}"
+                      Padding="14,9"
+                      Background="#475569"
+                      Foreground="White"
+                      FontWeight="SemiBold"
+                      CornerRadius="8" />
+              <Button Content="Sync Now"
+                      Command="{Binding SyncNowCommand}"
+                      Padding="14,9"
+                      Background="#4F46E5"
+                      Foreground="White"
+                      FontWeight="SemiBold"
+                      CornerRadius="8" />
+            </StackPanel>
+
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="{Binding SyncStatusDisplay}" FontSize="12" Foreground="#475569" />
+              <TextBlock Grid.Column="1" Text="{Binding SystemIdleDisplay}" FontSize="12" Foreground="#64748B" />
+            </Grid>
+
+            <TextBlock Text="{Binding StatusMessage}" FontSize="12" Foreground="#0369A1" />
+          </StackPanel>
+        </Border>
+
+        <!-- RECENT ACTIVITY HISTORY -->
+        <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="12" Padding="16">
+          <StackPanel Spacing="10">
+            <TextBlock Text="Recent Synced Activity (Last 14 Days)" FontSize="14" FontWeight="SemiBold" Foreground="#0F172A" />
+            <Grid ColumnDefinitions="120,100,100,100,100,*">
+              <TextBlock Grid.Column="0" Text="Date" FontSize="12" FontWeight="Bold" Foreground="#64748B" />
+              <TextBlock Grid.Column="1" Text="Active" FontSize="12" FontWeight="Bold" Foreground="#64748B" />
+              <TextBlock Grid.Column="2" Text="Break" FontSize="12" FontWeight="Bold" Foreground="#64748B" />
+              <TextBlock Grid.Column="3" Text="Idle" FontSize="12" FontWeight="Bold" Foreground="#64748B" />
+              <TextBlock Grid.Column="4" Text="Total" FontSize="12" FontWeight="Bold" Foreground="#64748B" />
+              <TextBlock Grid.Column="5" Text="State" FontSize="12" FontWeight="Bold" Foreground="#64748B" />
+            </Grid>
+            <ItemsControl ItemsSource="{Binding HistoryItems}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border BorderBrush="#F1F5F9" BorderThickness="0,1,0,0" Padding="0,6">
+                    <Grid ColumnDefinitions="120,100,100,100,100,*">
+                      <TextBlock Grid.Column="0" Text="{Binding WorkDateDisplay}" FontSize="12" Foreground="#0F172A" />
+                      <TextBlock Grid.Column="1" Text="{Binding ActiveDisplay}" FontSize="12" Foreground="#16A34A" />
+                      <TextBlock Grid.Column="2" Text="{Binding BreakDisplay}" FontSize="12" Foreground="#D97706" />
+                      <TextBlock Grid.Column="3" Text="{Binding IdleDisplay}" FontSize="12" Foreground="#EA580C" />
+                      <TextBlock Grid.Column="4" Text="{Binding TotalDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" />
+                      <TextBlock Grid.Column="5" Text="{Binding CurrentState}" FontSize="12" Foreground="#475569" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</Window>

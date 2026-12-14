@@ -17,6 +17,8 @@
     DateTime serverNow = ViewBag.ServerNow is DateTime sn ? sn : HRAttendanceMVC.Domain.Helpers.TimeHelper.Now;
     string officeEndLabel = DateTime.Today.Add(officeEndTime).ToString("hh:mm tt");
     DateTime minCompanyDate = new DateTime(2022, 1, 1);
+    var desktopWorkLogsByKey = ViewBag.DesktopWorkLogsByKey as Dictionary<(int EmployeeId, DateTime Date), HRAttendanceMVC.Domain.Entities.DesktopWorkLog>
+        ?? new Dictionary<(int EmployeeId, DateTime Date), HRAttendanceMVC.Domain.Entities.DesktopWorkLog>();
     
     string monthName;
     DateTime defaultFromDate;
@@ -57,6 +59,18 @@
             <a class="btn btn-outline-secondary" asp-controller="Dashboard" asp-action="Index">
                  Back
             </a>
+            @if (isHrOrAdmin)
+            {
+                <a class="btn btn-outline-dark" asp-action="DesktopActivity" title="View live Desktop App work hours, breaks & idle time">
+                    <i class="fa-solid fa-desktop me-1"></i> Desktop Activity
+                </a>
+                <form asp-action="SyncBiometric" method="post" class="d-inline">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="btn btn-outline-primary" title="Fetch latest punches from Biometric Machine">
+                        <i class="fa-solid fa-rotate me-1"></i> Sync Machine
+                    </button>
+                </form>
+            }
             <a class="btn btn-primary" asp-action="Create">
                 <i class="fa-solid fa-plus me-1"></i> Mark Attendance
             </a>
@@ -275,6 +289,9 @@
                 <button type="button" class="btn btn-outline-purple fw-semibold" data-source-filter="web">
                     <i class="fa-solid fa-globe me-1"></i> Web Portal
                 </button>
+                <button type="button" class="btn btn-outline-dark fw-semibold" data-source-filter="desktop">
+                    <i class="fa-solid fa-desktop me-1"></i> Desktop App
+                </button>
                 @if (!isEmployeeRole)
                 {
                     <button type="button" class="btn btn-outline-warning text-dark fw-semibold" data-source-filter="emp-edited">
@@ -322,11 +339,23 @@
                             var punchSrc = string.IsNullOrEmpty(x.PunchSource) ? "Web Portal" : x.PunchSource;
                             var inSrc = string.IsNullOrEmpty(x.CheckInSource) ? punchSrc : x.CheckInSource;
                             var outSrc = string.IsNullOrEmpty(x.CheckOutSource) ? punchSrc : x.CheckOutSource;
+                            var hasBiometric = punchSrc.Contains("Biometric", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(inSrc, "Biometric Machine", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(outSrc, "Biometric Machine", StringComparison.OrdinalIgnoreCase);
+                            HRAttendanceMVC.Domain.Entities.DesktopWorkLog? desktopLog = null;
+                            if (x.EmployeeId > 0)
+                            {
+                                desktopWorkLogsByKey.TryGetValue((x.EmployeeId, x.AttendanceDate.Date), out desktopLog);
+                            }
+                            var hasDesktop = desktopLog != null
+                                || punchSrc.Contains("Desktop", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(inSrc, "Desktop App", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(outSrc, "Desktop App", StringComparison.OrdinalIgnoreCase);
 
-                            <tr class="attendance-row" data-punch-source="@punchSrc.ToLowerInvariant()" data-employee-edited="@(x.IsEditedByEmployee ? "true" : "false")">
+                            <tr class="attendance-row" data-punch-source="@punchSrc.ToLowerInvariant()" data-has-biometric="@(hasBiometric ? "true" : "false")" data-has-desktop="@(hasDesktop ? "true" : "false")" data-employee-edited="@(x.IsEditedByEmployee ? "true" : "false")">
                                 <td class="text-muted small">@index</td>
                                 <td>
-                                    <div class="fw-semibold text-dark">@x.Employee?.FullName</div>
+                                    <div class="fw-semibold text-dark">@x.Employee?.FullName?.Trim()</div>
                                     @if (!string.IsNullOrEmpty(x.Employee?.EmployeeCode))
                                     {
                                         <span class="badge bg-light text-secondary border small" style="font-size: 10px;">
@@ -408,6 +437,15 @@
                                                 Break: @((int)brkSpan.TotalHours > 0 ? $"{(int)brkSpan.TotalHours}h " : "")@(brkSpan.Minutes)m @(brkSpan.Seconds)s
                                             </div>
                                         }
+                                        @if (desktopLog != null)
+                                        {
+                                            var dAct = TimeSpan.FromSeconds(Math.Max(0, desktopLog.ActiveSeconds));
+                                            var dBrk = TimeSpan.FromSeconds(Math.Max(0, desktopLog.BreakSeconds));
+                                            var dIdl = TimeSpan.FromSeconds(Math.Max(0, desktopLog.IdleSeconds));
+                                            <div class="text-dark mt-1" style="font-size: 10px;">
+                                                <i class="fa-solid fa-desktop text-primary me-1"></i>Active: @((int)dAct.TotalHours)h @(dAct.Minutes)m | Brk: @((int)dBrk.TotalHours)h @(dBrk.Minutes)m | Idle: @((int)dIdl.TotalHours)h @(dIdl.Minutes)m
+                                            </div>
+                                        }
                                     }
                                     else
                                     {
@@ -419,6 +457,12 @@
                                     {
                                         <span class="badge bg-primary text-white px-2 py-1 shadow-sm">
                                             <i class="fa-solid fa-fingerprint me-1"></i> Biometric
+                                        </span>
+                                    }
+                                    else if (punchSrc == "Desktop App")
+                                    {
+                                        <span class="badge bg-dark text-white px-2 py-1 shadow-sm">
+                                            <i class="fa-solid fa-desktop me-1"></i> Desktop App
                                         </span>
                                     }
                                     else if (punchSrc == "Hybrid")
@@ -438,6 +482,14 @@
                                         <span class="badge bg-purple text-white px-2 py-1 shadow-sm">
                                             <i class="fa-solid fa-globe me-1"></i> Web Portal
                                         </span>
+                                    }
+                                    @if (desktopLog != null && punchSrc != "Desktop App")
+                                    {
+                                        <div class="mt-1">
+                                            <span class="badge bg-light text-dark border px-2 py-0" style="font-size: 10px;">
+                                                <i class="fa-solid fa-desktop text-primary me-1"></i>Desktop Tracked
+                                            </span>
+                                        </div>
                                     }
                                     @if (x.IsEditedByEmployee)
                                     {
@@ -483,19 +535,28 @@
                                         }
                                         else
                                         {
-                                            <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
-                                            @if (isHrOrAdmin)
+                                            @if (x.Id > 0)
                                             {
-                                                <form asp-action="ToggleEmployeeEditPermission" asp-route-id="@x.Id" method="post" class="d-inline">
-                                                    @Html.AntiForgeryToken()
-                                                    <button type="submit"
-                                                            class="btn btn-sm @(x.AllowEmployeeEdit ? "btn-info text-white" : "btn-outline-info")"
-                                                            title="@(x.AllowEmployeeEdit ? "Click to revoke employee edit permission" : "Allow employee to edit this attendance")">
-                                                        @(x.AllowEmployeeEdit ? "Edit Permitted" : "Allow Edit")
-                                                    </button>
-                                                </form>
+                                                <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
+                                                @if (isHrOrAdmin)
+                                                {
+                                                    <form asp-action="ToggleEmployeeEditPermission" asp-route-id="@x.Id" method="post" class="d-inline">
+                                                        @Html.AntiForgeryToken()
+                                                        <button type="submit"
+                                                                class="btn btn-sm @(x.AllowEmployeeEdit ? "btn-info text-white" : "btn-outline-info")"
+                                                                title="@(x.AllowEmployeeEdit ? "Click to revoke employee edit permission" : "Allow employee to edit this attendance")">
+                                                            @(x.AllowEmployeeEdit ? "Edit Permitted" : "Allow Edit")
+                                                        </button>
+                                                    </form>
+                                                }
+                                                <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('Delete attendance?');">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button></form>
                                             }
-                                            <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('Delete attendance?');">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button></form>
+                                            else
+                                            {
+                                                <span class="badge bg-light text-secondary border" title="Synced from Biometric Machine">
+                                                    <i class="fa-solid fa-fingerprint me-1"></i>Machine Log
+                                                </span>
+                                            }
                                         }
                                     </div>
                                 </td>
@@ -545,9 +606,11 @@
                     let matchesSource = true;
 
                     if (currentSource === 'biometric') {
-                        matchesSource = src.includes('biometric');
+                        matchesSource = src.includes('biometric') || row.getAttribute('data-has-biometric') === 'true';
                     } else if (currentSource === 'web') {
                         matchesSource = src.includes('web');
+                    } else if (currentSource === 'desktop') {
+                        matchesSource = src.includes('desktop') || row.getAttribute('data-has-desktop') === 'true';
                     } else if (currentSource === 'emp-edited') {
                         matchesSource = isEmpEdited;
                     }
