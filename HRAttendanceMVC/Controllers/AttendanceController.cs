@@ -345,7 +345,14 @@ public class AttendanceController : Controller
         ViewBag.Status = status ?? "";
 
         ViewBag.TotalCount = list.Count;
-        ViewBag.PresentCount = list.Count(x => x.Status == "Present");
+        ViewBag.PresentCount = (IsEmployeeRole || mine)
+            ? list.Count(x => x.Status == "Present")
+            : list.Where(x => x.Status == "Present")
+                .Select(x => x.EmployeeId > 0
+                    ? $"id:{x.EmployeeId}"
+                    : $"code:{(x.Employee?.EmployeeCode ?? x.Employee?.FullName ?? "").Trim().ToLowerInvariant()}")
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count();
         ViewBag.AbsentCount = list.Count(x => x.Status == "Absent");
 
         var dailyQuery = _db.Attendances

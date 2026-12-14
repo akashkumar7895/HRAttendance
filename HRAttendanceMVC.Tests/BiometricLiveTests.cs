@@ -422,6 +422,18 @@ public class BiometricLiveTests : IDisposable
             var attSvc = new AttendanceService(uow, nowTime);
             var empSvc = new EmployeeService(uow);
 
+            // Add a second Present day for Alok so TotalCount (4 logs) != PresentCount (3 distinct employees)
+            db.Attendances.Add(new Attendance
+            {
+                EmployeeId = sqlEmpId,
+                AttendanceDate = new DateTime(2026, 12, 11),
+                Status = DomainStatusNames.AttendancePresent,
+                CheckIn = new TimeSpan(9, 20, 0),
+                CheckInSource = DomainStatusNames.SourceBiometric,
+                PunchSource = DomainStatusNames.SourceBiometric
+            });
+            await db.SaveChangesAsync();
+
             var ctrl = new AttendanceController(attSvc, empSvc, db, null, nowTime, null, bioService, sp);
             ctrl.ControllerContext = new ControllerContext
             {
@@ -440,10 +452,12 @@ public class BiometricLiveTests : IDisposable
             var viewRes = Assert.IsType<ViewResult>(await ctrl.Index(date: null, month: 12, year: 2026, search: null, status: null));
             var rows = Assert.IsAssignableFrom<IEnumerable<Attendance>>(viewRes.Model).ToList();
 
-            Assert.Equal(3, rows.Count);
+            Assert.Equal(4, rows.Count);
+            Assert.Equal(4, (int)ctrl.ViewBag.TotalCount);
+            Assert.Equal(3, (int)ctrl.ViewBag.PresentCount); // 3 distinct present employees across 4 logs
             Assert.All(rows, r => Assert.Equal(DomainStatusNames.SourceBiometric, r.PunchSource));
 
-            var alok = rows.First(r => r.Employee?.EmployeeCode == "001");
+            var alok = rows.First(r => r.Employee?.EmployeeCode == "001" && r.AttendanceDate == new DateTime(2026, 12, 10));
             Assert.True(alok.Id > 0);
             Assert.Equal("Alok Kumar", alok.Employee!.FullName);
             Assert.Equal(new TimeSpan(9, 15, 0), alok.CheckIn);
@@ -477,8 +491,9 @@ public class BiometricLiveTests : IDisposable
             }, "TestAuth"));
             var empViewRes = Assert.IsType<ViewResult>(await ctrl.Index(date: null, month: 12, year: 2026, search: null, status: null));
             var empRows = Assert.IsAssignableFrom<IEnumerable<Attendance>>(empViewRes.Model).ToList();
-            Assert.Single(empRows);
-            Assert.Equal(sqlEmpId, empRows[0].EmployeeId);
+            Assert.Equal(2, empRows.Count);
+            Assert.All(empRows, r => Assert.Equal(sqlEmpId, r.EmployeeId));
+            Assert.Equal(2, (int)ctrl.ViewBag.PresentCount);
         }
     }
 
