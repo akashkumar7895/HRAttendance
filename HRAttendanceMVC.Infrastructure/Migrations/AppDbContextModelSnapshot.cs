@@ -717,6 +717,64 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                     b.ToTable("AuditLogs");
                 });
 
+            modelBuilder.Entity("HRAttendanceMVC.Domain.Entities.DesktopWorkLog", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ActiveSeconds")
+                        .HasColumnType("int");
+
+                    b.Property<int>("BreakSeconds")
+                        .HasColumnType("int");
+
+                    b.Property<TimeSpan?>("ClockOutTime")
+                        .HasColumnType("time");
+
+                    b.Property<string>("CurrentState")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<TimeSpan?>("FirstLoginTime")
+                        .HasColumnType("time");
+
+                    b.Property<int>("IdleSeconds")
+                        .HasColumnType("int");
+
+                    b.Property<TimeSpan?>("LastActivityTime")
+                        .HasColumnType("time");
+
+                    b.Property<string>("LastDeviceName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<DateTime>("LastEventUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("WorkDate")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "EmployeeId", "WorkDate")
+                        .IsUnique();
+
+                    b.ToTable("DesktopWorkLogs", null, t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
             modelBuilder.Entity("HRAttendanceMVC.Domain.Entities.HrInvitation", b =>
                 {
                     b.Property<int>("Id")
@@ -839,6 +897,21 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("AllowEmployeeBiometric")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("AllowEmployeeDesktop")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("AllowEmployeeWebPunch")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<string>("CompanyName")
                         .HasMaxLength(150)

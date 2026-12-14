@@ -86,6 +86,9 @@ public class AppDbContext : DbContext
             entity.Property(x => x.Role).HasMaxLength(50).IsRequired();
             entity.Property(x => x.CompanyName).HasMaxLength(150);
             entity.Property(x => x.Permissions).HasMaxLength(500);
+            entity.Property(x => x.AllowEmployeeBiometric).HasDefaultValue(true);
+            entity.Property(x => x.AllowEmployeeWebPunch).HasDefaultValue(true);
+            entity.Property(x => x.AllowEmployeeDesktop).HasDefaultValue(true);
             entity.Property(x => x.SecurityStamp).HasMaxLength(64).IsRequired();
             entity.Property(x => x.RowVersion).IsRowVersion();
             entity.HasIndex(x => x.Email).IsUnique();

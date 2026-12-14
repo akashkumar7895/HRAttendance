@@ -411,7 +411,88 @@ public class AttendanceController : Controller
         }
         ViewBag.DesktopWorkLogsByKey = desktopWorkLogsByKey;
 
+        var policyOrgId = CurrentHrUserId > 0 ? CurrentHrUserId : CurrentActorUserId;
+        var orgModes = IsEmployeeRole && myEmpId.HasValue
+            ? await OrganizationAttendancePolicyHelper.GetModesForEmployeeAsync(_db, myEmpId.Value)
+            : await OrganizationAttendancePolicyHelper.GetModesForOrgAsync(_db, policyOrgId);
+        ViewBag.AllowEmployeeBiometric = orgModes.AllowBiometric;
+        ViewBag.AllowEmployeeWebPunch = orgModes.AllowWebPunch;
+        ViewBag.AllowEmployeeDesktop = orgModes.AllowDesktop;
+
         return View(list);
+    }
+
+    [Authorize(Roles = "Admin,HR")]
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ToggleEmployeeAttendanceMode(string mode, bool enabled, string? returnUrl = null)
+    {
+        var scopeId = CurrentHrUserId > 0 ? CurrentHrUserId : CurrentActorUserId;
+        var orgAdminId = await OrganizationAttendancePolicyHelper.ResolveOrgAdminUserIdAsync(_db, scopeId);
+        var orgUser = await _db.Users.FirstOrDefaultAsync(u => u.Id == orgAdminId);
+
+        if (orgUser == null)
+        {
+            if (IsAjaxRequest())
+                return Json(new { success = false, message = "Organization account not found." });
+            TempData["Error"] = "Organization account not found.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        string modeLabel;
+        switch ((mode ?? "").Trim().ToLowerInvariant())
+        {
+            case "biometric":
+                orgUser.AllowEmployeeBiometric = enabled;
+                modeLabel = "Biometric Machine";
+                break;
+            case "web":
+            case "webportal":
+                orgUser.AllowEmployeeWebPunch = enabled;
+                modeLabel = "Web Portal Punch In/Out";
+                break;
+            case "desktop":
+                orgUser.AllowEmployeeDesktop = enabled;
+                modeLabel = "Desktop App";
+                break;
+            default:
+                if (IsAjaxRequest())
+                    return BadRequest(new { success = false, message = "Invalid attendance mode." });
+                TempData["Error"] = "Invalid attendance mode.";
+                return RedirectToAction(nameof(Index));
+        }
+
+        await _db.SaveChangesAsync();
+
+        var msg = $"{modeLabel} {(enabled ? "enabled" : "disabled")} for employees.";
+        if (_auditLogService != null)
+        {
+            await _auditLogService.LogAsync(
+                "EmployeeAttendanceModeToggled",
+                userId: CurrentActorUserId > 0 ? CurrentActorUserId : null,
+                actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
+                actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
+                entityType: "Organization",
+                entityId: orgUser.Id.ToString(),
+                details: msg);
+        }
+
+        if (IsAjaxRequest())
+        {
+            return Json(new
+            {
+                success = true,
+                message = msg,
+                allowBiometric = orgUser.AllowEmployeeBiometric,
+                allowWebPunch = orgUser.AllowEmployeeWebPunch,
+                allowDesktop = orgUser.AllowEmployeeDesktop
+            });
+        }
+
+        TempData["Success"] = msg;
+        if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+            return LocalRedirect(returnUrl);
+        return RedirectToAction(nameof(Index));
     }
 
     [Authorize(Roles = "Admin,HR")]
@@ -497,8 +578,10 @@ public class AttendanceController : Controller
             };
         }).ToList();
 
+        var orgModes = await OrganizationAttendancePolicyHelper.GetModesForOrgAsync(_db, CurrentHrUserId > 0 ? CurrentHrUserId : CurrentActorUserId);
         ViewBag.SelectedDate = targetDate;
         ViewBag.ServerNow = TimeHelper.NowFrom(_timeProvider);
+        ViewBag.AllowEmployeeDesktop = orgModes.AllowDesktop;
         return View(rows);
     }
 
@@ -507,6 +590,13 @@ public class AttendanceController : Controller
     [Authorize(Roles = "Admin,HR")]
     public async Task<IActionResult> SyncBiometric()
     {
+        var orgModes = await OrganizationAttendancePolicyHelper.GetModesForOrgAsync(_db, CurrentHrUserId > 0 ? CurrentHrUserId : CurrentActorUserId);
+        if (!orgModes.AllowBiometric)
+        {
+            TempData["Error"] = "Biometric Machine is currently disabled for employees. Turn on the Biometric Machine toggle first.";
+            return RedirectToAction(nameof(Index));
+        }
+
         if (_biometricService != null && _serviceProvider != null && CurrentHrUserId > 0)
         {
             var httpPort = HttpContext?.Connection.LocalPort is > 0 ? HttpContext.Connection.LocalPort : 5000;
@@ -698,6 +788,13 @@ public class AttendanceController : Controller
             ViewBag.TodayAttendance = await _attendanceService.GetTodayAttendanceAsync(targetEmpId.Value);
         }
 
+        var createModes = IsEmployeeRole && targetEmpId.HasValue
+            ? await OrganizationAttendancePolicyHelper.GetModesForEmployeeAsync(_db, targetEmpId.Value)
+            : await OrganizationAttendancePolicyHelper.GetModesForOrgAsync(_db, CurrentHrUserId > 0 ? CurrentHrUserId : CurrentActorUserId);
+        ViewBag.AllowEmployeeWebPunch = createModes.AllowWebPunch;
+        ViewBag.AllowEmployeeBiometric = createModes.AllowBiometric;
+        ViewBag.AllowEmployeeDesktop = createModes.AllowDesktop;
+
         if (IsEmployeeRole && !targetEmpId.HasValue)
         {
             ViewBag.RecentLogs = new List<Attendance>();
@@ -755,6 +852,19 @@ public class AttendanceController : Controller
 
         // Upsert: If attendance already exists for this employee and date, update it seamlessly
         var existing = await _attendanceService.GetAttendanceByEmployeeAndDateAsync(attendance.EmployeeId, attendance.AttendanceDate);
+        if (existing == null && IsEmployeeRole)
+        {
+            var empModes = await OrganizationAttendancePolicyHelper.GetModesForEmployeeAsync(_db, attendance.EmployeeId);
+            if (!empModes.AllowWebPunch)
+            {
+                ModelState.AddModelError(string.Empty, "Web Portal Punch In/Out is currently disabled by Admin/HR.");
+                await LoadEmployeesAsync();
+                ViewBag.AllowEmployeeWebPunch = false;
+                ViewBag.AllowEmployeeBiometric = empModes.AllowBiometric;
+                ViewBag.AllowEmployeeDesktop = empModes.AllowDesktop;
+                return View(attendance);
+            }
+        }
         if (existing != null)
         {
             if (IsEmployeeRole)
@@ -1052,6 +1162,22 @@ public class AttendanceController : Controller
         return await GetMyEmployeeIdAsync();
     }
 
+    private async Task<IActionResult?> GuardEmployeeWebPunchAsync(int targetEmpId)
+    {
+        if (!IsEmployeeRole) return null;
+
+        var modes = await OrganizationAttendancePolicyHelper.GetModesForEmployeeAsync(_db, targetEmpId);
+        if (modes.AllowWebPunch) return null;
+
+        const string disabledMsg = "Web Portal Punch In/Out is currently disabled by Admin/HR.";
+        if (IsAjaxRequest())
+        {
+            return Json(new { success = false, message = disabledMsg, allowWebPunch = false });
+        }
+        TempData["Error"] = disabledMsg;
+        return RedirectToAction("Index", "Dashboard");
+    }
+
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> PunchIn(string? remarks, int? employeeId, string? clientTime = null)
@@ -1066,6 +1192,11 @@ public class AttendanceController : Controller
             }
             TempData["Error"] = "Employee profile not found for your account. Please contact HR.";
             return RedirectToAction("Index", "Dashboard");
+        }
+
+        if (await GuardEmployeeWebPunchAsync(targetEmpId.Value) is { } blocked)
+        {
+            return blocked;
         }
 
         // Always enforce authoritative server time for web portal punches (never trust browser-supplied clientTime)
@@ -1118,6 +1249,11 @@ public class AttendanceController : Controller
             return RedirectToAction("Index", "Dashboard");
         }
 
+        if (await GuardEmployeeWebPunchAsync(targetEmpId.Value) is { } blocked)
+        {
+            return blocked;
+        }
+
         var result = await _attendanceService.ToggleBreakAsync(targetEmpId.Value);
         var att = result.Data;
         int workedSeconds = att != null ? ComputeWorkedSeconds(att) : 0;
@@ -1161,6 +1297,11 @@ public class AttendanceController : Controller
             }
             TempData["Error"] = "Employee profile not found for your account. Please contact HR.";
             return RedirectToAction("Index", "Dashboard");
+        }
+
+        if (await GuardEmployeeWebPunchAsync(targetEmpId.Value) is { } blocked)
+        {
+            return blocked;
         }
 
         // Always enforce authoritative server time for web portal punches (never trust browser-supplied clientTime)
@@ -1282,10 +1423,21 @@ public class AttendanceController : Controller
             return Json(new { found = false });
         }
 
+        var modes = await OrganizationAttendancePolicyHelper.GetModesForEmployeeAsync(_db, myId.Value);
         var att = await _attendanceService.GetTodayAttendanceAsync(myId.Value);
         if (att == null)
         {
-            return Json(new { found = true, isPunchedIn = false, isPunchedOut = false, isOnBreak = false, status = "Not Marked" });
+            return Json(new
+            {
+                found = true,
+                isPunchedIn = false,
+                isPunchedOut = false,
+                isOnBreak = false,
+                status = "Not Marked",
+                allowWebPunch = IsEmployeeRole ? modes.AllowWebPunch : true,
+                allowBiometric = modes.AllowBiometric,
+                allowDesktop = modes.AllowDesktop
+            });
         }
 
         string? duration = null;
@@ -1317,7 +1469,10 @@ public class AttendanceController : Controller
             checkOutRaw = att.CheckOut?.ToString(@"hh\:mm\:ss"),
             status = att.Status,
             duration = duration,
-            remarks = att.Remarks
+            remarks = att.Remarks,
+            allowWebPunch = IsEmployeeRole ? modes.AllowWebPunch : true,
+            allowBiometric = modes.AllowBiometric,
+            allowDesktop = modes.AllowDesktop
         });
     }
 

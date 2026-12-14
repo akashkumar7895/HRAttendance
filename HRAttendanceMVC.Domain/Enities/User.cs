@@ -40,6 +40,12 @@ namespace HRAttendanceMVC.Domain.Entities
 
         public DateTime? LockoutEndUtc { get; set; }
 
+        public bool AllowEmployeeBiometric { get; set; } = true;
+
+        public bool AllowEmployeeWebPunch { get; set; } = true;
+
+        public bool AllowEmployeeDesktop { get; set; } = true;
+
         [MaxLength(64)]
         public string SecurityStamp { get; set; } = Guid.NewGuid().ToString("N");
 

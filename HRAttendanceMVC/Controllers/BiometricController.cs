@@ -3,9 +3,12 @@ using System.Text;
 using System.Text.Json;
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Domain.Helpers;
+using HRAttendanceMVC.Helpers;
+using HRAttendanceMVC.Infrastructure.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace HRAttendanceMVC.Controllers;
@@ -19,19 +22,22 @@ public class BiometricController : ControllerBase
     private readonly IConfiguration _configuration;
     private readonly IMemoryCache _memoryCache;
     private readonly ILogger<BiometricController> _logger;
+    private readonly AppDbContext? _db;
 
     public BiometricController(
         IAttendanceService attendanceService,
         IAuditLogService auditLogService,
         IConfiguration configuration,
         IMemoryCache memoryCache,
-        ILogger<BiometricController> logger)
+        ILogger<BiometricController> logger,
+        AppDbContext? db = null)
     {
         _attendanceService = attendanceService;
         _auditLogService = auditLogService;
         _configuration = configuration;
         _memoryCache = memoryCache;
         _logger = logger;
+        _db = db;
     }
 
     /// <summary>
@@ -148,6 +154,28 @@ public class BiometricController : ControllerBase
                 return Conflict(new { success = false, message = "Duplicate biometric punch rejected (replay protection)." });
             }
             _memoryCache.Set(replayKey, true, TimeSpan.FromSeconds(Math.Max(30, replaySeconds)));
+
+            if (_db != null)
+            {
+                var checkCode = userId.Trim();
+                var strippedCode = checkCode.TrimStart('0');
+                var empHrId = await _db.Employees.AsNoTracking()
+                    .Where(e => e.IsActive
+                        && (!tenantHrUserId.HasValue || e.HrUserId == tenantHrUserId.Value)
+                        && (e.EmployeeCode == checkCode || e.EmployeeCode == strippedCode))
+                    .Select(e => (int?)e.HrUserId)
+                    .FirstOrDefaultAsync();
+
+                var policyHrId = empHrId ?? tenantHrUserId;
+                if (policyHrId.HasValue && policyHrId.Value > 0)
+                {
+                    var modes = await OrganizationAttendancePolicyHelper.GetModesForOrgAsync(_db, policyHrId.Value);
+                    if (!modes.AllowBiometric)
+                    {
+                        return StatusCode(403, new { success = false, message = "Biometric attendance is currently disabled by Admin/HR." });
+                    }
+                }
+            }
 
             var result = await _attendanceService.RecordBiometricPunchAsync(userId, punchTime, punchType, deviceId, tenantHrUserId);
 

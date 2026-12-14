@@ -38,4 +38,9 @@ public class EmployeeDashboardDto
     public TimeSpan? DesktopClockOut { get; set; }
     public string? DesktopDeviceName { get; set; }
     public DateTime? DesktopLastEventUtc { get; set; }
+
+    // Organization Attendance Mode Toggles (controlled by Admin/HR)
+    public bool AllowEmployeeBiometric { get; set; } = true;
+    public bool AllowEmployeeWebPunch { get; set; } = true;
+    public bool AllowEmployeeDesktop { get; set; } = true;
 }

@@ -17,6 +17,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const btnPunchIn = document.getElementById('btnPunchIn');
     const btnBreakToggle = document.getElementById('btnBreakToggle');
     const btnPunchOut = document.getElementById('btnPunchOut');
+    const webPunchDisabledNotice = document.getElementById('webPunchDisabledNotice');
     const completedBanner = document.getElementById('punchCompletedBanner');
     const statusBadge = document.getElementById('punchStatusBadge');
     const statusText = document.getElementById('punchStatusText');
@@ -31,6 +32,7 @@ document.addEventListener('DOMContentLoaded', function () {
     let isPunchedIn = station.getAttribute('data-punched-in') === 'true';
     let isPunchedOut = station.getAttribute('data-punched-out') === 'true';
     let isOnBreak = station.getAttribute('data-on-break') === 'true';
+    let allowWebPunch = station.getAttribute('data-allow-web-punch') !== 'false';
     let checkInTimeRaw = station.getAttribute('data-checkin-raw') || '';
     let checkOutTimeRaw = station.getAttribute('data-checkout-raw') || '';
     let anchorWorkedSeconds = parseInt(station.getAttribute('data-worked-seconds') || '', 10);
@@ -87,7 +89,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function syncBreakButtonUI() {
         if (!btnBreakToggle) return;
-        btnBreakToggle.style.display = (isPunchedIn && !isPunchedOut) ? 'inline-block' : 'none';
+        btnBreakToggle.style.display = (isPunchedIn && !isPunchedOut && allowWebPunch) ? 'inline-block' : 'none';
         btnBreakToggle.disabled = false;
         if (isOnBreak) {
             btnBreakToggle.classList.remove('btn-warning', 'text-dark');
@@ -186,12 +188,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 const nextIn = Boolean(data.isPunchedIn);
                 const nextOut = Boolean(data.isPunchedOut);
                 const nextBreak = Boolean(data.isOnBreak);
+                const nextAllowWeb = typeof data.allowWebPunch === 'boolean' ? data.allowWebPunch : allowWebPunch;
                 const nextInRaw = data.checkInRaw || '';
                 const nextOutRaw = data.checkOutRaw || '';
 
                 if (nextIn !== isPunchedIn ||
                     nextOut !== isPunchedOut ||
                     nextBreak !== isOnBreak ||
+                    nextAllowWeb !== allowWebPunch ||
                     nextInRaw !== checkInTimeRaw ||
                     nextOutRaw !== checkOutTimeRaw) {
                     window.syncPunchStationFromData(data);
@@ -251,6 +255,9 @@ document.addEventListener('DOMContentLoaded', function () {
             isPunchedIn = Boolean(data.isPunchedIn);
             isPunchedOut = Boolean(data.isPunchedOut);
             isOnBreak = Boolean(data.isOnBreak);
+            if (typeof data.allowWebPunch === 'boolean') {
+                allowWebPunch = data.allowWebPunch;
+            }
             checkInTimeRaw = data.checkInRaw || '';
             checkOutTimeRaw = data.checkOutRaw || '';
             anchorWorkedSeconds = typeof data.workedSeconds === 'number' ? data.workedSeconds : null;
@@ -259,17 +266,21 @@ document.addEventListener('DOMContentLoaded', function () {
             station.setAttribute('data-punched-in', isPunchedIn ? 'true' : 'false');
             station.setAttribute('data-punched-out', isPunchedOut ? 'true' : 'false');
             station.setAttribute('data-on-break', isOnBreak ? 'true' : 'false');
+            station.setAttribute('data-allow-web-punch', allowWebPunch ? 'true' : 'false');
             station.setAttribute('data-checkin-raw', checkInTimeRaw);
             station.setAttribute('data-checkout-raw', checkOutTimeRaw);
 
             if (punchInDisplay) punchInDisplay.textContent = data.checkInDisplay || '--:--';
             if (punchOutDisplay) punchOutDisplay.textContent = data.checkOutDisplay || '--:--';
 
-            if (btnPunchIn) btnPunchIn.style.display = isPunchedIn ? 'none' : 'inline-block';
+            if (btnPunchIn) btnPunchIn.style.display = (isPunchedIn || !allowWebPunch) ? 'none' : 'inline-block';
             syncBreakButtonUI();
             if (btnPunchOut) {
-                btnPunchOut.style.display = (isPunchedIn && !isPunchedOut) ? 'inline-block' : 'none';
+                btnPunchOut.style.display = (isPunchedIn && !isPunchedOut && allowWebPunch) ? 'inline-block' : 'none';
                 btnPunchOut.disabled = false;
+            }
+            if (webPunchDisabledNotice) {
+                webPunchDisabledNotice.style.setProperty('display', (!allowWebPunch && !isPunchedOut) ? 'flex' : 'none', 'important');
             }
             if (completedBanner) {
                 completedBanner.style.setProperty('display', isPunchedOut ? 'flex' : 'none', 'important');
@@ -347,11 +358,14 @@ document.addEventListener('DOMContentLoaded', function () {
             if (punchOutDisplay) punchOutDisplay.textContent = '--:--';
 
             if (btnPunchIn) {
-                btnPunchIn.style.display = 'inline-block';
+                btnPunchIn.style.display = allowWebPunch ? 'inline-block' : 'none';
                 btnPunchIn.disabled = false;
             }
             syncBreakButtonUI();
             if (btnPunchOut) btnPunchOut.style.display = 'none';
+            if (webPunchDisabledNotice) {
+                webPunchDisabledNotice.style.setProperty('display', allowWebPunch ? 'none' : 'flex', 'important');
+            }
             if (completedBanner) completedBanner.style.setProperty('display', 'none', 'important');
 
             if (statusBadge) statusBadge.className = 'badge rounded-pill px-3 py-2 fs-7 bg-secondary text-white';

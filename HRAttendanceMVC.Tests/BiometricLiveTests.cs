@@ -744,6 +744,147 @@ public class BiometricLiveTests : IDisposable
     }
 
     [Fact]
+    public async Task AttendanceModeToggles_AdminAndHrCanToggle_WebPunchAndBiometricEnforcementWorks()
+    {
+        var dbName = "ModeToggles_" + Guid.NewGuid().ToString("N");
+        using var sp = BuildTestServices(dbName);
+
+        int adminId, hrId, empId;
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var admin = TestDbFactory.CreateUser("admin.modes@test.local", DomainStatusNames.RoleAdmin);
+            db.Users.Add(admin);
+            await db.SaveChangesAsync();
+            adminId = admin.Id;
+
+            var hr = TestDbFactory.CreateUser("hr.modes@test.local", DomainStatusNames.RoleHR);
+            hr.OrganizationAdminId = adminId;
+            hr.CreatedByUserId = adminId;
+            db.Users.Add(hr);
+            await db.SaveChangesAsync();
+            hrId = hr.Id;
+
+            var emp = new Employee
+            {
+                EmployeeCode = "401",
+                FirstName = "Neha",
+                LastName = "Singh",
+                Email = "neha@test.local",
+                Department = "Sales",
+                Designation = "Exec",
+                JoiningDate = new DateTime(2026, 1, 1),
+                HrUserId = adminId,
+                IsActive = true
+            };
+            db.Employees.Add(emp);
+            await db.SaveChangesAsync();
+            empId = emp.Id;
+        }
+
+        // Verify [Authorize(Roles = "Admin,HR")] protects ToggleEmployeeAttendanceMode
+        var toggleMethod = typeof(AttendanceController).GetMethod(nameof(AttendanceController.ToggleEmployeeAttendanceMode));
+        var toggleAuth = toggleMethod?.GetCustomAttribute<AuthorizeAttribute>();
+        Assert.NotNull(toggleAuth);
+        Assert.Equal("Admin,HR", toggleAuth!.Roles);
+
+        var fixedTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 14, 5, 0, 0, TimeSpan.Zero)); // 10:30 IST
+        var env = new StubWebHostEnvironment { ContentRootPath = _tempRoot };
+        var bioSvc = new BiometricLiveService(env, NullLogger<BiometricLiveService>.Instance, fixedTime);
+
+        await bioSvc.SaveOrUpdateMachineAsync(adminId, new BiometricMachineRequest
+        {
+            Brand = "Realtime",
+            Model = "RS9W",
+            SerialNo = "SN-TOGGLE-1",
+            Location = "Noida"
+        }, sp);
+
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var uow = new UnitOfWork(db);
+            var ctrl = new AttendanceController(new AttendanceService(uow, fixedTime), new EmployeeService(uow), db, null, fixedTime, null, bioSvc, sp);
+
+            // 1. HR disables Web Portal Punch In/Out and Biometric Machine
+            var hrCtx = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+                {
+                    new Claim(ClaimTypes.NameIdentifier, hrId.ToString()),
+                    new Claim(ClaimTypes.Email, "hr.modes@test.local"),
+                    new Claim(ClaimTypes.Role, DomainStatusNames.RoleHR),
+                    new Claim("OrgId", adminId.ToString())
+                }, "TestAuth"))
+            };
+            hrCtx.Request.Headers["X-Requested-With"] = "XMLHttpRequest";
+            ctrl.ControllerContext = new ControllerContext { HttpContext = hrCtx };
+
+            var webOff = Assert.IsType<JsonResult>(await ctrl.ToggleEmployeeAttendanceMode("web", false));
+            Assert.Contains("\"allowWebPunch\":false", System.Text.Json.JsonSerializer.Serialize(webOff.Value));
+
+            var bioOff = Assert.IsType<JsonResult>(await ctrl.ToggleEmployeeAttendanceMode("biometric", false));
+            Assert.Contains("\"allowBiometric\":false", System.Text.Json.JsonSerializer.Serialize(bioOff.Value));
+
+            // 2. Employee is blocked from Web Portal PunchIn while Web Punch is disabled
+            var empCtx = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+                {
+                    new Claim(ClaimTypes.NameIdentifier, "901"),
+                    new Claim(ClaimTypes.Email, "neha@test.local"),
+                    new Claim(ClaimTypes.Role, DomainStatusNames.RoleEmployee),
+                    new Claim("OrgId", adminId.ToString())
+                }, "TestAuth"))
+            };
+            empCtx.Request.Headers["X-Requested-With"] = "XMLHttpRequest";
+            ctrl.ControllerContext = new ControllerContext { HttpContext = empCtx };
+
+            var punchRes = Assert.IsType<JsonResult>(await ctrl.PunchIn("Office", null));
+            var punchJson = System.Text.Json.JsonSerializer.Serialize(punchRes.Value);
+            Assert.Contains("\"success\":false", punchJson);
+            Assert.Contains("disabled by Admin/HR", punchJson);
+
+            var statusRes = Assert.IsType<JsonResult>(await ctrl.TodayPunchStatus());
+            Assert.Contains("\"allowWebPunch\":false", System.Text.Json.JsonSerializer.Serialize(statusRes.Value));
+
+            // 3. Biometric punches do NOT sync into SQL Attendances while Biometric toggle is OFF
+            await bioSvc.SaveIncomingPunchesAsync(adminId, new List<BiometricIncomingPunch>
+            {
+                new() { UserId = "401", PunchTime = "2026-12-14 09:30:00", Inout = "IN", SerialNo = "SN-TOGGLE-1" }
+            }, "SN-TOGGLE-1", "", "192.168.1.5", sp);
+
+            Assert.Null(await db.Attendances.FirstOrDefaultAsync(a => a.EmployeeId == empId && a.AttendanceDate == new DateTime(2026, 12, 14)));
+
+            // 4. Admin turns both toggles back ON -> Biometric syncs and Employee Web Punch works
+            var adminCtx = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+                {
+                    new Claim(ClaimTypes.NameIdentifier, adminId.ToString()),
+                    new Claim(ClaimTypes.Email, "admin.modes@test.local"),
+                    new Claim(ClaimTypes.Role, DomainStatusNames.RoleAdmin),
+                    new Claim("OrgId", adminId.ToString())
+                }, "TestAuth"))
+            };
+            adminCtx.Request.Headers["X-Requested-With"] = "XMLHttpRequest";
+            ctrl.ControllerContext = new ControllerContext { HttpContext = adminCtx };
+
+            await ctrl.ToggleEmployeeAttendanceMode("biometric", true);
+            await ctrl.ToggleEmployeeAttendanceMode("web", true);
+
+            await bioSvc.SyncOrgPendingToAttendanceDbAsync(adminId, sp);
+            var syncedAtt = await db.Attendances.FirstOrDefaultAsync(a => a.EmployeeId == empId && a.AttendanceDate == new DateTime(2026, 12, 14));
+            Assert.NotNull(syncedAtt);
+            Assert.Equal(new TimeSpan(9, 30, 0), syncedAtt!.CheckIn);
+
+            ctrl.ControllerContext = new ControllerContext { HttpContext = empCtx };
+            var statusAfter = Assert.IsType<JsonResult>(await ctrl.TodayPunchStatus());
+            Assert.Contains("\"allowWebPunch\":true", System.Text.Json.JsonSerializer.Serialize(statusAfter.Value));
+        }
+    }
+
+    [Fact]
     public void AppDbContext_SqlServerModel_HasNoPendingModelChanges()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()

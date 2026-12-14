@@ -21,6 +21,7 @@
     var recentLogs = ViewBag.RecentLogs as IEnumerable<Attendance> ?? Enumerable.Empty<Attendance>();
     var bioLogs = recentLogs.Where(x => x.PunchSource == "Biometric Machine" || x.CheckInSource == "Biometric Machine" || x.CheckOutSource == "Biometric Machine").ToList();
     var webLogs = recentLogs.Where(x => x.PunchSource == "Web Portal" || x.CheckInSource == "Web Portal" || x.CheckOutSource == "Web Portal" || string.IsNullOrEmpty(x.PunchSource)).ToList();
+    bool allowWebPunchForUser = !isEmployee || (ViewBag.AllowEmployeeWebPunch is bool awp ? awp : true);
 }
 
 <div class="container py-3" style="max-width: 1000px;">
@@ -50,6 +51,7 @@
              data-punched-in="@(isPunchedIn ? "true" : "false")" 
              data-punched-out="@(isPunchedOut ? "true" : "false")" 
              data-on-break="@(isOnBreak ? "true" : "false")"
+             data-allow-web-punch="@(allowWebPunchForUser ? "true" : "false")"
              data-checkin-raw="@(Model.CheckIn?.ToString(@"hh\:mm\:ss") ?? "")" 
              data-checkout-raw="@(Model.CheckOut?.ToString(@"hh\:mm\:ss") ?? "")"
              data-break-start-raw="@(Model.BreakStartTime?.ToString(@"hh\:mm\:ss") ?? "")"
@@ -140,14 +142,14 @@
                         <button type="button" 
                                 id="btnPunchIn" 
                                 class="btn btn-punch-in btn-sm fw-bold px-3 py-2"
-                                style="@(isPunchedIn ? "display:none;" : "")">
+                                style="@(isPunchedIn || !allowWebPunchForUser ? "display:none;" : "")">
                             <i class="fa-solid fa-fingerprint me-1"></i> 1-Click Punch In
                         </button>
 
                         <button type="button"
                                 id="btnBreakToggle"
                                 class="btn @(isOnBreak ? "btn-success" : "btn-warning text-dark") btn-sm fw-bold px-3 py-2"
-                                style="@(!isPunchedIn || isPunchedOut ? "display:none;" : "")">
+                                style="@(!isPunchedIn || isPunchedOut || !allowWebPunchForUser ? "display:none;" : "")">
                             <i class="fa-solid @(isOnBreak ? "fa-play" : "fa-mug-hot") me-1"></i>
                             @(isOnBreak ? "Resume Work (End Break)" : "Take Break")
                         </button>
@@ -155,9 +157,16 @@
                         <button type="button" 
                                 id="btnPunchOut" 
                                 class="btn btn-punch-out btn-sm fw-bold px-3 py-2"
-                                style="@(!isPunchedIn || isPunchedOut ? "display:none;" : "")">
+                                style="@(!isPunchedIn || isPunchedOut || !allowWebPunchForUser ? "display:none;" : "")">
                             <i class="fa-solid fa-right-from-bracket me-1"></i> Punch Out &amp; Finish
                         </button>
+
+                        <div id="webPunchDisabledNotice"
+                             class="alert alert-warning d-flex align-items-center mb-0 py-1 px-3 small rounded-3"
+                             style="@(allowWebPunchForUser || isPunchedOut ? "display:none !important;" : "")">
+                            <i class="fa-solid fa-lock text-warning-emphasis me-2"></i>
+                            <span><strong>Web Portal Punch Disabled</strong> by Admin/HR.</span>
+                        </div>
 
                         <div id="punchCompletedBanner" 
                              class="alert alert-success d-flex align-items-center mb-0 py-1 px-3 small rounded-3"
@@ -295,7 +304,7 @@
 
             <!-- Submit Button Area -->
             <div class="d-flex align-items-center gap-2 pt-2 border-top">
-                <button type="submit" id="btnSaveAttendance" class="btn btn-purple px-4 py-2 fw-bold shadow-sm" disabled="@(isEmployee && isExisting && !Model.AllowEmployeeEdit ? "disabled" : null)">
+                <button type="submit" id="btnSaveAttendance" class="btn btn-purple px-4 py-2 fw-bold shadow-sm" disabled="@(isEmployee && ((isExisting && !Model.AllowEmployeeEdit) || (!isExisting && !allowWebPunchForUser)) ? "disabled" : null)">
                     <i class="fa-solid fa-floppy-disk me-1"></i> Save Attendance
                 </button>
                 <a class="btn btn-outline-secondary px-3 py-2" asp-action="Index">

@@ -1,5 +1,6 @@
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Domain.Helpers;
+using HRAttendanceMVC.Helpers;
 using HRAttendanceMVC.Infrastructure.Data;
 using HRAttendanceMVC.Services.Biometric;
 using Microsoft.AspNetCore.Mvc;
@@ -36,6 +37,13 @@ public class DashboardController : Controller
         if (dto == null || !dto.IsFound || dto.Employee == null || _db == null) return;
         try
         {
+            var modes = await OrganizationAttendancePolicyHelper.GetModesForEmployeeAsync(_db, dto.Employee.Id);
+            dto.AllowEmployeeBiometric = modes.AllowBiometric;
+            dto.AllowEmployeeWebPunch = modes.AllowWebPunch;
+            dto.AllowEmployeeDesktop = modes.AllowDesktop;
+
+            if (!modes.AllowDesktop) return;
+
             var today = TimeHelper.Today;
             var dLog = await _db.DesktopWorkLogs
                 .AsNoTracking()

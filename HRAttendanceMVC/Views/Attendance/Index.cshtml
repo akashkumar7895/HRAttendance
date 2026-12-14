@@ -45,6 +45,9 @@
         defaultFromDate = minCompanyDate;
     }
     DateTime defaultToDate = istToday < minCompanyDate ? minCompanyDate : istToday;
+    bool allowBioMode = ViewBag.AllowEmployeeBiometric is bool abm ? abm : true;
+    bool allowWebMode = ViewBag.AllowEmployeeWebPunch is bool awm ? awm : true;
+    bool allowDesktopMode = ViewBag.AllowEmployeeDesktop is bool adm ? adm : true;
 }
 
 <div class="container-fluid px-0">
@@ -257,6 +260,56 @@
             </form>
         </div>
     </div>
+
+    <!-- Employee Attendance Mode Controls (Admin / HR) -->
+    @if (isHrOrAdmin)
+    {
+        <div class="card border-0 shadow-sm mb-3" id="attendanceModeControlCard">
+            <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-3">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="fa-solid fa-sliders text-primary"></i>
+                    <div>
+                        <span class="fw-bold text-dark small d-block">Employee Attendance Mode Controls</span>
+                        <span class="text-muted" style="font-size: 11px;">Allow or restrict which punch channels employees can use</span>
+                    </div>
+                </div>
+                <form id="attendanceModeTokenForm" class="d-none">@Html.AntiForgeryToken()</form>
+                <div class="d-flex flex-wrap align-items-center gap-3">
+                    <div class="form-check form-switch mb-0 d-flex align-items-center gap-2">
+                        <input class="form-check-input attendance-mode-toggle" type="checkbox" role="switch"
+                               id="toggleBiometricMode" data-mode="biometric" @(allowBioMode ? "checked" : null) style="cursor:pointer;" />
+                        <label class="form-check-label small fw-semibold" for="toggleBiometricMode" style="cursor:pointer;">
+                            <i class="fa-solid fa-fingerprint text-primary me-1"></i>Biometric Machine
+                            <span class="badge @(allowBioMode ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary") ms-1" id="badgeBiometricMode">
+                                @(allowBioMode ? "Allowed" : "Disabled")
+                            </span>
+                        </label>
+                    </div>
+                    <div class="form-check form-switch mb-0 d-flex align-items-center gap-2">
+                        <input class="form-check-input attendance-mode-toggle" type="checkbox" role="switch"
+                               id="toggleWebPunchMode" data-mode="web" @(allowWebMode ? "checked" : null) style="cursor:pointer;" />
+                        <label class="form-check-label small fw-semibold" for="toggleWebPunchMode" style="cursor:pointer;">
+                            <i class="fa-solid fa-globe text-purple me-1"></i>Web Portal Punch In/Out
+                            <span class="badge @(allowWebMode ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary") ms-1" id="badgeWebPunchMode">
+                                @(allowWebMode ? "Allowed" : "Disabled")
+                            </span>
+                        </label>
+                    </div>
+                    <div class="form-check form-switch mb-0 d-flex align-items-center gap-2">
+                        <input class="form-check-input attendance-mode-toggle" type="checkbox" role="switch"
+                               id="toggleDesktopMode" data-mode="desktop" @(allowDesktopMode ? "checked" : null) style="cursor:pointer;" />
+                        <label class="form-check-label small fw-semibold" for="toggleDesktopMode" style="cursor:pointer;">
+                            <i class="fa-solid fa-desktop text-dark me-1"></i>Desktop App
+                            <span class="badge @(allowDesktopMode ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary") ms-1" id="badgeDesktopMode">
+                                @(allowDesktopMode ? "Allowed" : "Disabled")
+                            </span>
+                        </label>
+                    </div>
+                    <span id="modeToggleFeedback" class="small fw-semibold text-success d-none"></span>
+                </div>
+            </div>
+        </div>
+    }
 
     <!-- Attendance Table -->
     <div class="card border-0 shadow-sm">
@@ -738,6 +791,76 @@
                     }
                 });
             }
+
+            // Admin / HR Employee Attendance Mode Toggle Switches
+            const modeToggles = document.querySelectorAll('.attendance-mode-toggle');
+            const modeTokenInput = document.querySelector('#attendanceModeTokenForm input[name="__RequestVerificationToken"]');
+            const modeFeedback = document.getElementById('modeToggleFeedback');
+            const badgeMap = {
+                biometric: document.getElementById('badgeBiometricMode'),
+                web: document.getElementById('badgeWebPunchMode'),
+                desktop: document.getElementById('badgeDesktopMode')
+            };
+
+            function updateModeBadge(badgeEl, isAllowed) {
+                if (!badgeEl) return;
+                badgeEl.textContent = isAllowed ? 'Allowed' : 'Disabled';
+                badgeEl.className = 'badge ms-1 ' + (isAllowed ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary');
+            }
+
+            modeToggles.forEach(function (toggle) {
+                toggle.addEventListener('change', async function () {
+                    const mode = this.getAttribute('data-mode');
+                    const enabled = this.checked;
+                    this.disabled = true;
+
+                    try {
+                        const fd = new URLSearchParams();
+                        fd.append('__RequestVerificationToken', modeTokenInput ? modeTokenInput.value : '');
+                        fd.append('mode', mode);
+                        fd.append('enabled', enabled ? 'true' : 'false');
+
+                        const res = await fetch('/Attendance/ToggleEmployeeAttendanceMode', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/x-www-form-urlencoded',
+                                'X-Requested-With': 'XMLHttpRequest'
+                            },
+                            body: fd.toString()
+                        });
+
+                        const data = await res.json();
+                        if (data && data.success) {
+                            updateModeBadge(badgeMap.biometric, Boolean(data.allowBiometric));
+                            updateModeBadge(badgeMap.web, Boolean(data.allowWebPunch));
+                            updateModeBadge(badgeMap.desktop, Boolean(data.allowDesktop));
+
+                            if (modeFeedback) {
+                                modeFeedback.textContent = data.message || 'Saved';
+                                modeFeedback.className = 'small fw-semibold text-success';
+                                clearTimeout(modeFeedback._timer);
+                                modeFeedback._timer = setTimeout(function () {
+                                    modeFeedback.classList.add('d-none');
+                                }, 3000);
+                            }
+                        } else {
+                            this.checked = !enabled;
+                            if (modeFeedback) {
+                                modeFeedback.textContent = (data && data.message) || 'Update failed';
+                                modeFeedback.className = 'small fw-semibold text-danger';
+                            }
+                        }
+                    } catch {
+                        this.checked = !enabled;
+                        if (modeFeedback) {
+                            modeFeedback.textContent = 'Network error updating setting';
+                            modeFeedback.className = 'small fw-semibold text-danger';
+                        }
+                    } finally {
+                        this.disabled = false;
+                    }
+                });
+            });
         });
     </script>
 }

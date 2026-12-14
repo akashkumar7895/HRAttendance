@@ -220,11 +220,12 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
     ============================================================== -->
     @{
         var empDto = ViewBag.EmployeeData as HRAttendanceMVC.Application.DTOs.EmployeeDashboardDto;
+        bool allowWebPunchForUser = !User.IsInRole("Employee") || (empDto?.AllowEmployeeWebPunch ?? true);
     }
 
     @if ((User.IsInRole("Employee") || User.IsInRole("HR")) && empDto != null && empDto.IsFound)
     {
-        <section class="punch-widget-section mb-4" id="punchWidgetStation" data-punched-in="@(empDto.IsPunchedIn ? "true" : "false")" data-punched-out="@(empDto.IsPunchedOut ? "true" : "false")" data-on-break="@(empDto.IsOnBreak ? "true" : "false")" data-checkin-raw="@(empDto.TodayCheckInTime?.ToString(@"hh\:mm\:ss") ?? "")" data-checkout-raw="@(empDto.TodayCheckOutTime?.ToString(@"hh\:mm\:ss") ?? "")" data-break-start-raw="@(empDto.BreakStartTime?.ToString(@"hh\:mm\:ss") ?? "")" data-total-break-seconds="@empDto.TotalBreakSeconds" data-worked-seconds="@empDto.WorkedSeconds">
+        <section class="punch-widget-section mb-4" id="punchWidgetStation" data-punched-in="@(empDto.IsPunchedIn ? "true" : "false")" data-punched-out="@(empDto.IsPunchedOut ? "true" : "false")" data-on-break="@(empDto.IsOnBreak ? "true" : "false")" data-allow-web-punch="@(allowWebPunchForUser ? "true" : "false")" data-checkin-raw="@(empDto.TodayCheckInTime?.ToString(@"hh\:mm\:ss") ?? "")" data-checkout-raw="@(empDto.TodayCheckOutTime?.ToString(@"hh\:mm\:ss") ?? "")" data-break-start-raw="@(empDto.BreakStartTime?.ToString(@"hh\:mm\:ss") ?? "")" data-total-break-seconds="@empDto.TotalBreakSeconds" data-worked-seconds="@empDto.WorkedSeconds">
             <div class="punch-card shadow-sm border-0">
                 <div class="punch-card-header d-flex flex-wrap justify-content-between align-items-center gap-3">
                     <div class="d-flex align-items-center gap-3">
@@ -371,7 +372,7 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                                         <button type="button" 
                                                 id="btnPunchIn" 
                                                 class="btn btn-punch-in btn-lg fw-bold shadow-sm"
-                                                style="@(empDto.IsPunchedIn ? "display:none;" : "")">
+                                                style="@(empDto.IsPunchedIn || !allowWebPunchForUser ? "display:none;" : "")">
                                             <i class="fa-solid fa-fingerprint fs-4 me-2"></i> 1-Click Punch In
                                         </button>
 
@@ -379,7 +380,7 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                                         <button type="button"
                                                 id="btnBreakToggle"
                                                 class="btn @(empDto.IsOnBreak ? "btn-success" : "btn-warning text-dark") btn-lg fw-bold shadow-sm"
-                                                style="@(!empDto.IsPunchedIn || empDto.IsPunchedOut ? "display:none;" : "")">
+                                                style="@(!empDto.IsPunchedIn || empDto.IsPunchedOut || !allowWebPunchForUser ? "display:none;" : "")">
                                             <i class="fa-solid @(empDto.IsOnBreak ? "fa-play" : "fa-mug-hot") fs-5 me-2"></i>
                                             @(empDto.IsOnBreak ? "Resume Work (End Break)" : "Take Break")
                                         </button>
@@ -388,9 +389,20 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                                         <button type="button" 
                                                 id="btnPunchOut" 
                                                 class="btn btn-punch-out btn-lg fw-bold shadow-sm"
-                                                style="@(!empDto.IsPunchedIn || empDto.IsPunchedOut ? "display:none;" : "")">
+                                                style="@(!empDto.IsPunchedIn || empDto.IsPunchedOut || !allowWebPunchForUser ? "display:none;" : "")">
                                             <i class="fa-solid fa-right-from-bracket fs-4 me-2"></i> Punch Out &amp; Finish
                                         </button>
+
+                                        <!-- Web Punch Disabled Notice -->
+                                        <div id="webPunchDisabledNotice"
+                                             class="alert alert-warning d-flex align-items-center mb-0 py-2 px-3 small rounded-3"
+                                             style="@(allowWebPunchForUser || empDto.IsPunchedOut ? "display:none !important;" : "")">
+                                            <i class="fa-solid fa-lock fs-5 text-warning-emphasis me-2"></i>
+                                            <div>
+                                                <strong>Web Portal Punch Disabled</strong><br />
+                                                Admin/HR has restricted Web Portal punch in/out. Use Biometric Machine / Desktop App if enabled.
+                                            </div>
+                                        </div>
 
                                         <!-- Shift Finished Alert -->
                                         <div id="punchCompletedBanner" 

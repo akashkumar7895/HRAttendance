@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Domain.Enums;
 using HRAttendanceMVC.Domain.Helpers;
+using HRAttendanceMVC.Helpers;
 using HRAttendanceMVC.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -724,6 +725,12 @@ public sealed class BiometricLiveService
             using var scope = serviceProvider.CreateScope();
             var db = scope.ServiceProvider.GetService<AppDbContext>();
             if (db == null) return 0;
+
+            var orgModes = await OrganizationAttendancePolicyHelper.GetModesForOrgAsync(db, orgId);
+            if (!orgModes.AllowBiometric)
+            {
+                return 0;
+            }
 
             var allowedHrIds = await GetOrgHrIdsAsync(db, orgId);
             var employees = await db.Employees.AsNoTracking()
@@ -2721,6 +2728,9 @@ public sealed class BiometricLiveService
 
             foreach (var orgId in GetAllConfiguredOrgIds())
             {
+                var orgModes = await OrganizationAttendancePolicyHelper.GetModesForOrgAsync(db, orgId, ct);
+                if (!orgModes.AllowBiometric) continue;
+
                 var allowedHrIds = await GetOrgHrIdsAsync(db, orgId);
                 var orgEmps = activeEmployees.Where(e => allowedHrIds.Contains(e.HrUserId)).ToList();
                 if (orgEmps.Count == 0) continue;
@@ -2758,20 +2768,28 @@ public sealed class BiometricLiveService
                 }
             }
 
+            var modesByHrId = new Dictionary<int, OrgAttendanceModes>();
             int updated = 0;
             foreach (var att in openAttendances)
             {
+                var hrId = att.Employee?.HrUserId ?? 0;
+                if (!modesByHrId.TryGetValue(hrId, out var empModes))
+                {
+                    empModes = await OrganizationAttendancePolicyHelper.GetModesForOrgAsync(db, hrId, ct);
+                    modesByHrId[hrId] = empModes;
+                }
+
                 var key = (att.EmployeeId, att.AttendanceDate.Date);
                 TimeSpan? bestOut = null;
                 string? outSource = null;
 
-                if (bioLastTimeByKey.TryGetValue(key, out var bioTime) && bioTime > att.CheckIn!.Value)
+                if (empModes.AllowBiometric && bioLastTimeByKey.TryGetValue(key, out var bioTime) && bioTime > att.CheckIn!.Value)
                 {
                     bestOut = bioTime;
                     outSource = DomainStatusNames.SourceBiometric;
                 }
 
-                if (desktopLogsByKey.TryGetValue(key, out var dLog))
+                if (empModes.AllowDesktop && desktopLogsByKey.TryGetValue(key, out var dLog))
                 {
                     var desktopCandidate = dLog.ClockOutTime ?? dLog.LastActivityTime;
                     if (desktopCandidate.HasValue

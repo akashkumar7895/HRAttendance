@@ -7,6 +7,7 @@
     int breakCount = rows.Count(r => r.DesktopState == "OnBreak");
     int idleCount = rows.Count(r => r.DesktopState == "Idle");
     int trackedCount = rows.Count(r => r.HasDesktopLog);
+    bool allowDesktop = ViewBag.AllowEmployeeDesktop is bool ad ? ad : true;
 
     string FormatSecs(int totalSeconds)
     {
@@ -36,6 +37,13 @@
     </div>
 
     <!-- Summary Cards -->
+    @if (!allowDesktop)
+    {
+        <div class="alert alert-warning d-flex align-items-center justify-content-between py-2 mb-3">
+            <span><i class="fa-solid fa-lock me-2"></i><strong>Desktop App attendance mode is currently disabled</strong> in Attendance Controls. Desktop checkout sync will not run until enabled.</span>
+            <a asp-action="Index" class="btn btn-sm btn-outline-dark">Manage Controls</a>
+        </div>
+    }
     <div class="row g-3 mb-3">
         <div class="col-6 col-md-3">
             <div class="card border-0 shadow-sm p-3 bg-light">
