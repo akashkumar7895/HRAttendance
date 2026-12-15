@@ -1039,6 +1039,116 @@ public class BiometricLiveTests : IDisposable
     }
 
     [Fact]
+    public async Task BiometricPunch_RequiresMatchingSerialAndName_DoesNotCrossAssignMismatchedEmployee_AndHealsStaleRow()
+    {
+        var dbName = "BioSerialName_" + Guid.NewGuid().ToString("N");
+        using var sp = BuildTestServices(dbName);
+
+        int adminId, anjuId, sarojId;
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var admin = TestDbFactory.CreateUser("admin.sername@test.local", DomainStatusNames.RoleAdmin);
+            db.Users.Add(admin);
+            await db.SaveChangesAsync();
+            adminId = admin.Id;
+
+            // Anju holds serial 00000002 in HR portal, but Saroj is the actual user 2 on the biometric machine
+            var anju = new Employee
+            {
+                EmployeeCode = "EMP-ANJU",
+                EmployeeSerialNumber = "00000002",
+                FirstName = "Anju",
+                LastName = "Monga",
+                Email = "anju@test.local",
+                Department = "Sales",
+                Designation = "Exec",
+                JoiningDate = new DateTime(2026, 1, 1),
+                HrUserId = adminId,
+                IsActive = true
+            };
+            var saroj = new Employee
+            {
+                EmployeeCode = "EMP-SAROJ",
+                EmployeeSerialNumber = "00000002",
+                FirstName = "Saroj",
+                LastName = "Devi",
+                Email = "saroj@test.local",
+                Department = "HR",
+                Designation = "Exec",
+                JoiningDate = new DateTime(2026, 1, 1),
+                HrUserId = adminId,
+                IsActive = true
+            };
+            db.Employees.AddRange(anju, saroj);
+            await db.SaveChangesAsync();
+            anjuId = anju.Id;
+            sarojId = saroj.Id;
+
+            // Stale auto-synced row previously misattributed to Anju
+            db.Attendances.Add(new Attendance
+            {
+                EmployeeId = anjuId,
+                AttendanceDate = new DateTime(2026, 12, 15),
+                Status = DomainStatusNames.AttendancePresent,
+                CheckIn = new TimeSpan(10, 47, 0),
+                CheckInSource = DomainStatusNames.SourceBiometric,
+                PunchSource = DomainStatusNames.SourceBiometric,
+                DeviceId = "Office Bio (SN-SER-1)",
+                Remarks = "Realtime Biometric Punch"
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var nowTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 15, 11, 0, 0, TimeSpan.Zero));
+        var env = new StubWebHostEnvironment { ContentRootPath = _tempRoot };
+        var bioSvc = new BiometricLiveService(env, NullLogger<BiometricLiveService>.Instance, nowTime);
+
+        await bioSvc.SaveOrUpdateMachineAsync(adminId, new BiometricMachineRequest
+        {
+            Brand = "Realtime",
+            Model = "RS9W",
+            SerialNo = "SN-SER-1",
+            Location = "Noida",
+            Name = "Office Bio"
+        }, sp);
+
+        var orgDir = Path.Combine(_tempRoot, "App_Data", "Biometric", $"org_{adminId}");
+        await File.WriteAllTextAsync(
+            Path.Combine(orgDir, "device_users.json"),
+            """
+            [
+              { "userId": "2", "cardNo": "00000002", "name": "Saroj" }
+            ]
+            """);
+
+        await bioSvc.SaveIncomingPunchesAsync(adminId, new List<BiometricIncomingPunch>
+        {
+            new() { UserId = "2", CardNo = "00000002", PunchTime = "2026-12-15 10:47:00", Inout = "IN", SerialNo = "SN-SER-1" }
+        }, "SN-SER-1", "", "192.168.1.50", sp);
+
+        // Also trigger SyncAndGetUnmatchedHistoryAsync as /Attendance page does
+        await bioSvc.SyncAndGetUnmatchedHistoryAsync(adminId, sp, new DateTime(2022, 1, 1), 2026, 12, null);
+
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var anjuAtt = await db.Attendances.FirstOrDefaultAsync(a => a.EmployeeId == anjuId && a.AttendanceDate == new DateTime(2026, 12, 15));
+            var sarojAtt = await db.Attendances.FirstOrDefaultAsync(a => a.EmployeeId == sarojId && a.AttendanceDate == new DateTime(2026, 12, 15));
+
+            Assert.Null(anjuAtt); // Anju was not in office and must NOT receive Saroj's punch
+            Assert.NotNull(sarojAtt);
+            Assert.Equal(new TimeSpan(10, 47, 0), sarojAtt!.CheckIn);
+        }
+
+        // Also check BiometricLive payload punch & employee mapping does not overwrite Saroj with Anju
+        var dash = await bioSvc.BuildDashboardPayloadAsync(adminId, forceSync: false, httpPort: 5000, serviceProvider: sp);
+        var punch = Assert.Single(dash.Punches);
+        Assert.Contains("Saroj", punch.EmpName, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Anju", punch.EmpName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void AppDbContext_SqlServerModel_HasNoPendingModelChanges()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()

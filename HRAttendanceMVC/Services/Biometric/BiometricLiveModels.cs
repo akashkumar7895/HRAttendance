@@ -28,6 +28,7 @@ public sealed class BiometricStoredPunch
     public string MachineId { get; set; } = "";
     public string CardNo { get; set; } = "";
     public string RawUserId { get; set; } = "";
+    public string UserName { get; set; } = "";
     public string PunchTime { get; set; } = "";
     public string Inout { get; set; } = "IN";
     public string SerialNo { get; set; } = "";
@@ -176,6 +177,7 @@ public sealed class BiometricIncomingPunch
 {
     public string UserId { get; set; } = "";
     public string CardNo { get; set; } = "";
+    public string UserName { get; set; } = "";
     public string PunchTime { get; set; } = "";
     public string Inout { get; set; } = "IN";
     public string SerialNo { get; set; } = "";
@@ -216,6 +218,7 @@ public sealed class BiometricBridgePunchDto
 {
     public string UserId { get; set; } = "";
     public string CardNo { get; set; } = "";
+    public string UserName { get; set; } = "";
     public string PunchTime { get; set; } = "";
     public string Inout { get; set; } = "IN";
 }

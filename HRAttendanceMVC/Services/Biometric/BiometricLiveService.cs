@@ -585,6 +585,7 @@ public sealed class BiometricLiveService
                         MachineId = authMachine.Id,
                         CardNo = string.IsNullOrEmpty(cardNo) ? rawUserId : cardNo,
                         RawUserId = string.IsNullOrEmpty(rawUserId) ? cardNo : rawUserId,
+                        UserName = (item.UserName ?? "").Trim(),
                         PunchTime = punchTime,
                         Inout = inout,
                         SerialNo = effectiveSn,
@@ -681,7 +682,7 @@ public sealed class BiometricLiveService
         var deviceUsers = ReadJson(GetDeviceUsersFile(orgId), new List<BiometricDeviceUser>());
         var inputs = punches
             .Where(p => !p.SyncedToAttendance || p.PunchTime.StartsWith(todayStr, StringComparison.Ordinal))
-            .Select(p => (p.CardNo, p.RawUserId, p.PunchTime, p.MachineName, p.SerialNo, Ref: (BiometricStoredPunch?)p))
+            .Select(p => (p.CardNo, p.RawUserId, p.PunchTime, p.MachineName, p.SerialNo, Ref: (BiometricStoredPunch?)p, UserName: (string?)p.UserName))
             .ToList();
 
         return await ReconcileBiometricAttendanceAsync(orgId, inputs, deviceUsers, serviceProvider);
@@ -690,33 +691,36 @@ public sealed class BiometricLiveService
     private async Task SyncMdbPunchesToAttendanceDbAsync(
         int orgId,
         List<BiometricPunchView> mdbPunches,
-        IServiceProvider serviceProvider)
+        IServiceProvider serviceProvider,
+        List<Dictionary<string, string>>? mdbEmployees = null)
     {
         if (mdbPunches.Count == 0) return;
 
         var cutoff = TimeHelper.NowFrom(_timeProvider).Date.AddDays(-7);
         var deviceUsers = ReadJson(GetDeviceUsersFile(orgId), new List<BiometricDeviceUser>());
-        var inputs = new List<(string CardNo, string RawUserId, string PunchTime, string MachineName, string SerialNo, BiometricStoredPunch? Ref)>();
+        var inputs = new List<(string CardNo, string RawUserId, string PunchTime, string MachineName, string SerialNo, BiometricStoredPunch? Ref, string? UserName)>();
 
         foreach (var p in mdbPunches)
         {
             if (DateTime.TryParse(p.PunchTime, out var dt) && dt.Date >= cutoff)
             {
-                inputs.Add((p.CardNo, p.ShortId, p.PunchTime, p.MachineName, p.SerialNo, null));
+                var pName = !IsPlaceholderDeviceName(p.EmpName) ? p.EmpName : null;
+                inputs.Add((p.CardNo, p.ShortId, p.PunchTime, p.MachineName, p.SerialNo, null, pName));
             }
         }
 
         if (inputs.Count > 0)
         {
-            await ReconcileBiometricAttendanceAsync(orgId, inputs, deviceUsers, serviceProvider);
+            await ReconcileBiometricAttendanceAsync(orgId, inputs, deviceUsers, serviceProvider, mdbEmployees);
         }
     }
 
     private async Task<int> ReconcileBiometricAttendanceAsync(
         int orgId,
-        List<(string CardNo, string RawUserId, string PunchTime, string MachineName, string SerialNo, BiometricStoredPunch? Ref)> punches,
+        List<(string CardNo, string RawUserId, string PunchTime, string MachineName, string SerialNo, BiometricStoredPunch? Ref, string? UserName)> punches,
         List<BiometricDeviceUser> deviceUsers,
-        IServiceProvider serviceProvider)
+        IServiceProvider serviceProvider,
+        List<Dictionary<string, string>>? mdbEmployees = null)
     {
         if (punches.Count == 0) return 0;
 
@@ -742,9 +746,14 @@ public sealed class BiometricLiveService
             var shiftEndTime = AutoCheckOutCutoffIst;
 
             var now = TimeHelper.NowFrom(_timeProvider);
-            var deviceUserNameByKey = BuildDeviceUserNameLookup(deviceUsers);
+            if (mdbEmployees == null && _mdbCache.TryGetValue(orgId, out var cachedMdb) && cachedMdb.Ok)
+            {
+                mdbEmployees = cachedMdb.Employees;
+            }
+            var deviceUserNameByKey = BuildDeviceUserNameLookup(deviceUsers, mdbEmployees);
 
             var parsedItems = new List<(HRAttendanceMVC.Domain.Enities.Employee Emp, DateTime PunchDt, string DeviceLabel, BiometricStoredPunch? Ref)>();
+            var rejectedSerialMismatches = new List<(List<string> Candidates, DateTime PunchDt, string DeviceName)>();
             foreach (var p in punches)
             {
                 if (!DateTime.TryParseExact(p.PunchTime, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var punchDt)
@@ -753,8 +762,21 @@ public sealed class BiometricLiveService
                     continue;
                 }
 
-                var emp = MatchEmployee(employees, p.CardNo, p.RawUserId, deviceUserNameByKey);
-                if (emp == null) continue;
+                var devName = ResolveDeviceUserName(p.CardNo, p.RawUserId, deviceUserNameByKey, p.UserName);
+                if (!string.IsNullOrEmpty(devName))
+                {
+                    var cands = BuildPunchCandidates(p.CardNo, p.RawUserId);
+                    if (cands.Count > 0)
+                    {
+                        rejectedSerialMismatches.Add((cands, punchDt, devName));
+                    }
+                }
+
+                var emp = MatchEmployee(employees, p.CardNo, p.RawUserId, deviceUserNameByKey, p.UserName);
+                if (emp == null)
+                {
+                    continue;
+                }
 
                 var deviceLabel = !string.IsNullOrWhiteSpace(p.MachineName)
                     ? $"{p.MachineName} ({p.SerialNo})"
@@ -763,10 +785,52 @@ public sealed class BiometricLiveService
                 parsedItems.Add((emp, punchDt, deviceLabel, p.Ref));
             }
 
-            if (parsedItems.Count == 0) return 0;
+            bool dbChanged = false;
+
+            // Remove any stale auto-synced biometric row previously misattributed solely by serial/code
+            // when the device user's name conflicts with that employee and no valid punch exists for them on that date.
+            if (rejectedSerialMismatches.Count > 0)
+            {
+                var matchedEmpDates = parsedItems
+                    .Select(x => (x.Emp.Id, x.PunchDt.Date))
+                    .ToHashSet();
+
+                foreach (var mismatch in rejectedSerialMismatches)
+                {
+                    var conflictingEmployees = employees.Where(e =>
+                        !matchedEmpDates.Contains((e.Id, mismatch.PunchDt.Date)) &&
+                        !IsEmployeeNameCompatible(e, mismatch.DeviceName) &&
+                        MatchesSerialOrCodeCandidate(e, mismatch.Candidates)).ToList();
+
+                    foreach (var badEmp in conflictingEmployees)
+                    {
+                        var staleRow = await db.Attendances.FirstOrDefaultAsync(a =>
+                            a.EmployeeId == badEmp.Id &&
+                            a.AttendanceDate == mismatch.PunchDt.Date &&
+                            a.PunchSource == DomainStatusNames.SourceBiometric &&
+                            a.CheckInSource == DomainStatusNames.SourceBiometric &&
+                            a.Remarks == "Realtime Biometric Punch" &&
+                            !a.IsEditedByEmployee &&
+                            a.CheckIn.HasValue &&
+                            a.CheckIn.Value == mismatch.PunchDt.TimeOfDay &&
+                            (a.DeviceId == null || !a.DeviceId.Contains("Realtime-WiFi")));
+
+                        if (staleRow != null)
+                        {
+                            db.Attendances.Remove(staleRow);
+                            dbChanged = true;
+                        }
+                    }
+                }
+            }
+
+            if (parsedItems.Count == 0)
+            {
+                if (dbChanged) await db.SaveChangesAsync();
+                return 0;
+            }
 
             int updatedRefs = 0;
-            bool dbChanged = false;
 
             foreach (var grp in parsedItems.GroupBy(x => (x.Emp.Id, x.PunchDt.Date)))
             {
@@ -977,7 +1041,7 @@ public sealed class BiometricLiveService
             return dt.Year == selectedYear && dt.Month == selectedMonth;
         }
 
-        var periodItems = new List<(string CardNo, string RawUserId, string PunchTimeStr, DateTime PunchDt, string Inout, string MachineName, string SerialNo, string DeviceLabel, BiometricStoredPunch? Ref)>();
+        var periodItems = new List<(string CardNo, string RawUserId, string PunchTimeStr, DateTime PunchDt, string Inout, string MachineName, string SerialNo, string DeviceLabel, BiometricStoredPunch? Ref, string? UserName)>();
         var seenMinuteKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var cp in storedPunches)
@@ -1001,13 +1065,18 @@ public sealed class BiometricLiveService
                 ? $"{cp.MachineName} ({cp.SerialNo})"
                 : $"Biometric-{cp.SerialNo}";
 
-            periodItems.Add((cardNo, rawId, cp.PunchTime, punchDt, MapVerifyInOut(cp.Inout), cp.MachineName, cp.SerialNo, deviceLabel, cp));
+            periodItems.Add((cardNo, rawId, cp.PunchTime, punchDt, MapVerifyInOut(cp.Inout), cp.MachineName, cp.SerialNo, deviceLabel, cp, cp.UserName));
         }
 
+        List<Dictionary<string, string>>? mdbEmployees = null;
         var settings = GetSettings(orgId);
         if (OperatingSystem.IsWindows() && File.Exists(settings.MdbPath))
         {
             var mdb = await SyncRealtimeMdbAsync(orgId, force: false);
+            if (mdb.Ok)
+            {
+                mdbEmployees = mdb.Employees;
+            }
             if (mdb.Ok && mdb.Punches.Count > 0)
             {
                 var machineBySn = activeMachines
@@ -1040,7 +1109,7 @@ public sealed class BiometricLiveService
                     var mName = mach?.Name ?? "Biometric Machine";
                     var deviceLabel = !string.IsNullOrWhiteSpace(mName) ? $"{mName} ({sn})" : $"Biometric-{sn}";
 
-                    periodItems.Add((card, shortId, punchDt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), punchDt, MapVerifyInOut(rawInOut), mName, sn, deviceLabel, null));
+                    periodItems.Add((card, shortId, punchDt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), punchDt, MapVerifyInOut(rawInOut), mName, sn, deviceLabel, null, null));
                 }
             }
         }
@@ -1094,21 +1163,21 @@ public sealed class BiometricLiveService
         }
 
         var now = TimeHelper.NowFrom(_timeProvider);
-        var deviceUserNameByKey = BuildDeviceUserNameLookup(deviceUsers);
+        var deviceUserNameByKey = BuildDeviceUserNameLookup(deviceUsers, mdbEmployees);
 
-        var matchedInputs = new List<(string CardNo, string RawUserId, string PunchTime, string MachineName, string SerialNo, BiometricStoredPunch? Ref)>();
-        var unmatchedItems = new List<(string ShortId, string CardNo, DateTime PunchDt, string Inout, string DeviceLabel)>();
+        var matchedInputs = new List<(string CardNo, string RawUserId, string PunchTime, string MachineName, string SerialNo, BiometricStoredPunch? Ref, string? UserName)>();
+        var unmatchedItems = new List<(string ShortId, string CardNo, DateTime PunchDt, string Inout, string DeviceLabel, string? UserName)>();
 
         foreach (var item in periodItems)
         {
-            var emp = employees.Count > 0 ? MatchEmployee(employees, item.CardNo, item.RawUserId, deviceUserNameByKey) : null;
+            var emp = employees.Count > 0 ? MatchEmployee(employees, item.CardNo, item.RawUserId, deviceUserNameByKey, item.UserName) : null;
             if (emp != null)
             {
                 if (!existingSqlKeys.Contains((emp.Id, item.PunchDt.Date))
                     || item.PunchDt.Date == now.Date
                     || (item.Ref != null && !item.Ref.SyncedToAttendance))
                 {
-                    matchedInputs.Add((item.CardNo, item.RawUserId, item.PunchTimeStr, item.MachineName, item.SerialNo, item.Ref));
+                    matchedInputs.Add((item.CardNo, item.RawUserId, item.PunchTimeStr, item.MachineName, item.SerialNo, item.Ref, item.UserName));
                 }
                 continue;
             }
@@ -1120,14 +1189,18 @@ public sealed class BiometricLiveService
                 if (string.IsNullOrEmpty(shortId)) shortId = rawKey;
                 if (!string.IsNullOrEmpty(shortId))
                 {
-                    unmatchedItems.Add((shortId, item.CardNo, item.PunchDt, item.Inout, item.DeviceLabel));
+                    unmatchedItems.Add((shortId, item.CardNo, item.PunchDt, item.Inout, item.DeviceLabel, item.UserName));
                 }
             }
         }
 
-        if (matchedInputs.Count > 0)
+        if (matchedInputs.Count > 0 || unmatchedItems.Count > 0)
         {
-            var syncedRefs = await ReconcileBiometricAttendanceAsync(orgId, matchedInputs, deviceUsers, serviceProvider);
+            // Also pass period items when unmatched exist so any stale misattributed SQL row on this date can be self-healed
+            var reconcileInputs = matchedInputs.Count > 0
+                ? matchedInputs
+                : periodItems.Select(x => (x.CardNo, x.RawUserId, x.PunchTimeStr, x.MachineName, x.SerialNo, x.Ref, x.UserName)).ToList();
+            var syncedRefs = await ReconcileBiometricAttendanceAsync(orgId, reconcileInputs, deviceUsers, serviceProvider, mdbEmployees);
             if (syncedRefs > 0)
             {
                 await sem.WaitAsync();
@@ -1174,8 +1247,10 @@ public sealed class BiometricLiveService
             bool hasExplicitOut = ordered.Any(x => string.Equals(x.Inout, "OUT", StringComparison.OrdinalIgnoreCase));
             TimeSpan? checkOut = (lastBioTime > firstBioTime && (isEndOfDay || hasExplicitOut)) ? lastBioTime : null;
 
-            string? resolvedName = null;
-            if (!deviceUserNameByKey.TryGetValue(shortId, out resolvedName) && !string.IsNullOrWhiteSpace(cardNo))
+            string? resolvedName = !IsPlaceholderDeviceName(ordered[0].UserName) ? ordered[0].UserName!.Trim() : null;
+            if (string.IsNullOrWhiteSpace(resolvedName)
+                && !deviceUserNameByKey.TryGetValue(shortId, out resolvedName)
+                && !string.IsNullOrWhiteSpace(cardNo))
             {
                 deviceUserNameByKey.TryGetValue(cardNo, out resolvedName);
             }
@@ -1215,12 +1290,41 @@ public sealed class BiometricLiveService
         return result;
     }
 
-    private static Dictionary<string, string> BuildDeviceUserNameLookup(List<BiometricDeviceUser> deviceUsers)
+    private static Dictionary<string, string> BuildDeviceUserNameLookup(
+        List<BiometricDeviceUser> deviceUsers,
+        List<Dictionary<string, string>>? mdbEmployees = null)
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        if (mdbEmployees != null)
+        {
+            foreach (var me in mdbEmployees)
+            {
+                me.TryGetValue("EmpName", out var empName);
+                if (IsPlaceholderDeviceName(empName)) continue;
+                var cleanName = empName!.Trim();
+                me.TryGetValue("CardNo", out var cardNo);
+                me.TryGetValue("EmpCode", out var empCode);
+                if (!string.IsNullOrWhiteSpace(cardNo))
+                {
+                    var c = cardNo.Trim();
+                    map[c] = cleanName;
+                    var sc = c.TrimStart('0');
+                    if (!string.IsNullOrEmpty(sc)) map[sc] = cleanName;
+                }
+                if (!string.IsNullOrWhiteSpace(empCode))
+                {
+                    var ec = empCode.Trim();
+                    map[ec] = cleanName;
+                    var sec = ec.TrimStart('0');
+                    if (!string.IsNullOrEmpty(sec)) map[sec] = cleanName;
+                }
+            }
+        }
+
         foreach (var du in deviceUsers)
         {
-            if (string.IsNullOrWhiteSpace(du.Name)) continue;
+            if (IsPlaceholderDeviceName(du.Name)) continue;
             var name = du.Name.Trim();
             if (!string.IsNullOrWhiteSpace(du.UserId)) map[du.UserId.Trim()] = name;
             if (!string.IsNullOrWhiteSpace(du.CardNo)) map[du.CardNo.Trim()] = name;
@@ -1228,6 +1332,87 @@ public sealed class BiometricLiveService
             if (!string.IsNullOrEmpty(stripped)) map[stripped] = name;
         }
         return map;
+    }
+
+    private static string NormalizeEmployeeName(string? v) =>
+        string.IsNullOrWhiteSpace(v) ? "" : string.Join(' ', v.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+    private static bool IsPlaceholderDeviceName(string? name)
+    {
+        var clean = NormalizeEmployeeName(name);
+        if (string.IsNullOrWhiteSpace(clean)) return true;
+        if (string.Equals(clean, "Demo", StringComparison.OrdinalIgnoreCase)) return true;
+        if (Regex.IsMatch(clean, @"^\d+$")) return true;
+        if (Regex.IsMatch(clean, @"^User\s+\d+$", RegexOptions.IgnoreCase)) return true;
+        return false;
+    }
+
+    private static bool IsEmployeeNameCompatible(HRAttendanceMVC.Domain.Enities.Employee emp, string deviceName)
+    {
+        var normDu = NormalizeEmployeeName(deviceName);
+        if (string.IsNullOrEmpty(normDu) || IsPlaceholderDeviceName(normDu)) return false;
+
+        if (string.Equals(NormalizeEmployeeName(emp.FullName), normDu, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (!normDu.Contains(' ') &&
+            string.Equals(NormalizeEmployeeName(emp.FirstName), normDu, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return false;
+    }
+
+    private static List<string> BuildPunchCandidates(string? cardNo, string? rawUserId) =>
+        new[] { cardNo, rawUserId, cardNo?.TrimStart('0'), rawUserId?.TrimStart('0') }
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => x!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    private static string? ResolveDeviceUserName(
+        string? cardNo,
+        string? rawUserId,
+        Dictionary<string, string>? deviceUserNameByKey,
+        string? explicitUserName)
+    {
+        if (!IsPlaceholderDeviceName(explicitUserName))
+        {
+            return explicitUserName!.Trim();
+        }
+        if (deviceUserNameByKey == null) return null;
+
+        foreach (var cand in BuildPunchCandidates(cardNo, rawUserId))
+        {
+            if (deviceUserNameByKey.TryGetValue(cand, out var duName) && !IsPlaceholderDeviceName(duName))
+            {
+                return duName.Trim();
+            }
+        }
+        return null;
+    }
+
+    private static bool MatchesSerialOrCodeCandidate(HRAttendanceMVC.Domain.Enities.Employee emp, List<string> candidates)
+    {
+        var values = new[] { emp.EmployeeSerialNumber, emp.EmployeeCode }
+            .Where(v => !string.IsNullOrWhiteSpace(v))
+            .Select(v => v!.Trim())
+            .ToList();
+
+        foreach (var v in values)
+        {
+            var strippedV = v.TrimStart('0');
+            foreach (var cand in candidates)
+            {
+                if (string.Equals(v, cand, StringComparison.OrdinalIgnoreCase)) return true;
+                var strippedCand = cand.TrimStart('0');
+                if (!string.IsNullOrEmpty(strippedV) && !string.IsNullOrEmpty(strippedCand) &&
+                    string.Equals(strippedV, strippedCand, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static async Task<HashSet<int>> GetOrgHrIdsAsync(AppDbContext db, int orgId)
@@ -1245,61 +1430,90 @@ public sealed class BiometricLiveService
         List<HRAttendanceMVC.Domain.Enities.Employee> employees,
         string? cardNo,
         string? rawUserId,
-        Dictionary<string, string>? deviceUserNameByKey = null)
+        Dictionary<string, string>? deviceUserNameByKey = null,
+        string? explicitUserName = null)
     {
-        static string NormName(string? v) =>
-            string.IsNullOrWhiteSpace(v) ? "" : string.Join(' ', v.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        var candidates = BuildPunchCandidates(cardNo, rawUserId);
+        if (candidates.Count == 0) return null;
 
-        var candidates = new[] { cardNo, rawUserId, cardNo?.TrimStart('0'), rawUserId?.TrimStart('0') }
-            .Where(x => !string.IsNullOrWhiteSpace(x))
-            .Select(x => x!.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        // 1. Match by EmployeeSerialNumber (exact, trimmed, case-insensitive)
+        // Gather all employees whose EmployeeSerialNumber matches (exact trimmed first, then leading-zero-stripped)
+        var serialMatches = new List<HRAttendanceMVC.Domain.Enities.Employee>();
         foreach (var cand in candidates)
         {
-            var exactSerial = employees.FirstOrDefault(e =>
-                !string.IsNullOrWhiteSpace(e.EmployeeSerialNumber) &&
-                string.Equals(e.EmployeeSerialNumber.Trim(), cand, StringComparison.OrdinalIgnoreCase));
-            if (exactSerial != null) return exactSerial;
+            foreach (var e in employees)
+            {
+                if (!string.IsNullOrWhiteSpace(e.EmployeeSerialNumber) &&
+                    string.Equals(e.EmployeeSerialNumber.Trim(), cand, StringComparison.OrdinalIgnoreCase) &&
+                    !serialMatches.Any(x => x.Id == e.Id))
+                {
+                    serialMatches.Add(e);
+                }
+            }
         }
 
-        // 2. Match by leading-zero-stripped EmployeeSerialNumber
-        foreach (var cand in candidates)
-        {
-            var strippedCand = cand.TrimStart('0');
-            if (string.IsNullOrEmpty(strippedCand)) continue;
-            var strippedSerialMatch = employees.FirstOrDefault(e =>
-                !string.IsNullOrWhiteSpace(e.EmployeeSerialNumber) &&
-                string.Equals(e.EmployeeSerialNumber.Trim().TrimStart('0'), strippedCand, StringComparison.OrdinalIgnoreCase));
-            if (strippedSerialMatch != null) return strippedSerialMatch;
-        }
-
-        // 3. Match by Employee Name from biometric device user map (FullName or unambiguous FirstName)
-        if (deviceUserNameByKey != null)
+        if (serialMatches.Count == 0)
         {
             foreach (var cand in candidates)
             {
-                if (deviceUserNameByKey.TryGetValue(cand, out var duName) && !string.IsNullOrWhiteSpace(duName))
+                var strippedCand = cand.TrimStart('0');
+                if (string.IsNullOrEmpty(strippedCand)) continue;
+                foreach (var e in employees)
                 {
-                    var normDu = NormName(duName);
-                    var nameMatches = employees.Where(e =>
-                        string.Equals(NormName(e.FullName), normDu, StringComparison.OrdinalIgnoreCase)).ToList();
-                    if (nameMatches.Count == 1) return nameMatches[0];
-
-                    // Single-word device name (e.g. "Harsh" or "ekta") uniquely matching FirstName
-                    if (!normDu.Contains(' '))
+                    if (!string.IsNullOrWhiteSpace(e.EmployeeSerialNumber) &&
+                        string.Equals(e.EmployeeSerialNumber.Trim().TrimStart('0'), strippedCand, StringComparison.OrdinalIgnoreCase) &&
+                        !serialMatches.Any(x => x.Id == e.Id))
                     {
-                        var firstMatches = employees.Where(e =>
-                            string.Equals(NormName(e.FirstName), normDu, StringComparison.OrdinalIgnoreCase)).ToList();
-                        if (firstMatches.Count == 1) return firstMatches[0];
+                        serialMatches.Add(e);
                     }
                 }
             }
         }
 
-        return null;
+        var deviceName = ResolveDeviceUserName(cardNo, rawUserId, deviceUserNameByKey, explicitUserName);
+
+        // When a real biometric user name is known, require BOTH Serial Number AND Name compatibility
+        if (!string.IsNullOrEmpty(deviceName))
+        {
+            var normDu = NormalizeEmployeeName(deviceName);
+
+            if (serialMatches.Count > 0)
+            {
+                var exactSerialAndFullName = serialMatches
+                    .Where(e => string.Equals(NormalizeEmployeeName(e.FullName), normDu, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (exactSerialAndFullName.Count == 1) return exactSerialAndFullName[0];
+
+                if (!normDu.Contains(' '))
+                {
+                    var serialAndFirstName = serialMatches
+                        .Where(e => string.Equals(NormalizeEmployeeName(e.FirstName), normDu, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                    if (serialAndFirstName.Count == 1) return serialAndFirstName[0];
+                }
+
+                // Serial belongs to an employee whose name does NOT match device user name (e.g. Anju vs Saroj):
+                // Do NOT attribute to Anju. Only match an employee with unassigned serial if unambiguous.
+            }
+
+            var unassignedPool = employees.Where(e => string.IsNullOrWhiteSpace(e.EmployeeSerialNumber)).ToList();
+            var fullNameMatches = unassignedPool
+                .Where(e => string.Equals(NormalizeEmployeeName(e.FullName), normDu, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (fullNameMatches.Count == 1) return fullNameMatches[0];
+
+            if (!normDu.Contains(' '))
+            {
+                var firstNameMatches = unassignedPool
+                    .Where(e => string.Equals(NormalizeEmployeeName(e.FirstName), normDu, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (firstNameMatches.Count == 1) return firstNameMatches[0];
+            }
+
+            return null;
+        }
+
+        // No device name available: allow only an unambiguous single serial match
+        return serialMatches.Count == 1 ? serialMatches[0] : null;
     }
 
     private static string NormalizePunchTime(string? raw)
@@ -1354,6 +1568,7 @@ public sealed class BiometricLiveService
                     var uid = GetFirstString(r, "enrollid", "enrollId", "userId", "user_id", "pin", "cardNo", "CardNo", "employeeCode", "id");
                     if (string.IsNullOrWhiteSpace(uid)) continue;
 
+                    var uName = GetFirstString(r, "employeeName", "empName", "EmpName", "userName", "UserName", "name", "Name");
                     var time = GetFirstString(r, "time", "punchTime", "PunchDatetime", "checktime", "io_time", "attTime", "datetime");
                     var inout = GetFirstString(r, "inout", "mode", "status", "io_mode", "type");
                     var sn = GetFirstString(r, "sn", "serialNo", "device_id", "deviceId", "device");
@@ -1363,6 +1578,7 @@ public sealed class BiometricLiveService
                     {
                         UserId = uid,
                         CardNo = NormalizeCard(uid),
+                        UserName = uName,
                         PunchTime = !string.IsNullOrWhiteSpace(time) ? NormalizePunchTime(time) : TimeHelper.Now.ToString("yyyy-MM-dd HH:mm:ss"),
                         Inout = MapVerifyInOut(inout),
                         SerialNo = !string.IsNullOrWhiteSpace(sn) ? sn : topSn,
@@ -1893,16 +2109,28 @@ public sealed class BiometricLiveService
             var rec = new BiometricEmployeeView
             {
                 Empid = he.Id.ToString(),
-                EmpName = he.FullName,
+                EmpName = he.FullName ?? "",
                 EmpCode = serial,
                 SerialNumber = serial,
                 CardNo = !string.IsNullOrEmpty(normSerial) ? normSerial! : serial,
                 Dept_Names = string.IsNullOrWhiteSpace(he.Department) ? "-" : he.Department,
                 Desig_names = string.IsNullOrWhiteSpace(he.Designation) ? "-" : he.Designation
             };
-            empByKey[serial] = rec;
-            if (!string.IsNullOrEmpty(normSerial)) empByKey[normSerial] = rec;
-            if (!string.IsNullOrEmpty(stripped)) empByKey[stripped] = rec;
+            void AssignIfCompatible(string mapKey, BiometricEmployeeView view, HRAttendanceMVC.Domain.Enities.Employee hrEmp)
+            {
+                if (string.IsNullOrWhiteSpace(mapKey)) return;
+                if (empByKey.TryGetValue(mapKey, out var existingRec) &&
+                    !IsPlaceholderDeviceName(existingRec.EmpName) &&
+                    !IsEmployeeNameCompatible(hrEmp, existingRec.EmpName))
+                {
+                    return;
+                }
+                empByKey[mapKey] = view;
+            }
+
+            AssignIfCompatible(serial, rec, he);
+            if (!string.IsNullOrEmpty(normSerial)) AssignIfCompatible(normSerial, rec, he);
+            if (!string.IsNullOrEmpty(stripped)) AssignIfCompatible(stripped, rec, he);
         }
 
         foreach (var existingKvp in empByKey.ToList())
@@ -2059,7 +2287,7 @@ public sealed class BiometricLiveService
 
         if (mdbPunchesToSync.Count > 0)
         {
-            await SyncMdbPunchesToAttendanceDbAsync(orgId, mdbPunchesToSync, serviceProvider);
+            await SyncMdbPunchesToAttendanceDbAsync(orgId, mdbPunchesToSync, serviceProvider, mdb.Ok ? mdb.Employees : null);
         }
 
         if (customPunches.Count > 0)
@@ -2098,9 +2326,9 @@ public sealed class BiometricLiveService
             empByKey.TryGetValue(card, out var emp);
             if (emp == null) empByKey.TryGetValue(shortCard, out emp);
 
-            var empName = emp != null && !string.IsNullOrWhiteSpace(emp.EmpName) && emp.EmpName != card
+            var empName = emp != null && !IsPlaceholderDeviceName(emp.EmpName) && emp.EmpName != card
                 ? emp.EmpName
-                : $"User {shortCard}";
+                : (!IsPlaceholderDeviceName(cp.UserName) ? cp.UserName.Trim() : $"User {shortCard}");
 
             allPunches.Add(new BiometricPunchView
             {
@@ -2195,22 +2423,20 @@ public sealed class BiometricLiveService
         {
             var serial = (he.EmployeeSerialNumber ?? "").Trim();
             var normSerial = NormalizeCard(serial);
-            var shortSerial = serial.TrimStart('0');
-            var normFullName = string.Join(' ', (he.FullName ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-            bool alreadyMapped =
-                (!string.IsNullOrEmpty(serial) && (empOutMap.ContainsKey(serial) || (!string.IsNullOrEmpty(normSerial) && empOutMap.ContainsKey(normSerial)) || (!string.IsNullOrEmpty(shortSerial) && empOutMap.ContainsKey(shortSerial)))) ||
-                (!string.IsNullOrEmpty(normFullName) && empOutMap.Values.Any(v => string.Equals(string.Join(' ', (v.EmpName ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)), normFullName, StringComparison.OrdinalIgnoreCase)));
+            bool alreadyMapped = empOutMap.Values.Any(v =>
+                !IsPlaceholderDeviceName(v.EmpName) &&
+                IsEmployeeNameCompatible(he, v.EmpName));
 
             if (!alreadyMapped)
             {
-                var mapKey = !string.IsNullOrEmpty(serial) ? serial : $"emp-{he.Id}";
+                var mapKey = (!string.IsNullOrEmpty(serial) && !empOutMap.ContainsKey(serial)) ? serial : $"emp-{he.Id}";
                 empOutMap[mapKey] = new BiometricEmployeeView
                 {
                     Empid = he.Id.ToString(),
                     EmpCode = serial,
                     SerialNumber = serial,
                     CardNo = !string.IsNullOrEmpty(normSerial) ? normSerial! : (!string.IsNullOrEmpty(serial) ? serial : "-"),
-                    EmpName = he.FullName,
+                    EmpName = he.FullName ?? "",
                     Dept_Names = string.IsNullOrWhiteSpace(he.Department) ? "-" : he.Department,
                     Desig_names = string.IsNullOrWhiteSpace(he.Designation) ? "-" : he.Designation
                 };
@@ -2635,6 +2861,7 @@ public sealed class BiometricLiveService
                         {
                             UserId = !string.IsNullOrWhiteSpace(p.UserId) ? p.UserId.Trim() : p.CardNo.Trim(),
                             CardNo = NormalizeCard(!string.IsNullOrWhiteSpace(p.CardNo) ? p.CardNo : p.UserId),
+                            UserName = (p.UserName ?? "").Trim(),
                             PunchTime = NormalizePunchTime(p.PunchTime),
                             Inout = MapVerifyInOut(p.Inout),
                             SerialNo = target.SerialNo,
@@ -2810,7 +3037,8 @@ public sealed class BiometricLiveService
                     sem.Release();
                 }
 
-                var duLookup = BuildDeviceUserNameLookup(deviceUsers);
+                var mdbEmps = (_mdbCache.TryGetValue(orgId, out var cMdb) && cMdb.Ok) ? cMdb.Employees : null;
+                var duLookup = BuildDeviceUserNameLookup(deviceUsers, mdbEmps);
                 foreach (var p in punches)
                 {
                     if (!DateTime.TryParseExact(p.PunchTime, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt)
@@ -2818,7 +3046,7 @@ public sealed class BiometricLiveService
                         continue;
                     if (dt.Date < minDate || dt.Date > today) continue;
 
-                    var emp = MatchEmployee(orgEmps, p.CardNo, p.RawUserId, duLookup);
+                    var emp = MatchEmployee(orgEmps, p.CardNo, p.RawUserId, duLookup, p.UserName);
                     if (emp == null) continue;
 
                     var key = (emp.Id, dt.Date);

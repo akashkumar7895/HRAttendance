@@ -281,6 +281,27 @@ public class AttendanceAndEmployeeTests
         Assert.True(byName.Success);
         Assert.Equal(emp.Id, byName.Data!.EmployeeId);
         Assert.Equal(new TimeSpan(18, 30, 0), byName.Data.CheckOut);
+
+        // 4. Mismatched Employee Name with matching SerialNumber must NOT assign punch to wrong employee
+        var anju = new Employee
+        {
+            EmployeeCode = "EMP-ANJU-1",
+            EmployeeSerialNumber = "00000002",
+            FirstName = "Anju",
+            LastName = "Monga",
+            Email = "anju.t@test.local",
+            Department = "Sales",
+            Designation = "Exec",
+            JoiningDate = DateTime.Today,
+            HrUserId = hr.Id,
+            IsActive = true
+        };
+        db.Employees.Add(anju);
+        await db.SaveChangesAsync();
+
+        var wrongPersonPunch = await service.RecordBiometricPunchAsync("00000002", t, "in", "DEV-1", hr.Id, employeeName: "Saroj");
+        Assert.False(wrongPersonPunch.Success);
+        Assert.False(db.Attendances.Any(a => a.EmployeeId == anju.Id));
     }
 
     [Fact]
