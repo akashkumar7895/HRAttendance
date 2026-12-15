@@ -439,5 +439,22 @@ label { font-weight: 600; margin-bottom: 5px; }
     overflow-wrap: anywhere;
 }
 
+.attendance-remarks-textarea {
+    height: 52px;
+    min-height: 44px;
+    max-height: 120px;
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
+    line-height: 1.4;
+    resize: vertical;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overflow-wrap: anywhere;
+}
+
+.validation-summary-valid {
+    display: none;
+}
+
 
 

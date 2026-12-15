@@ -35,7 +35,7 @@
         }
 
         <div class="row g-3">
-            <div class="col-md-6 mb-2">
+            <div class="col-md-6">
                 <label asp-for="EmployeeId" class="form-label fw-semibold">Employee</label>
                 @if (isEmployee)
                 {
@@ -55,7 +55,7 @@
                 }
             </div>
 
-            <div class="col-md-6 mb-2">
+            <div class="col-md-6">
                 <label asp-for="AttendanceDate" class="form-label fw-semibold">Attendance Date</label>
                 @if (isEmployee)
                 {
@@ -68,7 +68,7 @@
                 <span asp-validation-for="AttendanceDate" class="text-danger small"></span>
             </div>
 
-            <div class="col-md-4 mb-2">
+            <div class="col-md-4">
                 <label asp-for="Status" class="form-label fw-semibold">Status</label>
                 <select asp-for="Status" class="form-select">
                     <option value="Present">Present</option>
@@ -80,7 +80,7 @@
                 <span asp-validation-for="Status" class="text-danger small"></span>
             </div>
 
-            <div class="col-md-4 mb-2">
+            <div class="col-md-4">
                 <label asp-for="CheckIn" class="form-label fw-semibold">Check In Time</label>
                 <div class="input-group">
                     <input asp-for="CheckIn" type="time" class="form-control font-monospace" id="editCheckInInput" 
@@ -94,7 +94,7 @@
                 </div>
             </div>
 
-            <div class="col-md-4 mb-2">
+            <div class="col-md-4">
                 <label asp-for="CheckOut" class="form-label fw-semibold">Check Out Time</label>
                 <div class="input-group">
                     <input asp-for="CheckOut" type="time" class="form-control font-monospace" id="editCheckOutInput" 
@@ -108,14 +108,14 @@
                 </div>
             </div>
 
-            <div class="col-12 mb-3">
-                <label asp-for="Remarks" class="form-label fw-semibold">Remarks</label>
-                <textarea asp-for="Remarks" class="form-control" rows="2" placeholder="Remarks or notes..."></textarea>
+            <div class="col-12">
+                <label asp-for="Remarks" class="form-label fw-semibold">Remarks / Note</label>
+                <textarea asp-for="Remarks" class="form-control attendance-remarks-textarea" rows="2" maxlength="300" placeholder="Remarks or notes..."></textarea>
                 <span asp-validation-for="Remarks" class="text-danger small"></span>
             </div>
         </div>
 
-        <div class="d-flex align-items-center gap-2 pt-2 border-top">
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-3 pt-3 border-top">
             <button type="submit" class="btn btn-purple px-4 py-2 fw-bold shadow-sm">
                 <i class="fa-solid fa-check me-1"></i> Update Attendance
             </button>

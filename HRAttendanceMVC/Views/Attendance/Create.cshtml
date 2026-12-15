@@ -219,7 +219,7 @@
 
             <div class="row g-3">
                 <!-- Employee Selection -->
-                <div class="col-md-6 mb-2">
+                <div class="col-md-6">
                     <label asp-for="EmployeeId" class="form-label fw-semibold">Employee <span class="text-danger">*</span></label>
                     @if (isEmployee)
                     {
@@ -245,14 +245,14 @@
                 </div>
 
                 <!-- Attendance Date -->
-                <div class="col-md-6 mb-2">
+                <div class="col-md-6">
                     <label asp-for="AttendanceDate" class="form-label fw-semibold">Attendance Date <span class="text-danger">*</span></label>
                     <input asp-for="AttendanceDate" type="date" class="form-control" id="attendanceDateInput" />
                     <span asp-validation-for="AttendanceDate" class="text-danger small"></span>
                 </div>
 
                 <!-- Status -->
-                <div class="col-md-4 mb-2">
+                <div class="col-md-4">
                     <label asp-for="Status" class="form-label fw-semibold">Status <span class="text-danger">*</span></label>
                     <select asp-for="Status" class="form-select" id="attendanceStatusSelect">
                         <option value="Present">Present</option>
@@ -265,7 +265,7 @@
                 </div>
 
                 <!-- Check In with Quick 'Now' button -->
-                <div class="col-md-4 mb-2">
+                <div class="col-md-4">
                     <label asp-for="CheckIn" class="form-label fw-semibold">Check In Time</label>
                     <div class="input-group">
                         <input asp-for="CheckIn" type="time" class="form-control font-monospace" id="formCheckInInput" 
@@ -280,7 +280,7 @@
                 </div>
 
                 <!-- Check Out with Quick 'Now' button -->
-                <div class="col-md-4 mb-2">
+                <div class="col-md-4">
                     <label asp-for="CheckOut" class="form-label fw-semibold">Check Out Time</label>
                     <div class="input-group">
                         <input asp-for="CheckOut" type="time" class="form-control font-monospace" id="formCheckOutInput" 
@@ -295,15 +295,15 @@
                 </div>
 
                 <!-- Remarks -->
-                <div class="col-12 mb-3">
+                <div class="col-12">
                     <label asp-for="Remarks" class="form-label fw-semibold">Remarks / Note</label>
-                    <textarea asp-for="Remarks" class="form-control" id="formRemarksInput" rows="2" placeholder="e.g. Working from Office, Onsite Client Meeting, Shift note..."></textarea>
+                    <textarea asp-for="Remarks" class="form-control attendance-remarks-textarea" id="formRemarksInput" rows="2" maxlength="300" placeholder="e.g. Working from Office, Onsite Client Meeting, Shift note..."></textarea>
                     <span asp-validation-for="Remarks" class="text-danger small"></span>
                 </div>
             </div>
 
             <!-- Submit Button Area -->
-            <div class="d-flex align-items-center gap-2 pt-2 border-top">
+            <div class="d-flex flex-wrap align-items-center gap-2 mt-3 pt-3 border-top">
                 <button type="submit" id="btnSaveAttendance" class="btn btn-purple px-4 py-2 fw-bold shadow-sm" disabled="@(isEmployee && ((isExisting && !Model.AllowEmployeeEdit) || (!isExisting && !allowWebPunchForUser)) ? "disabled" : null)">
                     <i class="fa-solid fa-floppy-disk me-1"></i> Save Attendance
                 </button>
