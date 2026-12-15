@@ -344,7 +344,7 @@ function renderSummary() {
 
 function renderEmployees() {
   const q = document.getElementById('searchEmp').value.trim().toLowerCase();
-  const list = (state.employees || []).filter((e) => !q || `${e.EmpName} ${e.EmpCode} ${e.CardNo} ${e.Dept_Names}`.toLowerCase().includes(q));
+  const list = (state.employees || []).filter((e) => !q || `${e.EmpName} ${e.SerialNumber || ''} ${e.CardNo || ''} ${e.Dept_Names || ''}`.toLowerCase().includes(q));
   const body = document.getElementById('empTableBody');
   if (!list.length) {
     body.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:24px;">No employees found.</td></tr>';
@@ -353,8 +353,8 @@ function renderEmployees() {
   body.innerHTML = list
     .map((e, i) => `<tr>
       <td>${i + 1}</td>
-      <td>${esc(e.EmpCode)}</td>
-      <td>${esc(e.CardNo)}</td>
+      <td>${esc(e.SerialNumber || e.EmpCode || '-')}</td>
+      <td>${esc(e.CardNo || '-')}</td>
       <td><strong>${esc(e.EmpName)}</strong></td>
       <td>${esc(e.Dept_Names || '-')}</td>
       <td>${esc(e.Desig_names || '-')}</td>

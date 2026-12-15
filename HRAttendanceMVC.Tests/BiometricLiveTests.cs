@@ -106,7 +106,8 @@ public class BiometricLiveTests : IDisposable
 
             db.Employees.Add(new Employee
             {
-                EmployeeCode = "101",
+                EmployeeCode = "EMP-101",
+                EmployeeSerialNumber = "101",
                 FirstName = "Aarav",
                 LastName = "Sharma",
                 Email = "aarav.sharma@test.local",
@@ -250,9 +251,9 @@ public class BiometricLiveTests : IDisposable
             await db.SaveChangesAsync();
             hrId = hr.Id;
 
-            var empA = new Employee { EmployeeCode = "10", FirstName = "Alpha", LastName = "One", Email = "a@test.local", Department = "IT", Designation = "Dev", JoiningDate = DateTime.Today, HrUserId = hrId, IsActive = true };
-            var empB = new Employee { EmployeeCode = "11", FirstName = "Beta", LastName = "Two", Email = "b@test.local", Department = "IT", Designation = "Dev", JoiningDate = DateTime.Today, HrUserId = hrId, IsActive = true };
-            var empC = new Employee { EmployeeCode = "12", FirstName = "Gamma", LastName = "Three", Email = "c@test.local", Department = "IT", Designation = "Dev", JoiningDate = DateTime.Today, HrUserId = hrId, IsActive = true };
+            var empA = new Employee { EmployeeCode = "EMP-10", EmployeeSerialNumber = "10", FirstName = "Alpha", LastName = "One", Email = "a@test.local", Department = "IT", Designation = "Dev", JoiningDate = DateTime.Today, HrUserId = hrId, IsActive = true };
+            var empB = new Employee { EmployeeCode = "EMP-11", EmployeeSerialNumber = "11", FirstName = "Beta", LastName = "Two", Email = "b@test.local", Department = "IT", Designation = "Dev", JoiningDate = DateTime.Today, HrUserId = hrId, IsActive = true };
+            var empC = new Employee { EmployeeCode = "EMP-12", EmployeeSerialNumber = "12", FirstName = "Gamma", LastName = "Three", Email = "c@test.local", Department = "IT", Designation = "Dev", JoiningDate = DateTime.Today, HrUserId = hrId, IsActive = true };
             db.Employees.AddRange(empA, empB, empC);
             await db.SaveChangesAsync();
             empAId = empA.Id; empBId = empB.Id; empCId = empC.Id;
@@ -361,7 +362,8 @@ public class BiometricLiveTests : IDisposable
 
             var sqlEmp = new Employee
             {
-                EmployeeCode = "001",
+                EmployeeCode = "EMP-001",
+                EmployeeSerialNumber = "001",
                 FirstName = "Alok",
                 LastName = "Kumar",
                 Email = "alok@test.local",
@@ -457,29 +459,38 @@ public class BiometricLiveTests : IDisposable
             Assert.Equal(3, (int)ctrl.ViewBag.PresentCount); // 3 distinct present employees across 4 logs
             Assert.All(rows, r => Assert.Equal(DomainStatusNames.SourceBiometric, r.PunchSource));
 
-            var alok = rows.First(r => r.Employee?.EmployeeCode == "001" && r.AttendanceDate == new DateTime(2026, 12, 10));
+            var alok = rows.First(r => r.Employee?.EmployeeSerialNumber == "001" && r.AttendanceDate == new DateTime(2026, 12, 10));
             Assert.True(alok.Id > 0);
             Assert.Equal("Alok Kumar", alok.Employee!.FullName);
             Assert.Equal(new TimeSpan(9, 15, 0), alok.CheckIn);
             Assert.Equal(new TimeSpan(18, 5, 0), alok.CheckOut);
 
-            var harsh = rows.First(r => r.Employee?.EmployeeCode == "46");
+            var harsh = rows.First(r => r.Employee?.EmployeeSerialNumber == "46");
             Assert.Equal("Harsh", harsh.Employee!.FullName.Trim());
             Assert.Equal(new DateTime(2026, 12, 10), harsh.AttendanceDate);
             Assert.Equal(new TimeSpan(9, 30, 0), harsh.CheckIn);
             Assert.Equal(new TimeSpan(18, 15, 0), harsh.CheckOut);
 
-            var vishal = rows.First(r => r.Employee?.EmployeeCode == "47");
+            var vishal = rows.First(r => r.Employee?.EmployeeSerialNumber == "47");
             Assert.Equal("Vishal Kumar", vishal.Employee!.FullName);
             Assert.Equal(new DateTime(2026, 12, 11), vishal.AttendanceDate);
             Assert.Equal(new TimeSpan(10, 0, 0), vishal.CheckIn);
             Assert.Equal(new TimeSpan(13, 5, 0), vishal.CheckOut);
 
-            // Search filter also works on machine-only biometric records
+            // Search filter works on biometric records by Name and EmployeeSerialNumber instead of EmployeeCode
             var searchRes = Assert.IsType<ViewResult>(await ctrl.Index(date: null, month: 12, year: 2026, search: "Harsh", status: null));
             var filtered = Assert.IsAssignableFrom<IEnumerable<Attendance>>(searchRes.Model).ToList();
             Assert.Single(filtered);
-            Assert.Equal("46", filtered[0].Employee!.EmployeeCode);
+            Assert.Equal("46", filtered[0].Employee!.EmployeeSerialNumber);
+
+            var searchBySerial = Assert.IsType<ViewResult>(await ctrl.Index(date: null, month: 12, year: 2026, search: "001", status: null));
+            var bySerialRows = Assert.IsAssignableFrom<IEnumerable<Attendance>>(searchBySerial.Model).ToList();
+            Assert.Equal(2, bySerialRows.Count);
+            Assert.All(bySerialRows, r => Assert.Equal("001", r.Employee!.EmployeeSerialNumber));
+
+            var searchByEmpCode = Assert.IsType<ViewResult>(await ctrl.Index(date: null, month: 12, year: 2026, search: "EMP-001", status: null));
+            var byEmpCodeRows = Assert.IsAssignableFrom<IEnumerable<Attendance>>(searchByEmpCode.Model).ToList();
+            Assert.Empty(byEmpCodeRows);
 
             // Employee role only sees their own attendance, never unmatched machine logs
             ctrl.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[]
@@ -514,7 +525,8 @@ public class BiometricLiveTests : IDisposable
 
             var bioEmp = new Employee
             {
-                EmployeeCode = "201",
+                EmployeeCode = "EMP-201",
+                EmployeeSerialNumber = "201",
                 FirstName = "Karan",
                 LastName = "Mehta",
                 Email = "karan@test.local",
@@ -526,7 +538,8 @@ public class BiometricLiveTests : IDisposable
             };
             var webEmp = new Employee
             {
-                EmployeeCode = "202",
+                EmployeeCode = "EMP-202",
+                EmployeeSerialNumber = "202",
                 FirstName = "Pooja",
                 LastName = "Rao",
                 Email = "pooja@test.local",
@@ -668,7 +681,8 @@ public class BiometricLiveTests : IDisposable
 
             db.Employees.Add(new Employee
             {
-                EmployeeCode = "301",
+                EmployeeCode = "EMP-301",
+                EmployeeSerialNumber = "301",
                 FirstName = "Riya",
                 LastName = "Verma",
                 Email = "riya@test.local",
@@ -782,7 +796,8 @@ public class BiometricLiveTests : IDisposable
 
             var emp = new Employee
             {
-                EmployeeCode = "401",
+                EmployeeCode = "EMP-401",
+                EmployeeSerialNumber = "401",
                 FirstName = "Neha",
                 LastName = "Singh",
                 Email = "neha@test.local",
@@ -917,6 +932,7 @@ public class BiometricLiveTests : IDisposable
             var emp1 = new Employee
             {
                 EmployeeCode = "EMP045",
+                EmployeeSerialNumber = "45",
                 FirstName = "Rajni",
                 LastName = "Ray",
                 Email = "rajni@test.local",

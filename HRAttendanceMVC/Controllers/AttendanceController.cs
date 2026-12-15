@@ -1,4 +1,5 @@
 using HRAttendanceMVC.Domain.Enities;
+using HRAttendanceMVC.Domain.Enums;
 using HRAttendanceMVC.Domain.Helpers;
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Helpers;
@@ -300,8 +301,11 @@ public class AttendanceController : Controller
             query = query.Where(x =>
                 (x.Employee != null && (
                     (x.Employee.FirstName + " " + x.Employee.LastName).ToLower().Contains(term) ||
-                    x.Employee.EmployeeCode.ToLower().Contains(term) ||
-                    x.Employee.Department.ToLower().Contains(term)
+                    x.Employee.Department.ToLower().Contains(term) ||
+                    (x.PunchSource == DomainStatusNames.SourceBiometric
+                        ? (x.Employee.EmployeeSerialNumber != null && x.Employee.EmployeeSerialNumber.ToLower().Contains(term))
+                        : (x.Employee.EmployeeCode.ToLower().Contains(term) ||
+                           (x.Employee.EmployeeSerialNumber != null && x.Employee.EmployeeSerialNumber.ToLower().Contains(term))))
                 )) ||
                 x.Status.ToLower().Contains(term) ||
                 (x.Remarks != null && x.Remarks.ToLower().Contains(term))
@@ -326,7 +330,7 @@ public class AttendanceController : Controller
                 filteredMachine = filteredMachine.Where(x =>
                     (x.Employee != null && (
                         ($"{x.Employee.FirstName} {x.Employee.LastName}").ToLower().Contains(term) ||
-                        x.Employee.EmployeeCode.ToLower().Contains(term) ||
+                        (!string.IsNullOrWhiteSpace(x.Employee.EmployeeSerialNumber) && x.Employee.EmployeeSerialNumber.ToLower().Contains(term)) ||
                         x.Employee.Department.ToLower().Contains(term)
                     )) ||
                     x.Status.ToLower().Contains(term) ||
@@ -351,7 +355,7 @@ public class AttendanceController : Controller
             : list.Where(x => x.Status == "Present")
                 .Select(x => x.EmployeeId > 0
                     ? $"id:{x.EmployeeId}"
-                    : $"code:{(x.Employee?.EmployeeCode ?? x.Employee?.FullName ?? "").Trim().ToLowerInvariant()}")
+                    : $"bio:{(x.Employee?.EmployeeSerialNumber ?? x.Employee?.FullName ?? x.Employee?.EmployeeCode ?? "").Trim().ToLowerInvariant()}")
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Count();
         ViewBag.AbsentCount = list.Count(x => x.Status == "Absent");

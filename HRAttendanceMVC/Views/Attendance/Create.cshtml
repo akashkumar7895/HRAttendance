@@ -434,11 +434,13 @@
                 </p>
 
                 <div class="mb-3">
-                    <label class="form-label small fw-semibold text-secondary">Employee</label>
+                    <label class="form-label small fw-semibold text-secondary">Employee (Serial No. &amp; Name)</label>
                     <select id="simEmployeeSelect" class="form-select">
                         @foreach (var e in employees)
                         {
-                            <option value="@e.EmployeeCode">@e.EmployeeCode - @e.FullName</option>
+                            var simVal = !string.IsNullOrWhiteSpace(e.EmployeeSerialNumber) ? e.EmployeeSerialNumber : e.FullName;
+                            var simLabel = !string.IsNullOrWhiteSpace(e.EmployeeSerialNumber) ? $"Serial {e.EmployeeSerialNumber}" : "No Serial";
+                            <option value="@simVal" data-name="@e.FullName">@simLabel - @e.FullName</option>
                         }
                     </select>
                 </div>
@@ -649,14 +651,18 @@
             const btnSim = document.getElementById('btnExecuteSimulatePunch');
             if (btnSim) {
                 btnSim.addEventListener('click', async function () {
-                    const empCode = document.getElementById('simEmployeeSelect').value;
+                    const simSel = document.getElementById('simEmployeeSelect');
+                    const selectedOption = simSel.options[simSel.selectedIndex];
+                    const empSerial = simSel.value;
+                    const empName = selectedOption ? (selectedOption.getAttribute('data-name') || '') : '';
                     const pType = document.getElementById('simPunchType').value;
                     btnSim.disabled = true;
                     btnSim.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i> Punching...';
 
                     try {
                         const fd = new FormData();
-                        fd.append('employeeCode', empCode);
+                        fd.append('employeeSerialNumber', empSerial);
+                        fd.append('employeeName', empName);
                         fd.append('punchType', pType);
 
                         const res = await fetch('/api/biometric/simulate', {

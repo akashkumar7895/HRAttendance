@@ -31,12 +31,12 @@
 
 <div class="table-responsive card">
     <table class="table table-hover align-middle mb-0">
-        <thead><tr><th>Code</th><th>Name</th><th>Email</th><th>Department</th><th>Designation</th><th>Category</th><th>Joining Date</th><th>Status</th><th>Action</th></tr></thead>
+        <thead><tr><th>Code</th><th>Serial No.</th><th>Name</th><th>Email</th><th>Department</th><th>Designation</th><th>Category</th><th>Joining Date</th><th>Status</th><th>Action</th></tr></thead>
         <tbody>
             @if (!(Model?.Any() ?? false))
             {
                 <tr>
-                    <td colspan="9" class="text-center text-muted py-4">
+                    <td colspan="10" class="text-center text-muted py-4">
                         @(showArchived ? "No archived / inactive employees found." : "No active employees found.")
                     </td>
                 </tr>
@@ -47,6 +47,7 @@
                 {
                     <tr>
                         <td>@x.EmployeeCode</td>
+                        <td>@(string.IsNullOrWhiteSpace(x.EmployeeSerialNumber) ? "-" : x.EmployeeSerialNumber)</td>
                         <td>@x.FullName</td>
                         <td>@x.Email</td>
                         <td>@x.Department</td>

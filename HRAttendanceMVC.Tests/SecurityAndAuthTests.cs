@@ -245,7 +245,8 @@ public class SecurityAndAuthTests
 
         db.Employees.Add(new HRAttendanceMVC.Domain.Enities.Employee
         {
-            EmployeeCode = "BIO10",
+            EmployeeCode = "BIO-CODE-10",
+            EmployeeSerialNumber = "SN-BIO10",
             FirstName = "Bio",
             LastName = "User",
             Email = "bio10@test.local",
@@ -267,7 +268,7 @@ public class SecurityAndAuthTests
         var cache = new MemoryCache(new MemoryCacheOptions());
         var controller = new BiometricController(attendanceService, auditService, config, cache, NullLogger<BiometricController>.Instance);
 
-        var payload = JsonDocument.Parse("""{"employeeCode":"BIO10","punchTime":"2026-09-02T09:30:00","deviceId":"DEV-1","type":"in"}""").RootElement;
+        var payload = JsonDocument.Parse("""{"serialNumber":"SN-BIO10","employeeName":"Bio User","punchTime":"2026-09-02T09:30:00","deviceId":"DEV-1","type":"in"}""").RootElement;
 
         // Missing header -> 401
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };

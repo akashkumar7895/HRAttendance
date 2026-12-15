@@ -32,6 +32,17 @@ public class EmployeeRepository : Repository<Employee>, IEmployeeRepository
         return !await query.AnyAsync(cancellationToken);
     }
 
+    public async Task<bool> IsSerialNumberUniqueAsync(string employeeSerialNumber, int? excludeId = null, int? hrUserId = null, CancellationToken cancellationToken = default)
+    {
+        var normalized = employeeSerialNumber.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(normalized)) return true;
+
+        var query = DbSet.AsNoTracking().Where(x => x.EmployeeSerialNumber != null && x.EmployeeSerialNumber.Trim().ToLower() == normalized);
+        if (excludeId.HasValue) query = query.Where(x => x.Id != excludeId.Value);
+        if (hrUserId.HasValue) query = query.Where(x => x.HrUserId == hrUserId.Value);
+        return !await query.AnyAsync(cancellationToken);
+    }
+
     public async Task<bool> IsPhoneUniqueAsync(string phone, int? excludeId = null, int? hrUserId = null, CancellationToken cancellationToken = default)
     {
         var normalized = phone.Trim();
@@ -71,25 +82,69 @@ public class EmployeeRepository : Repository<Employee>, IEmployeeRepository
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<Employee?> GetByBiometricIdentifierAsync(string employeeCodeOrId, int? hrUserId = null, CancellationToken cancellationToken = default)
+    public async Task<Employee?> GetByBiometricIdentifierAsync(string employeeSerialOrName, int? hrUserId = null, string? employeeName = null, CancellationToken cancellationToken = default)
     {
-        var trimmed = employeeCodeOrId.Trim();
+        var trimmed = employeeSerialOrName?.Trim() ?? string.Empty;
+        var trimmedName = employeeName?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(trimmed) && string.IsNullOrEmpty(trimmedName))
+        {
+            return null;
+        }
+
         var query = DbSet.AsNoTracking().Where(e => e.IsActive);
         if (hrUserId.HasValue)
         {
             query = query.Where(e => e.HrUserId == hrUserId.Value);
         }
 
-        var normalizedLower = trimmed.ToLowerInvariant();
-        var byCode = await query.FirstOrDefaultAsync(e => e.EmployeeCode.ToLower() == normalizedLower, cancellationToken);
-        if (byCode != null) return byCode;
-
-        if (int.TryParse(trimmed, out var numericId))
+        var normalizedSerialLower = trimmed.ToLowerInvariant();
+        if (!string.IsNullOrEmpty(normalizedSerialLower))
         {
-            return await query.FirstOrDefaultAsync(e => e.Id == numericId, cancellationToken);
+            var exactSerial = await query.FirstOrDefaultAsync(
+                e => e.EmployeeSerialNumber != null && e.EmployeeSerialNumber.Trim().ToLower() == normalizedSerialLower,
+                cancellationToken);
+            if (exactSerial != null) return exactSerial;
+        }
+
+        var activeEmployees = await query.ToListAsync(cancellationToken);
+
+        if (!string.IsNullOrEmpty(trimmed))
+        {
+            var strippedSerial = trimmed.TrimStart('0');
+            if (!string.IsNullOrEmpty(strippedSerial))
+            {
+                var byStrippedSerial = activeEmployees.FirstOrDefault(e =>
+                    !string.IsNullOrWhiteSpace(e.EmployeeSerialNumber) &&
+                    string.Equals(e.EmployeeSerialNumber.Trim().TrimStart('0'), strippedSerial, StringComparison.OrdinalIgnoreCase));
+                if (byStrippedSerial != null) return byStrippedSerial;
+            }
+        }
+
+        var nameLookup = !string.IsNullOrEmpty(trimmedName) ? trimmedName : trimmed;
+        var normalizedTargetName = NormalizeName(nameLookup);
+        if (!string.IsNullOrEmpty(normalizedTargetName))
+        {
+            var fullNameMatches = activeEmployees
+                .Where(e => string.Equals(NormalizeName(e.FullName), normalizedTargetName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (fullNameMatches.Count == 1) return fullNameMatches[0];
+
+            if (!normalizedTargetName.Contains(' '))
+            {
+                var firstNameMatches = activeEmployees
+                    .Where(e => string.Equals(NormalizeName(e.FirstName), normalizedTargetName, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (firstNameMatches.Count == 1) return firstNameMatches[0];
+            }
         }
 
         return null;
+    }
+
+    private static string NormalizeName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        return string.Join(' ', value.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
     public async Task<bool> ForceDeleteWithRelatedAsync(int employeeId, CancellationToken cancellationToken = default)

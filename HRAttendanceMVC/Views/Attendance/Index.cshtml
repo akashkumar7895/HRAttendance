@@ -416,7 +416,16 @@
                                 <td class="text-muted small">@index</td>
                                 <td>
                                     <div class="fw-semibold text-dark">@x.Employee?.FullName?.Trim()</div>
-                                    @if (!string.IsNullOrEmpty(x.Employee?.EmployeeCode))
+                                    @if (hasBiometric)
+                                    {
+                                        @if (!string.IsNullOrWhiteSpace(x.Employee?.EmployeeSerialNumber))
+                                        {
+                                            <span class="badge bg-light text-secondary border small" style="font-size: 10px;">
+                                                Serial: @x.Employee.EmployeeSerialNumber
+                                            </span>
+                                        }
+                                    }
+                                    else if (!string.IsNullOrEmpty(x.Employee?.EmployeeCode))
                                     {
                                         <span class="badge bg-light text-secondary border small" style="font-size: 10px;">
                                             @x.Employee.EmployeeCode

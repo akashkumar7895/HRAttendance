@@ -35,9 +35,11 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<Employee>(entity =>
         {
             entity.HasIndex(x => x.EmployeeCode);
+            entity.HasIndex(x => x.EmployeeSerialNumber);
             entity.HasIndex(x => x.HrUserId);
             entity.HasIndex(x => x.Email);
             entity.HasIndex(x => new { x.HrUserId, x.EmployeeCode }).IsUnique();
+            entity.Property(x => x.EmployeeSerialNumber).HasMaxLength(50);
             entity.Property(x => x.Phone).HasMaxLength(20);
             entity.Property(x => x.EmployeeCategory)
                 .HasMaxLength(50)

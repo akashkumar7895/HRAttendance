@@ -134,7 +134,7 @@ public class EmployeeController : Controller
 
     [HttpPost, ValidateAntiForgeryToken]
     [RequirePermission(PermissionConstants.Employees, PermissionConstants.PermissionAccess.Edit)]
-    public async Task<IActionResult> Create([Bind("EmployeeCode,FirstName,LastName,Email,Phone,Department,Designation,EmployeeCategory,JoiningDate,IsActive")] Employee employee)
+    public async Task<IActionResult> Create([Bind("EmployeeCode,EmployeeSerialNumber,FirstName,LastName,Email,Phone,Department,Designation,EmployeeCategory,JoiningDate,IsActive")] Employee employee)
     {
         if (!IsSuperAdmin && CurrentHrUserId <= 0) return Challenge();
         employee.HrUserId = CurrentHrUserId > 0 ? CurrentHrUserId : 1;

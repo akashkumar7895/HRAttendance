@@ -12,6 +12,10 @@ public class Employee
     [Display(Name = "Employee Code")]
     public string EmployeeCode { get; set; } = "";
 
+    [StringLength(50)]
+    [Display(Name = "Employee Serial Number")]
+    public string? EmployeeSerialNumber { get; set; }
+
     [Required, StringLength(50)]
     [Display(Name = "First Name")]
     public string FirstName { get; set; } = "";

@@ -1192,7 +1192,7 @@ public sealed class BiometricLiveService
                 Employee = new HRAttendanceMVC.Domain.Enities.Employee
                 {
                     Id = 0,
-                    EmployeeCode = shortId,
+                    EmployeeSerialNumber = shortId,
                     FirstName = firstName,
                     LastName = lastName,
                     Department = "Biometric Machine",
@@ -1247,47 +1247,38 @@ public sealed class BiometricLiveService
         string? rawUserId,
         Dictionary<string, string>? deviceUserNameByKey = null)
     {
+        static string NormName(string? v) =>
+            string.IsNullOrWhiteSpace(v) ? "" : string.Join(' ', v.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
         var candidates = new[] { cardNo, rawUserId, cardNo?.TrimStart('0'), rawUserId?.TrimStart('0') }
             .Where(x => !string.IsNullOrWhiteSpace(x))
             .Select(x => x!.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        // 1. Match by EmployeeSerialNumber (exact, trimmed, case-insensitive)
         foreach (var cand in candidates)
         {
-            var exact = employees.FirstOrDefault(e =>
-                string.Equals(e.EmployeeCode.Trim(), cand, StringComparison.OrdinalIgnoreCase));
-            if (exact != null) return exact;
+            var exactSerial = employees.FirstOrDefault(e =>
+                !string.IsNullOrWhiteSpace(e.EmployeeSerialNumber) &&
+                string.Equals(e.EmployeeSerialNumber.Trim(), cand, StringComparison.OrdinalIgnoreCase));
+            if (exactSerial != null) return exactSerial;
         }
 
+        // 2. Match by leading-zero-stripped EmployeeSerialNumber
         foreach (var cand in candidates)
         {
             var strippedCand = cand.TrimStart('0');
             if (string.IsNullOrEmpty(strippedCand)) continue;
-            var strippedMatch = employees.FirstOrDefault(e =>
-                Regex.IsMatch(e.EmployeeCode.Trim(), @"^\d+$") &&
-                string.Equals(e.EmployeeCode.Trim().TrimStart('0'), strippedCand, StringComparison.OrdinalIgnoreCase));
-            if (strippedMatch != null) return strippedMatch;
+            var strippedSerialMatch = employees.FirstOrDefault(e =>
+                !string.IsNullOrWhiteSpace(e.EmployeeSerialNumber) &&
+                string.Equals(e.EmployeeSerialNumber.Trim().TrimStart('0'), strippedCand, StringComparison.OrdinalIgnoreCase));
+            if (strippedSerialMatch != null) return strippedSerialMatch;
         }
 
-        // Unique trailing-digits EmployeeCode match (e.g., EMP045 / EMP-45 -> 45)
-        foreach (var cand in candidates)
-        {
-            var strippedCand = cand.TrimStart('0');
-            if (string.IsNullOrEmpty(strippedCand) || !Regex.IsMatch(strippedCand, @"^\d+$")) continue;
-            var trailingMatches = employees.Where(e =>
-            {
-                var m = Regex.Match(e.EmployeeCode.Trim(), @"(\d+)$");
-                return m.Success && string.Equals(m.Groups[1].Value.TrimStart('0'), strippedCand, StringComparison.OrdinalIgnoreCase);
-            }).ToList();
-            if (trailingMatches.Count == 1) return trailingMatches[0];
-        }
-
+        // 3. Match by Employee Name from biometric device user map (FullName or unambiguous FirstName)
         if (deviceUserNameByKey != null)
         {
-            static string NormName(string? v) =>
-                string.IsNullOrWhiteSpace(v) ? "" : string.Join(' ', v.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-
             foreach (var cand in candidates)
             {
                 if (deviceUserNameByKey.TryGetValue(cand, out var duName) && !string.IsNullOrWhiteSpace(duName))
@@ -1884,22 +1875,53 @@ public sealed class BiometricLiveService
         }
 
         // 3. Merge HR portal Employees (takes priority for Name, Department, Designation!)
+        var hrByNormName = new Dictionary<string, HRAttendanceMVC.Domain.Enities.Employee>(StringComparer.OrdinalIgnoreCase);
+        var hrDupNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var he in hrEmployees)
         {
-            var normCard = NormalizeCard(he.EmployeeCode);
-            var stripped = he.EmployeeCode.Trim().TrimStart('0');
+            var normFullName = string.Join(' ', (he.FullName ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            if (!string.IsNullOrEmpty(normFullName))
+            {
+                if (!hrByNormName.TryAdd(normFullName, he)) hrDupNames.Add(normFullName);
+            }
+
+            var serial = (he.EmployeeSerialNumber ?? "").Trim();
+            if (string.IsNullOrEmpty(serial)) continue;
+
+            var normSerial = NormalizeCard(serial);
+            var stripped = serial.TrimStart('0');
             var rec = new BiometricEmployeeView
             {
                 Empid = he.Id.ToString(),
                 EmpName = he.FullName,
-                EmpCode = he.EmployeeCode,
-                CardNo = !string.IsNullOrEmpty(normCard) ? normCard : he.EmployeeCode,
+                EmpCode = serial,
+                SerialNumber = serial,
+                CardNo = !string.IsNullOrEmpty(normSerial) ? normSerial! : serial,
                 Dept_Names = string.IsNullOrWhiteSpace(he.Department) ? "-" : he.Department,
                 Desig_names = string.IsNullOrWhiteSpace(he.Designation) ? "-" : he.Designation
             };
-            empByKey[he.EmployeeCode.Trim()] = rec;
-            if (!string.IsNullOrEmpty(normCard)) empByKey[normCard] = rec;
+            empByKey[serial] = rec;
+            if (!string.IsNullOrEmpty(normSerial)) empByKey[normSerial] = rec;
             if (!string.IsNullOrEmpty(stripped)) empByKey[stripped] = rec;
+        }
+
+        foreach (var existingKvp in empByKey.ToList())
+        {
+            var existingName = string.Join(' ', (existingKvp.Value.EmpName ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            if (!string.IsNullOrEmpty(existingName) && !hrDupNames.Contains(existingName) && hrByNormName.TryGetValue(existingName, out var matchedHe))
+            {
+                var serial = !string.IsNullOrWhiteSpace(matchedHe.EmployeeSerialNumber) ? matchedHe.EmployeeSerialNumber.Trim() : existingKvp.Value.SerialNumber;
+                existingKvp.Value.EmpName = matchedHe.FullName;
+                if (!string.IsNullOrWhiteSpace(serial))
+                {
+                    existingKvp.Value.SerialNumber = serial;
+                    existingKvp.Value.EmpCode = serial;
+                }
+                if (string.IsNullOrWhiteSpace(existingKvp.Value.Dept_Names) || existingKvp.Value.Dept_Names == "-")
+                    existingKvp.Value.Dept_Names = string.IsNullOrWhiteSpace(matchedHe.Department) ? "-" : matchedHe.Department;
+                if (string.IsNullOrWhiteSpace(existingKvp.Value.Desig_names) || existingKvp.Value.Desig_names == "-")
+                    existingKvp.Value.Desig_names = string.IsNullOrWhiteSpace(matchedHe.Designation) ? "-" : matchedHe.Designation;
+            }
         }
 
         // Strict MDB machine serial matching
@@ -2171,15 +2193,23 @@ public sealed class BiometricLiveService
 
         foreach (var he in hrEmployees)
         {
-            var norm = NormalizeCard(he.EmployeeCode);
-            var shortCode = he.EmployeeCode.Trim().TrimStart('0');
-            if (!empOutMap.ContainsKey(shortCode) && !empOutMap.ContainsKey(norm) && !empOutMap.ContainsKey(he.EmployeeCode))
+            var serial = (he.EmployeeSerialNumber ?? "").Trim();
+            var normSerial = NormalizeCard(serial);
+            var shortSerial = serial.TrimStart('0');
+            var normFullName = string.Join(' ', (he.FullName ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            bool alreadyMapped =
+                (!string.IsNullOrEmpty(serial) && (empOutMap.ContainsKey(serial) || (!string.IsNullOrEmpty(normSerial) && empOutMap.ContainsKey(normSerial)) || (!string.IsNullOrEmpty(shortSerial) && empOutMap.ContainsKey(shortSerial)))) ||
+                (!string.IsNullOrEmpty(normFullName) && empOutMap.Values.Any(v => string.Equals(string.Join(' ', (v.EmpName ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)), normFullName, StringComparison.OrdinalIgnoreCase)));
+
+            if (!alreadyMapped)
             {
-                empOutMap[he.EmployeeCode] = new BiometricEmployeeView
+                var mapKey = !string.IsNullOrEmpty(serial) ? serial : $"emp-{he.Id}";
+                empOutMap[mapKey] = new BiometricEmployeeView
                 {
                     Empid = he.Id.ToString(),
-                    EmpCode = he.EmployeeCode,
-                    CardNo = !string.IsNullOrEmpty(norm) ? norm : he.EmployeeCode,
+                    EmpCode = serial,
+                    SerialNumber = serial,
+                    CardNo = !string.IsNullOrEmpty(normSerial) ? normSerial! : (!string.IsNullOrEmpty(serial) ? serial : "-"),
                     EmpName = he.FullName,
                     Dept_Names = string.IsNullOrWhiteSpace(he.Department) ? "-" : he.Department,
                     Desig_names = string.IsNullOrWhiteSpace(he.Designation) ? "-" : he.Designation

@@ -19,6 +19,9 @@
                 var punchSrc = string.IsNullOrEmpty(x.PunchSource) ? "Web Portal" : x.PunchSource;
                 var inSrc = string.IsNullOrEmpty(x.CheckInSource) ? punchSrc : x.CheckInSource;
                 var outSrc = string.IsNullOrEmpty(x.CheckOutSource) ? punchSrc : x.CheckOutSource;
+                var isBioRecord = punchSrc.Contains("Biometric", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(inSrc, "Biometric Machine", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(outSrc, "Biometric Machine", StringComparison.OrdinalIgnoreCase);
 
                 <tr>
                     <td>
@@ -27,7 +30,16 @@
                     </td>
                     <td>
                         <div class="fw-semibold text-dark">@(x.Employee?.FullName ?? $"Employee #{x.EmployeeId}")</div>
-                        @if (!string.IsNullOrEmpty(x.Employee?.EmployeeCode))
+                        @if (isBioRecord)
+                        {
+                            @if (!string.IsNullOrWhiteSpace(x.Employee?.EmployeeSerialNumber))
+                            {
+                                <span class="badge bg-light text-secondary border" style="font-size: 10px;">
+                                    Serial: @x.Employee.EmployeeSerialNumber
+                                </span>
+                            }
+                        }
+                        else if (!string.IsNullOrEmpty(x.Employee?.EmployeeCode))
                         {
                             <span class="badge bg-light text-secondary border" style="font-size: 10px;">
                                 @x.Employee.EmployeeCode

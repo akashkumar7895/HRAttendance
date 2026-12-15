@@ -260,6 +260,10 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<string>("EmployeeSerialNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
                     b.Property<string>("FirstName")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -288,6 +292,8 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                     b.HasIndex("Email");
 
                     b.HasIndex("EmployeeCode");
+
+                    b.HasIndex("EmployeeSerialNumber");
 
                     b.HasIndex("HrUserId");
 

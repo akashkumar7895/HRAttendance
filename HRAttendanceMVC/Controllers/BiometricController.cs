@@ -80,6 +80,7 @@ public class BiometricController : ControllerBase
         try
         {
             string? userId = null;
+            string? employeeName = null;
             string? punchTimeStr = null;
             string? punchType = null;
             string? deviceId = "Realtime-WiFi";
@@ -88,8 +89,11 @@ public class BiometricController : ControllerBase
             if (jsonBody.HasValue && jsonBody.Value.ValueKind == JsonValueKind.Object)
             {
                 var root = jsonBody.Value;
-                if (root.TryGetProperty("userId", out var u) || root.TryGetProperty("enrollid", out u) || root.TryGetProperty("employeeCode", out u) || root.TryGetProperty("id", out u))
+                if (root.TryGetProperty("employeeSerialNumber", out var u) || root.TryGetProperty("serialNumber", out u) || root.TryGetProperty("userId", out u) || root.TryGetProperty("enrollid", out u) || root.TryGetProperty("id", out u))
                     userId = u.ToString();
+
+                if (root.TryGetProperty("employeeName", out var n) || root.TryGetProperty("empName", out n) || root.TryGetProperty("name", out n) || root.TryGetProperty("userName", out n))
+                    employeeName = n.ToString();
 
                 if (root.TryGetProperty("time", out var t) || root.TryGetProperty("attTime", out t) || root.TryGetProperty("punchTime", out t) || root.TryGetProperty("datetime", out t))
                     punchTimeStr = t.ToString();
@@ -108,9 +112,16 @@ public class BiometricController : ControllerBase
             {
                 if (string.IsNullOrEmpty(userId))
                 {
-                    userId = Request.Form["userId"].FirstOrDefault()
-                          ?? Request.Form["enrollid"].FirstOrDefault()
-                          ?? Request.Form["employeeCode"].FirstOrDefault();
+                    userId = Request.Form["employeeSerialNumber"].FirstOrDefault()
+                          ?? Request.Form["serialNumber"].FirstOrDefault()
+                          ?? Request.Form["userId"].FirstOrDefault()
+                          ?? Request.Form["enrollid"].FirstOrDefault();
+                }
+
+                if (string.IsNullOrEmpty(employeeName))
+                {
+                    employeeName = Request.Form["employeeName"].FirstOrDefault()
+                                ?? Request.Form["name"].FirstOrDefault();
                 }
 
                 if (string.IsNullOrEmpty(punchTimeStr))
@@ -129,15 +140,21 @@ public class BiometricController : ControllerBase
             }
 
             if (string.IsNullOrEmpty(userId))
-                userId = Request.Query["userId"].FirstOrDefault() ?? Request.Query["enrollid"].FirstOrDefault();
+                userId = Request.Query["employeeSerialNumber"].FirstOrDefault()
+                      ?? Request.Query["serialNumber"].FirstOrDefault()
+                      ?? Request.Query["userId"].FirstOrDefault()
+                      ?? Request.Query["enrollid"].FirstOrDefault();
+            if (string.IsNullOrEmpty(employeeName))
+                employeeName = Request.Query["employeeName"].FirstOrDefault()
+                            ?? Request.Query["name"].FirstOrDefault();
             if (string.IsNullOrEmpty(punchTimeStr))
                 punchTimeStr = Request.Query["time"].FirstOrDefault();
             if (string.IsNullOrEmpty(punchType))
                 punchType = Request.Query["type"].FirstOrDefault();
 
-            if (string.IsNullOrEmpty(userId))
+            if (string.IsNullOrEmpty(userId) && string.IsNullOrEmpty(employeeName))
             {
-                return BadRequest(new { success = false, message = "Missing employee/user identifier (userId or enrollid required)." });
+                return BadRequest(new { success = false, message = "Missing employee serial number or name (serialNumber/userId/employeeName required)." });
             }
 
             DateTime punchTime = TimeHelper.Now;
@@ -146,9 +163,10 @@ public class BiometricController : ControllerBase
                 punchTime = parsed;
             }
 
+            var replayToken = (!string.IsNullOrWhiteSpace(userId) ? userId : employeeName)!.Trim().ToLowerInvariant();
             // Replay protection: prevent identical duplicate punch submissions within configured window
             var replaySeconds = _configuration.GetValue<int?>("BiometricAuth:ReplayWindowSeconds") ?? 120;
-            var replayKey = $"bio_replay:{deviceId}:{userId.Trim().ToLowerInvariant()}:{punchTime:yyyyMMddHHmmss}";
+            var replayKey = $"bio_replay:{deviceId}:{replayToken}:{punchTime:yyyyMMddHHmmss}";
             if (_memoryCache.TryGetValue(replayKey, out _))
             {
                 return Conflict(new { success = false, message = "Duplicate biometric punch rejected (replay protection)." });
@@ -157,12 +175,15 @@ public class BiometricController : ControllerBase
 
             if (_db != null)
             {
-                var checkCode = userId.Trim();
-                var strippedCode = checkCode.TrimStart('0');
+                var checkSerial = (userId ?? string.Empty).Trim();
+                var strippedSerial = checkSerial.TrimStart('0');
+                var checkName = string.IsNullOrWhiteSpace(employeeName) ? null : employeeName.Trim().ToLower();
                 var empHrId = await _db.Employees.AsNoTracking()
                     .Where(e => e.IsActive
                         && (!tenantHrUserId.HasValue || e.HrUserId == tenantHrUserId.Value)
-                        && (e.EmployeeCode == checkCode || e.EmployeeCode == strippedCode))
+                        && ((!string.IsNullOrEmpty(checkSerial) && e.EmployeeSerialNumber != null &&
+                                (e.EmployeeSerialNumber == checkSerial || e.EmployeeSerialNumber == strippedSerial))
+                            || (checkName != null && (e.FirstName + " " + e.LastName).ToLower() == checkName)))
                     .Select(e => (int?)e.HrUserId)
                     .FirstOrDefaultAsync();
 
@@ -177,16 +198,16 @@ public class BiometricController : ControllerBase
                 }
             }
 
-            var result = await _attendanceService.RecordBiometricPunchAsync(userId, punchTime, punchType, deviceId, tenantHrUserId);
+            var result = await _attendanceService.RecordBiometricPunchAsync(userId ?? string.Empty, punchTime, punchType, deviceId, tenantHrUserId, employeeName);
 
             if (result.Success)
             {
-                _logger.LogInformation("Biometric punch logged successfully for employee {UserId} at {PunchTime}", userId, punchTime);
+                _logger.LogInformation("Biometric punch logged successfully for employee {UserId} ({EmployeeName}) at {PunchTime}", userId, employeeName, punchTime);
                 await _auditLogService.LogAsync(
                     "BiometricPunch",
                     entityType: "Attendance",
                     entityId: result.Data?.Id.ToString(),
-                    details: $"Device={deviceId}, EmployeeCode={userId}, Time={punchTime:yyyy-MM-dd HH:mm:ss}",
+                    details: $"Device={deviceId}, EmployeeSerialNumber={userId}, EmployeeName={employeeName}, Time={punchTime:yyyy-MM-dd HH:mm:ss}",
                     ipAddress: HttpContext.Connection.RemoteIpAddress?.ToString());
 
                 return Ok(new
@@ -216,20 +237,22 @@ public class BiometricController : ControllerBase
     [HttpPost("simulate")]
     [Authorize(Roles = "Admin,HR")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> SimulateTestPunch([FromForm] string? employeeCode, [FromForm] string? punchType)
+    public async Task<IActionResult> SimulateTestPunch([FromForm] string? employeeSerialNumber, [FromForm] string? employeeName, [FromForm] string? employeeCode, [FromForm] string? punchType)
     {
-        string empCode = employeeCode ?? "1";
+        string empSerialOrCode = !string.IsNullOrWhiteSpace(employeeSerialNumber)
+            ? employeeSerialNumber
+            : (employeeCode ?? "1");
         DateTime now = TimeHelper.Now;
 
         int? hrScope = PermissionConstants.GetOrganizationScopeId(User);
 
-        var result = await _attendanceService.RecordBiometricPunchAsync(empCode, now, punchType, "REALTIME Bio-Device (Authorized Sim)", hrScope);
+        var result = await _attendanceService.RecordBiometricPunchAsync(empSerialOrCode, now, punchType, "REALTIME Bio-Device (Authorized Sim)", hrScope, employeeName);
 
         return Ok(new
         {
             success = result.Success,
             message = result.Message,
-            simulatedEmployee = empCode,
+            simulatedEmployee = !string.IsNullOrWhiteSpace(employeeName) ? $"{empSerialOrCode} ({employeeName})" : empSerialOrCode,
             simulatedTime = now.ToString("hh:mm:ss tt"),
             source = "Biometric Machine"
         });

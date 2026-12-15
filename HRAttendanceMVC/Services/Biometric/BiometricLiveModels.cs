@@ -61,6 +61,9 @@ public sealed class BiometricEmployeeView
     [JsonPropertyName("EmpCode")]
     public string EmpCode { get; set; } = "";
 
+    [JsonPropertyName("SerialNumber")]
+    public string SerialNumber { get; set; } = "";
+
     [JsonPropertyName("CardNo")]
     public string CardNo { get; set; } = "";
 

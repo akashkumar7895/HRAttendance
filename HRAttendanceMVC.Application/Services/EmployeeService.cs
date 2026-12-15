@@ -92,6 +92,31 @@ public class EmployeeService : IEmployeeService
         return hrEmployee;
     }
 
+    private async Task<(bool Success, string? NormalizedSerialNumber, string? ErrorMessage)> ValidateAndNormalizeUniqueSerialNumberAsync(
+        string? rawSerialNumber,
+        int? excludeEmployeeId,
+        int hrUserId)
+    {
+        var normalizedSerial = string.IsNullOrWhiteSpace(rawSerialNumber) ? null : rawSerialNumber.Trim();
+        if (string.IsNullOrEmpty(normalizedSerial))
+        {
+            return (true, null, null);
+        }
+
+        if (normalizedSerial.Length > 50)
+        {
+            return (false, null, "Employee Serial Number cannot exceed 50 characters.");
+        }
+
+        var isSerialUnique = await _unitOfWork.Employees.IsSerialNumberUniqueAsync(normalizedSerial, excludeEmployeeId, hrUserId);
+        if (!isSerialUnique)
+        {
+            return (false, null, "Employee Serial Number already exists for another employee.");
+        }
+
+        return (true, normalizedSerial, null);
+    }
+
     private async Task<(bool Success, string? NormalizedPhone, string? ErrorMessage)> ValidateAndNormalizeUniquePhoneAsync(
         string? rawPhone,
         int? excludeEmployeeId,
@@ -127,6 +152,12 @@ public class EmployeeService : IEmployeeService
             return ServiceResult<Employee>.Failed("Employee Code already exists.", nameof(employee.EmployeeCode));
         }
 
+        var serialCheck = await ValidateAndNormalizeUniqueSerialNumberAsync(employee.EmployeeSerialNumber, null, employee.HrUserId);
+        if (!serialCheck.Success)
+        {
+            return ServiceResult<Employee>.Failed(serialCheck.ErrorMessage!, nameof(employee.EmployeeSerialNumber));
+        }
+
         var phoneCheck = await ValidateAndNormalizeUniquePhoneAsync(employee.Phone, null, employee.HrUserId);
         if (!phoneCheck.Success)
         {
@@ -147,6 +178,7 @@ public class EmployeeService : IEmployeeService
         }
 
         employee.EmployeeCode = employee.EmployeeCode.Trim();
+        employee.EmployeeSerialNumber = serialCheck.NormalizedSerialNumber;
         employee.Email = employee.Email.Trim();
         employee.Phone = phoneCheck.NormalizedPhone;
         await _unitOfWork.Employees.AddAsync(employee);
@@ -174,6 +206,12 @@ public class EmployeeService : IEmployeeService
             return ServiceResult<Employee>.Failed("Employee Code already exists.", nameof(employee.EmployeeCode));
         }
 
+        var serialCheck = await ValidateAndNormalizeUniqueSerialNumberAsync(employee.EmployeeSerialNumber, id, existing.HrUserId);
+        if (!serialCheck.Success)
+        {
+            return ServiceResult<Employee>.Failed(serialCheck.ErrorMessage!, nameof(employee.EmployeeSerialNumber));
+        }
+
         var phoneCheck = await ValidateAndNormalizeUniquePhoneAsync(employee.Phone, id, existing.HrUserId);
         if (!phoneCheck.Success)
         {
@@ -193,6 +231,7 @@ public class EmployeeService : IEmployeeService
         }
 
         existing.EmployeeCode = employee.EmployeeCode.Trim();
+        existing.EmployeeSerialNumber = serialCheck.NormalizedSerialNumber;
         existing.FirstName = employee.FirstName.Trim();
         existing.LastName = employee.LastName.Trim();
         existing.Email = employee.Email.Trim();

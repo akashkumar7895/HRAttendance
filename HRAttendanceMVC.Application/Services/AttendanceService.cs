@@ -282,17 +282,22 @@ public class AttendanceService : IAttendanceService
         DateTime punchTime,
         string? punchType = null,
         string? deviceId = null,
-        int? hrUserId = null)
+        int? hrUserId = null,
+        string? employeeName = null)
     {
-        if (string.IsNullOrWhiteSpace(employeeCodeOrId))
+        if (string.IsNullOrWhiteSpace(employeeCodeOrId) && string.IsNullOrWhiteSpace(employeeName))
         {
-            return ServiceResult<Attendance>.Failed("Employee identifier is required.");
+            return ServiceResult<Attendance>.Failed("Employee serial number or name is required.");
         }
 
-        var employee = await _unitOfWork.Employees.GetByBiometricIdentifierAsync(employeeCodeOrId.Trim(), hrUserId);
+        var employee = await _unitOfWork.Employees.GetByBiometricIdentifierAsync(
+            employeeCodeOrId?.Trim() ?? string.Empty,
+            hrUserId,
+            employeeName?.Trim());
         if (employee == null)
         {
-            return ServiceResult<Attendance>.Failed($"Employee matching '{employeeCodeOrId}' not found.");
+            var identifier = !string.IsNullOrWhiteSpace(employeeCodeOrId) ? employeeCodeOrId : employeeName;
+            return ServiceResult<Attendance>.Failed($"Employee matching '{identifier}' not found.");
         }
 
         var targetDate = punchTime.Date;

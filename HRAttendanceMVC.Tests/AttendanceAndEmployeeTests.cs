@@ -63,10 +63,11 @@ public class AttendanceAndEmployeeTests
         db.Users.AddRange(hr1, hr2);
         await db.SaveChangesAsync();
 
-        // Same numeric/code identifier in two separate HR tenants
+        // Same biometric serial number in two separate HR tenants (EmployeeCode differs)
         var emp1 = new Employee
         {
-            EmployeeCode = "101",
+            EmployeeCode = "EMP-T1",
+            EmployeeSerialNumber = "101",
             FirstName = "TenantOne",
             LastName = "Worker",
             Email = "t1@test.local",
@@ -77,7 +78,8 @@ public class AttendanceAndEmployeeTests
         };
         var emp2 = new Employee
         {
-            EmployeeCode = "101",
+            EmployeeCode = "EMP-T2",
+            EmployeeSerialNumber = "101",
             FirstName = "TenantTwo",
             LastName = "Worker",
             Email = "t2@test.local",
@@ -98,6 +100,10 @@ public class AttendanceAndEmployeeTests
         Assert.Equal(emp2.Id, res.Data!.EmployeeId);
         Assert.Equal("DEV-T2", res.Data.DeviceId);
         Assert.False(db.Attendances.Any(a => a.EmployeeId == emp1.Id));
+
+        // Biometric punch must NOT match EmployeeCode when EmployeeSerialNumber and Name do not match
+        var codeMismatch = await service.RecordBiometricPunchAsync("EMP-T2", punchTime, "in", "DEV-T2", hrUserId: hr2.Id);
+        Assert.False(codeMismatch.Success);
     }
 
     [Fact]
@@ -169,6 +175,112 @@ public class AttendanceAndEmployeeTests
         Assert.True(forceDelete.Success);
         Assert.Null(await service.GetEmployeeByIdAsync(e1.Data.Id));
         Assert.False(db.Attendances.Any(a => a.EmployeeId == e1.Data.Id));
+    }
+
+    [Fact]
+    public async Task EmployeeService_PersistsAndEnforcesUniqueSerialNumberPerTenant()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr1 = TestDbFactory.CreateUser("hr.ser1@test.local", DomainStatusNames.RoleHR);
+        var hr2 = TestDbFactory.CreateUser("hr.ser2@test.local", DomainStatusNames.RoleHR);
+        db.Users.AddRange(hr1, hr2);
+        await db.SaveChangesAsync();
+
+        var service = new EmployeeService(new UnitOfWork(db));
+
+        var created1 = await service.CreateEmployeeAsync(new Employee
+        {
+            EmployeeCode = "E-1001",
+            EmployeeSerialNumber = " SR-007 ",
+            FirstName = "Rohan",
+            LastName = "Verma",
+            Email = "rohan@test.local",
+            Department = "IT",
+            Designation = "Dev",
+            JoiningDate = DateTime.Today,
+            HrUserId = hr1.Id
+        });
+        Assert.True(created1.Success);
+        Assert.Equal("SR-007", created1.Data!.EmployeeSerialNumber);
+
+        // Duplicate serial in same tenant should fail
+        var dupSameTenant = await service.CreateEmployeeAsync(new Employee
+        {
+            EmployeeCode = "E-1002",
+            EmployeeSerialNumber = "sr-007",
+            FirstName = "Sohan",
+            LastName = "Verma",
+            Email = "sohan@test.local",
+            Department = "IT",
+            Designation = "Dev",
+            JoiningDate = DateTime.Today,
+            HrUserId = hr1.Id
+        });
+        Assert.False(dupSameTenant.Success);
+
+        // Same serial in different tenant should succeed
+        var otherTenant = await service.CreateEmployeeAsync(new Employee
+        {
+            EmployeeCode = "E-1003",
+            EmployeeSerialNumber = "SR-007",
+            FirstName = "Aman",
+            LastName = "Kumar",
+            Email = "aman@test.local",
+            Department = "IT",
+            Designation = "Dev",
+            JoiningDate = DateTime.Today,
+            HrUserId = hr2.Id
+        });
+        Assert.True(otherTenant.Success);
+
+        // Update can modify EmployeeSerialNumber
+        created1.Data.EmployeeSerialNumber = "SR-008";
+        var updated = await service.UpdateEmployeeAsync(created1.Data.Id, created1.Data);
+        Assert.True(updated.Success);
+        Assert.Equal("SR-008", updated.Data!.EmployeeSerialNumber);
+    }
+
+    [Fact]
+    public async Task RecordBiometricPunch_MatchesBySerialNumberAndName_IgnoresEmployeeCode_AndLeavesPortalCodeUntouched()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr = TestDbFactory.CreateUser("hr.bioname@test.local", DomainStatusNames.RoleHR);
+        db.Users.Add(hr);
+        await db.SaveChangesAsync();
+
+        var emp = new Employee
+        {
+            EmployeeCode = "EMP-777",
+            EmployeeSerialNumber = "0042",
+            FirstName = "Priya",
+            LastName = "Nair",
+            Email = "priya@test.local",
+            Department = "HR",
+            Designation = "Manager",
+            JoiningDate = DateTime.Today,
+            HrUserId = hr.Id,
+            IsActive = true
+        };
+        db.Employees.Add(emp);
+        await db.SaveChangesAsync();
+
+        var service = new AttendanceService(new UnitOfWork(db));
+        var t = new DateTime(2026, 9, 1, 9, 30, 0);
+
+        // 1. EmployeeCode must NOT match biometric punches
+        var byEmpCode = await service.RecordBiometricPunchAsync("EMP-777", t, "in", "DEV-1", hr.Id);
+        Assert.False(byEmpCode.Success);
+
+        // 2. Leading-zero-stripped SerialNumber matches
+        var bySerial = await service.RecordBiometricPunchAsync("42", t, "in", "DEV-1", hr.Id);
+        Assert.True(bySerial.Success);
+        Assert.Equal(emp.Id, bySerial.Data!.EmployeeId);
+
+        // 3. Employee Name matches biometric punch
+        var byName = await service.RecordBiometricPunchAsync("", t.AddHours(9), "out", "DEV-1", hr.Id, employeeName: "Priya Nair");
+        Assert.True(byName.Success);
+        Assert.Equal(emp.Id, byName.Data!.EmployeeId);
+        Assert.Equal(new TimeSpan(18, 30, 0), byName.Data.CheckOut);
     }
 
     [Fact]
