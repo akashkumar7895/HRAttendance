@@ -37,6 +37,7 @@ public class PayrollController : Controller
     // ================================================================
     // INDEX - List all payroll records
     // ================================================================
+    [RequirePermission(PermissionConstants.Payroll, PermissionConstants.PermissionAccess.Read)]
     public async Task<IActionResult> Index()
     {
         var payrolls = await _payrollService.GetAllPayrollsAsync(EffectiveHrScopeId);
@@ -46,6 +47,7 @@ public class PayrollController : Controller
     // ================================================================
     // CREATE (GET)
     // ================================================================
+    [RequirePermission(PermissionConstants.Payroll, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Create()
     {
         await PopulateDropdownsAsync();
@@ -60,6 +62,7 @@ public class PayrollController : Controller
     // CREATE (POST)
     // ================================================================
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.Payroll, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Create(Payroll payroll)
     {
         // Remove computed/nav properties from validation
@@ -98,6 +101,7 @@ public class PayrollController : Controller
     // ================================================================
     // EDIT (GET)
     // ================================================================
+    [RequirePermission(PermissionConstants.Payroll, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Edit(int id, string? returnUrl = null)
     {
         var payroll = await _payrollService.GetPayrollByIdAsync(id);
@@ -116,6 +120,7 @@ public class PayrollController : Controller
     // EDIT (POST)
     // ================================================================
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.Payroll, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Edit(int id, Payroll payroll, string? returnUrl = null)
     {
         if (id != payroll.Id) return BadRequest();
@@ -153,6 +158,7 @@ public class PayrollController : Controller
     // DELETE (POST)
     // ================================================================
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.Payroll, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Delete(int id, string? returnUrl = null)
     {
         var payroll = await _payrollService.GetPayrollByIdAsync(id);
@@ -185,6 +191,7 @@ public class PayrollController : Controller
     // MARK AS PAID (POST)
     // ================================================================
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.Payroll, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> MarkAsPaid(int id, string? returnUrl = null)
     {
         var payroll = await _payrollService.GetPayrollByIdAsync(id);
@@ -216,6 +223,7 @@ public class PayrollController : Controller
     // ================================================================
     // DETAILS (GET) - Employee payroll slip / Download PDF
     // ================================================================
+    [RequirePermission(PermissionConstants.Payroll, PermissionConstants.PermissionAccess.Read)]
     public async Task<IActionResult> Details(int id, bool download = false)
     {
         var payroll = await _payrollService.GetPayrollByIdAsync(id);

@@ -173,6 +173,7 @@ public class AttendanceController : Controller
     }
     // ----------------------------------
 
+    [RequirePermission(PermissionConstants.Attendance, PermissionConstants.PermissionAccess.Read)]
     public async Task<IActionResult> Index(DateTime? date, int? month, int? year, string? search, string? status, bool editedOnly = false, bool mine = false)
     {
         var now = TimeHelper.NowFrom(_timeProvider).Date;
@@ -432,6 +433,7 @@ public class AttendanceController : Controller
     [Authorize(Roles = "Admin,HR")]
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.Attendance, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> ToggleEmployeeAttendanceMode(string mode, bool enabled, string? returnUrl = null)
     {
         var scopeId = CurrentHrUserId > 0 ? CurrentHrUserId : CurrentActorUserId;
@@ -504,6 +506,7 @@ public class AttendanceController : Controller
 
     [Authorize(Roles = "Admin,HR")]
     [HttpGet]
+    [RequirePermission(PermissionConstants.Attendance, PermissionConstants.PermissionAccess.Read)]
     public async Task<IActionResult> DesktopActivity(DateTime? date = null)
     {
         var targetDate = (date ?? TimeHelper.NowFrom(_timeProvider).Date).Date;
@@ -595,6 +598,7 @@ public class AttendanceController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     [Authorize(Roles = "Admin,HR")]
+    [RequirePermission(PermissionConstants.Attendance, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> SyncBiometric()
     {
         var orgModes = await OrganizationAttendancePolicyHelper.GetModesForOrgAsync(_db, CurrentHrUserId > 0 ? CurrentHrUserId : CurrentActorUserId);
@@ -621,6 +625,7 @@ public class AttendanceController : Controller
     }
 
     [HttpGet]
+    [RequirePermission(PermissionConstants.Attendance, PermissionConstants.PermissionAccess.Read)]
     public async Task<IActionResult> ExportCsv(DateTime? fromDate, DateTime? toDate, string? search, string? status)
     {
         if ((fromDate.HasValue && fromDate.Value.Date < MinAttendanceDate)
@@ -743,6 +748,7 @@ public class AttendanceController : Controller
         return $"{(int)span.TotalHours:D2}h {span.Minutes:D2}m {span.Seconds:D2}s";
     }
 
+    [RequirePermission(PermissionConstants.Attendance, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Create(DateTime? date, int? employeeId)
     {
         await LoadEmployeesAsync();
@@ -834,6 +840,7 @@ public class AttendanceController : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.Attendance, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Create(Attendance attendance)
     {
         if (IsEmployeeRole)
@@ -948,6 +955,7 @@ public class AttendanceController : Controller
         return RedirectToAction("Index", "Dashboard");
     }
 
+    [RequirePermission(PermissionConstants.Attendance, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Edit(int id, string? returnUrl = null)
     {
         var attendance = await _attendanceService.GetAttendanceByIdAsync(id);
@@ -978,6 +986,7 @@ public class AttendanceController : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.Attendance, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Edit(int id, Attendance attendance, string? returnUrl = null)
     {
         if (id != attendance.Id) return BadRequest();
@@ -1053,6 +1062,7 @@ public class AttendanceController : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.Attendance, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Delete(int id, string? returnUrl = null)
     {
         var item = await _attendanceService.GetAttendanceByIdAsync(id);
@@ -1094,6 +1104,7 @@ public class AttendanceController : Controller
 
     [Authorize(Roles = "Admin,HR")]
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.Attendance, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> ToggleEmployeeEditPermission(int id, string? returnUrl = null)
     {
         var item = await _attendanceService.GetAttendanceByIdAsync(id);
@@ -1358,6 +1369,7 @@ public class AttendanceController : Controller
     }
 
     [HttpGet]
+    [RequirePermission(PermissionConstants.Attendance, PermissionConstants.PermissionAccess.Read)]
     public async Task<IActionResult> GetAttendanceRecord(int employeeId, DateTime date)
     {
         if (IsEmployeeRole)
@@ -1417,6 +1429,7 @@ public class AttendanceController : Controller
     }
 
     [HttpGet]
+    [RequirePermission(PermissionConstants.Attendance, PermissionConstants.PermissionAccess.Read)]
     public async Task<IActionResult> TodayPunchStatus()
     {
         var myId = await GetMyEmployeeIdAsync();

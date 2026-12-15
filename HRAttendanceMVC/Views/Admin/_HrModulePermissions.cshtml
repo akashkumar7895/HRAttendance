@@ -1,0 +1,86 @@
+@model IEnumerable<string>
+@using HRAttendanceMVC.Domain.Helpers
+@{
+    var selectedSet = new HashSet<string>(Model ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+}
+
+<div class="mt-4 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <label class="form-label fw-bold mb-0">HR Module Permissions</label>
+        <small class="text-muted">Manage <strong>Read</strong> and <strong>Edit</strong> access separately for each module</small>
+    </div>
+    <div class="row g-2" id="hrModulePermissionsGrid">
+        @foreach (var mod in PermissionConstants.AllModules)
+        {
+            var readKey = PermissionConstants.ReadKey(mod.Key);
+            var editKey = PermissionConstants.EditKey(mod.Key);
+            bool hasLegacy = selectedSet.Contains(mod.Key);
+            bool hasRead = hasLegacy || selectedSet.Contains(readKey);
+            bool hasEdit = hasLegacy || selectedSet.Contains(editKey);
+            bool hasAny = hasRead || hasEdit;
+
+            <div class="col-md-6">
+                <div class="border rounded p-2 px-3 d-flex flex-wrap flex-sm-nowrap justify-content-between align-items-center gap-2 h-100">
+                    <div class="form-check mb-0">
+                        <input class="form-check-input hr-perm-master" type="checkbox"
+                               id="perm_@mod.Key" data-module="@mod.Key" @(hasAny ? "checked" : "") />
+                        <label class="form-check-label fw-semibold" for="perm_@mod.Key">@mod.Label</label>
+                        <small class="d-block text-muted">@mod.Description</small>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 flex-shrink-0 ms-auto">
+                        <label class="d-inline-flex align-items-center gap-1 border rounded px-2 py-1 bg-light mb-0 small fw-semibold"
+                               for="perm_@(mod.Key)_read" style="cursor: pointer;">
+                            <input class="form-check-input m-0 hr-perm-access" type="checkbox"
+                                   name="SelectedPermissions" value="@readKey"
+                                   id="perm_@(mod.Key)_read" data-module="@mod.Key" data-access="read" @(hasRead ? "checked" : "") />
+                            <span>Read</span>
+                        </label>
+                        <label class="d-inline-flex align-items-center gap-1 border rounded px-2 py-1 bg-light mb-0 small fw-semibold"
+                               for="perm_@(mod.Key)_edit" style="cursor: pointer;">
+                            <input class="form-check-input m-0 hr-perm-access" type="checkbox"
+                                   name="SelectedPermissions" value="@editKey"
+                                   id="perm_@(mod.Key)_edit" data-module="@mod.Key" data-access="edit" @(hasEdit ? "checked" : "") />
+                            <span>Edit</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+<script>
+    (function () {
+        const grid = document.getElementById('hrModulePermissionsGrid');
+        if (!grid) return;
+
+        function syncMaster(moduleKey) {
+            const master = grid.querySelector('.hr-perm-master[data-module="' + moduleKey + '"]');
+            const readBox = grid.querySelector('.hr-perm-access[data-module="' + moduleKey + '"][data-access="read"]');
+            const editBox = grid.querySelector('.hr-perm-access[data-module="' + moduleKey + '"][data-access="edit"]');
+            if (!master || !readBox || !editBox) return;
+
+            master.checked = readBox.checked || editBox.checked;
+            master.indeterminate = (readBox.checked !== editBox.checked);
+        }
+
+        grid.querySelectorAll('.hr-perm-master').forEach(function (master) {
+            const moduleKey = master.getAttribute('data-module');
+            syncMaster(moduleKey);
+
+            master.addEventListener('change', function () {
+                const readBox = grid.querySelector('.hr-perm-access[data-module="' + moduleKey + '"][data-access="read"]');
+                const editBox = grid.querySelector('.hr-perm-access[data-module="' + moduleKey + '"][data-access="edit"]');
+                if (readBox) readBox.checked = master.checked;
+                if (editBox) editBox.checked = master.checked;
+                master.indeterminate = false;
+            });
+        });
+
+        grid.querySelectorAll('.hr-perm-access').forEach(function (box) {
+            box.addEventListener('change', function () {
+                syncMaster(box.getAttribute('data-module'));
+            });
+        });
+    })();
+</script>

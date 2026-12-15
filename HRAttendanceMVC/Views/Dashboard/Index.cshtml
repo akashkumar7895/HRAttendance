@@ -34,9 +34,9 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
         @{
             var todayIso = HRAttendanceMVC.Domain.Helpers.TimeHelper.Today.ToString("yyyy-MM-dd");
             bool canManageEmployees = (User.IsInRole("Admin") || User.IsInRole("HR"))
-                && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees);
+                && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasReadPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees);
             bool canManageLeaveTypes = (User.IsInRole("Admin") || User.IsInRole("HR"))
-                && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.LeaveTypes);
+                && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasReadPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.LeaveTypes);
         }
         <div class="stats-container" >
 
@@ -174,7 +174,7 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                     </a>
                 }
 
-                @if ((User.IsInRole("Admin") || User.IsInRole("HR")) && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees))
+                @if ((User.IsInRole("Admin") || User.IsInRole("HR")) && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasEditPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees))
                 {
                     <a asp-controller="Employee"
                        asp-action="Create"
@@ -186,7 +186,7 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                     </a>
                 }
 
-                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Attendance))
+                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasEditPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Attendance))
                 {
                     <a asp-controller="Attendance"
                        asp-action="Create"
@@ -198,7 +198,7 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                     </a>
                 }
 
-                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.LeaveRequests))
+                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasEditPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.LeaveRequests))
                 {
                     <a asp-controller="LeaveRequest"
                        asp-action="Create"
@@ -206,6 +206,18 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
 
                         <i class="fa-solid fa-calendar-plus"></i>
                         Create Leave
+
+                    </a>
+                }
+
+                @if (User.IsInRole("Employee"))
+                {
+                    <a asp-controller="MyPayslip"
+                       asp-action="Index"
+                       class="secondary-action">
+
+                        <i class="fa-solid fa-file-invoice-dollar"></i>
+                        My Payslips
 
                     </a>
                 }
@@ -445,6 +457,122 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
         </div>
     }
 </section>
+
+    @if (User.IsInRole("Employee") && empDto != null && empDto.IsFound)
+    {
+        <section class="my-payslips-section mb-4" id="myPayslipsSection">
+            <div class="card border-0 shadow-sm" style="border-radius: 16px; overflow: hidden;">
+                <div class="card-header bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="avatar-circle" style="width: 42px; height: 42px;">
+                            <i class="fa-solid fa-file-invoice-dollar fs-5 text-success"></i>
+                        </div>
+                        <div>
+                            <h4 class="mb-0 fw-bold">My Payslips</h4>
+                            <p class="text-muted mb-0 small">View, download PDF, or print your monthly salary slips</p>
+                        </div>
+                    </div>
+                    <a asp-controller="MyPayslip" asp-action="Index" class="btn btn-sm btn-outline-success fw-semibold">
+                        <i class="bi bi-receipt me-1"></i>View All Payslips
+                    </a>
+                </div>
+                @if (empDto.RecentPayrolls.Count == 0)
+                {
+                    <div class="card-body text-center py-4 text-muted">
+                        <i class="bi bi-file-earmark-text fs-2 d-block mb-2"></i>
+                        <span>No salary slips generated yet. Your monthly payslips will appear here once processed.</span>
+                    </div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Month / Year</th>
+                                    <th>Slip No</th>
+                                    <th class="text-end">Gross</th>
+                                    <th class="text-end">Deductions</th>
+                                    <th class="text-end fw-bold">Net Salary</th>
+                                    <th class="text-center">Status</th>
+                                    <th class="text-center">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var p in empDto.RecentPayrolls)
+                                {
+                                    bool isPaid = string.Equals(p.Status, "Paid", StringComparison.OrdinalIgnoreCase);
+                                    <tr>
+                                        <td>
+                                            <span class="badge bg-light text-dark border">@p.MonthName</span>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle font-monospace">@p.SlipNo</span>
+                                        </td>
+                                        <td class="text-end">₹@p.TotalEarnings.ToString("N2")</td>
+                                        <td class="text-end text-danger">-₹@p.TotalDeductions.ToString("N2")</td>
+                                        <td class="text-end fw-bold text-success">₹@p.NetSalary.ToString("N2")</td>
+                                        <td class="text-center">
+                                            @if (isPaid)
+                                            {
+                                                <span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>Paid</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-warning text-dark"><i class="bi bi-clock me-1"></i>Pending</span>
+                                            }
+                                        </td>
+                                        <td class="text-center">
+                                            <div class="d-flex gap-1 justify-content-center flex-wrap">
+                                                <a class="btn btn-sm btn-outline-info"
+                                                   asp-controller="MyPayslip"
+                                                   asp-action="Details"
+                                                   asp-route-id="@p.Id"
+                                                   asp-route-returnUrl="@Url.Action("Index", "Dashboard")"
+                                                   title="View Salary Slip">
+                                                    <i class="bi bi-eye me-1"></i>View
+                                                </a>
+                                                @if (isPaid)
+                                                {
+                                                    <a class="btn btn-sm btn-outline-danger"
+                                                       asp-controller="MyPayslip"
+                                                       asp-action="Details"
+                                                       asp-route-id="@p.Id"
+                                                       asp-route-download="true"
+                                                       asp-route-returnUrl="@Url.Action("Index", "Dashboard")"
+                                                       title="Download Salary Slip PDF">
+                                                        <i class="bi bi-file-earmark-pdf me-1"></i>Download
+                                                    </a>
+                                                    <a class="btn btn-sm btn-outline-dark"
+                                                       asp-controller="MyPayslip"
+                                                       asp-action="Details"
+                                                       asp-route-id="@p.Id"
+                                                       asp-route-print="true"
+                                                       asp-route-returnUrl="@Url.Action("Index", "Dashboard")"
+                                                       title="Print Salary Slip">
+                                                        <i class="bi bi-printer me-1"></i>Print
+                                                    </a>
+                                                }
+                                                else
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Available once salary is Paid">
+                                                        <i class="bi bi-file-earmark-pdf me-1"></i>Download
+                                                    </button>
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Available once salary is Paid">
+                                                        <i class="bi bi-printer me-1"></i>Print
+                                                    </button>
+                                                }
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </section>
+    }
 
 
 
@@ -776,7 +904,7 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                 }
 
                 <!-- Add Employee -->
-                @if ((User.IsInRole("Admin") || User.IsInRole("HR")) && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees))
+                @if ((User.IsInRole("Admin") || User.IsInRole("HR")) && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasEditPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees))
                 {
                     <a asp-controller="Employee"
                        asp-action="Create"
@@ -796,7 +924,7 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
 
 
                 <!-- Mark Attendance --> 
-                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Attendance))
+                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasEditPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Attendance))
                 {
                     <a asp-controller="Attendance"
                        asp-action="Create"
@@ -816,7 +944,7 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
 
 
                 <!-- Create Leave -->
-                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.LeaveRequests))
+                @if (HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasEditPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.LeaveRequests))
                 {
                     <a asp-controller="LeaveRequest"
                        asp-action="Create"
@@ -829,6 +957,25 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                         <div>
                             <h4>Create Leave</h4>
                             <p>Submit a new leave request</p>
+                        </div>
+
+                    </a>
+                }
+
+                <!-- My Payslips (Employee) -->
+                @if (User.IsInRole("Employee"))
+                {
+                    <a asp-controller="MyPayslip"
+                       asp-action="Index"
+                       class="quick-card">
+
+                        <div class="quick-card-icon">
+                            <i class="fa-solid fa-file-invoice-dollar"></i>
+                        </div>
+
+                        <div>
+                            <h4>My Payslips</h4>
+                            <p>View, download &amp; print salary slips</p>
                         </div>
 
                     </a>

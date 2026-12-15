@@ -751,6 +751,304 @@ public class LeaveRequestAndPayrollTests
         Assert.Equal(DomainStatusNames.LeavePending, pendingList[0].Status);
     }
 
+    [Fact]
+    public async Task LeaveTypeService_AllowsSamePolicyNameAcrossCategories_AndRejectsDuplicateInSameCategory()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr = TestDbFactory.CreateUser("hr.cat@test.local", DomainStatusNames.RoleHR);
+        db.Users.Add(hr);
+        await db.SaveChangesAsync();
+
+        var service = new LeaveTypeService(new UnitOfWork(db));
+
+        var perm = await service.CreateLeaveTypeAsync(new LeaveType
+        {
+            EmployeeCategory = DomainStatusNames.EmployeeCategoryPermanent,
+            Name = "Casual Leave",
+            TotalDays = 12,
+            HrUserId = hr.Id
+        });
+        var contract = await service.CreateLeaveTypeAsync(new LeaveType
+        {
+            EmployeeCategory = DomainStatusNames.EmployeeCategoryContractual,
+            Name = "Casual Leave",
+            TotalDays = 6,
+            HrUserId = hr.Id
+        });
+        var training = await service.CreateLeaveTypeAsync(new LeaveType
+        {
+            EmployeeCategory = DomainStatusNames.EmployeeCategoryUnderTraining,
+            Name = "Casual Leave",
+            TotalDays = 3,
+            HrUserId = hr.Id
+        });
+
+        Assert.True(perm.Success);
+        Assert.True(contract.Success);
+        Assert.True(training.Success);
+
+        var duplicateSameCategory = await service.CreateLeaveTypeAsync(new LeaveType
+        {
+            EmployeeCategory = DomainStatusNames.EmployeeCategoryContractual,
+            Name = "Casual Leave",
+            TotalDays = 8,
+            HrUserId = hr.Id
+        });
+        Assert.False(duplicateSameCategory.Success);
+
+        var invalidCategory = await service.CreateLeaveTypeAsync(new LeaveType
+        {
+            EmployeeCategory = "Invalid Category",
+            Name = "Sick Leave",
+            TotalDays = 5,
+            HrUserId = hr.Id
+        });
+        Assert.False(invalidCategory.Success);
+    }
+
+    [Fact]
+    public async Task LeaveTypeController_IndexFiltersByCategory_AndCreatePreselectsCategory()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var admin = TestDbFactory.CreateUser("admin.cat@test.local", DomainStatusNames.RoleAdmin);
+        db.Users.Add(admin);
+        await db.SaveChangesAsync();
+
+        db.LeaveTypes.AddRange(
+            new LeaveType { EmployeeCategory = DomainStatusNames.EmployeeCategoryPermanent, Name = "CL", TotalDays = 12, HrUserId = admin.Id },
+            new LeaveType { EmployeeCategory = DomainStatusNames.EmployeeCategoryContractual, Name = "CL", TotalDays = 6, HrUserId = admin.Id },
+            new LeaveType { EmployeeCategory = DomainStatusNames.EmployeeCategoryUnderTraining, Name = "CL", TotalDays = 2, HrUserId = admin.Id }
+        );
+        await db.SaveChangesAsync();
+
+        var controller = new HRAttendanceMVC.Controllers.LeaveTypeController(new LeaveTypeService(new UnitOfWork(db)));
+        controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
+        {
+            HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+                {
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, admin.Id.ToString()),
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, DomainStatusNames.RoleAdmin)
+                }, "CookieAuth"))
+            }
+        };
+
+        var allResult = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Index(null));
+        Assert.Equal("All", allResult.ViewData["SelectedCategory"]);
+        Assert.Equal(3, Assert.IsAssignableFrom<IEnumerable<LeaveType>>(allResult.Model).Count());
+
+        var contractResult = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Index(DomainStatusNames.EmployeeCategoryContractual));
+        Assert.Equal(DomainStatusNames.EmployeeCategoryContractual, contractResult.ViewData["SelectedCategory"]);
+        var contractItems = Assert.IsAssignableFrom<IEnumerable<LeaveType>>(contractResult.Model).ToList();
+        Assert.Single(contractItems);
+        Assert.Equal(6, contractItems[0].TotalDays);
+
+        var createDefault = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(controller.Create((string?)null));
+        Assert.Equal(string.Empty, Assert.IsType<LeaveType>(createDefault.Model).EmployeeCategory);
+
+        var createPreselected = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(controller.Create(DomainStatusNames.EmployeeCategoryUnderTraining));
+        Assert.Equal(DomainStatusNames.EmployeeCategoryUnderTraining, Assert.IsType<LeaveType>(createPreselected.Model).EmployeeCategory);
+    }
+
+    [Fact]
+    public async Task LeaveRequestService_RejectsMismatchedEmployeeCategoryPolicy()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr = TestDbFactory.CreateUser("hr.catreq@test.local", DomainStatusNames.RoleHR);
+        db.Users.Add(hr);
+        await db.SaveChangesAsync();
+
+        var contractualEmp = new Employee
+        {
+            EmployeeCode = "CON01",
+            FirstName = "Ritu",
+            LastName = "Singh",
+            Email = "ritu@test.local",
+            Department = "IT",
+            Designation = "Developer",
+            EmployeeCategory = DomainStatusNames.EmployeeCategoryContractual,
+            JoiningDate = new DateTime(2026, 1, 1),
+            HrUserId = hr.Id
+        };
+        var permPolicy = new LeaveType
+        {
+            EmployeeCategory = DomainStatusNames.EmployeeCategoryPermanent,
+            Name = "Earned Leave",
+            TotalDays = 15,
+            HrUserId = hr.Id
+        };
+        var contractPolicy = new LeaveType
+        {
+            EmployeeCategory = DomainStatusNames.EmployeeCategoryContractual,
+            Name = "Casual Leave",
+            TotalDays = 6,
+            HrUserId = hr.Id
+        };
+        db.Employees.Add(contractualEmp);
+        db.LeaveTypes.AddRange(permPolicy, contractPolicy);
+        await db.SaveChangesAsync();
+
+        var service = new LeaveRequestService(new UnitOfWork(db));
+
+        var mismatch = await service.CreateLeaveRequestAsync(new LeaveRequest
+        {
+            EmployeeId = contractualEmp.Id,
+            LeaveTypeId = permPolicy.Id,
+            FromDate = new DateTime(2026, 12, 20),
+            ToDate = new DateTime(2026, 12, 20),
+            Reason = "Personal"
+        });
+        Assert.False(mismatch.Success);
+        Assert.Contains(DomainStatusNames.EmployeeCategoryContractual, mismatch.Message);
+
+        var matched = await service.CreateLeaveRequestAsync(new LeaveRequest
+        {
+            EmployeeId = contractualEmp.Id,
+            LeaveTypeId = contractPolicy.Id,
+            FromDate = new DateTime(2026, 12, 20),
+            ToDate = new DateTime(2026, 12, 20),
+            Reason = "Personal"
+        });
+        Assert.True(matched.Success);
+    }
+
+    [Fact]
+    public async Task MyPayslipController_Index_ReturnsOnlyCurrentEmployeePayslips_AndFiltersByYear()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr = TestDbFactory.CreateUser("hr.slip@test.local", DomainStatusNames.RoleHR);
+        var empUser1 = TestDbFactory.CreateUser("emp1.slip@test.local", DomainStatusNames.RoleEmployee);
+        db.Users.AddRange(hr, empUser1);
+        await db.SaveChangesAsync();
+
+        var emp1 = new Employee { EmployeeCode = "S01", FirstName = "Asha", LastName = "Rao", Email = "emp1.slip@test.local", Department = "IT", Designation = "Dev", JoiningDate = new DateTime(2024, 1, 1), HrUserId = hr.Id };
+        var emp2 = new Employee { EmployeeCode = "S02", FirstName = "Vikram", LastName = "Jain", Email = "emp2.slip@test.local", Department = "HR", Designation = "Exec", JoiningDate = new DateTime(2024, 1, 1), HrUserId = hr.Id };
+        db.Employees.AddRange(emp1, emp2);
+        await db.SaveChangesAsync();
+
+        db.Payrolls.AddRange(
+            new Payroll { EmployeeId = emp1.Id, HrUserId = hr.Id, Month = 11, Year = 2026, BasicSalary = 40000m, Status = DomainStatusNames.PayrollPaid },
+            new Payroll { EmployeeId = emp1.Id, HrUserId = hr.Id, Month = 12, Year = 2025, BasicSalary = 38000m, Status = DomainStatusNames.PayrollPaid },
+            new Payroll { EmployeeId = emp2.Id, HrUserId = hr.Id, Month = 11, Year = 2026, BasicSalary = 50000m, Status = DomainStatusNames.PayrollPaid }
+        );
+        await db.SaveChangesAsync();
+
+        var uow = new UnitOfWork(db);
+        var controller = new HRAttendanceMVC.Controllers.MyPayslipController(new PayrollService(uow), new EmployeeService(uow));
+        var empHttp = new Microsoft.AspNetCore.Http.DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+            {
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, empUser1.Id.ToString()),
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Email, empUser1.Email),
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, DomainStatusNames.RoleEmployee)
+            }, "CookieAuth"))
+        };
+        controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = empHttp };
+        controller.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(empHttp, new NoOpTempDataProvider());
+
+        var allView = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Index(null));
+        var allList = Assert.IsAssignableFrom<IEnumerable<Payroll>>(allView.Model).ToList();
+        Assert.Equal(2, allList.Count);
+        Assert.All(allList, p => Assert.Equal(emp1.Id, p.EmployeeId));
+
+        var filteredView = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Index(2026));
+        var filteredList = Assert.IsAssignableFrom<IEnumerable<Payroll>>(filteredView.Model).ToList();
+        Assert.Single(filteredList);
+        Assert.Equal(2026, filteredList[0].Year);
+        Assert.Equal(11, filteredList[0].Month);
+    }
+
+    [Fact]
+    public async Task MyPayslipController_Details_EnforcesOwnership_AndHandlesDownloadAndPrint()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr = TestDbFactory.CreateUser("hr.own@test.local", DomainStatusNames.RoleHR);
+        var empUser1 = TestDbFactory.CreateUser("emp1.own@test.local", DomainStatusNames.RoleEmployee);
+        db.Users.AddRange(hr, empUser1);
+        await db.SaveChangesAsync();
+
+        var emp1 = new Employee { EmployeeCode = "O01", FirstName = "Neha", LastName = "Kapoor", Email = "emp1.own@test.local", Department = "IT", Designation = "Dev", JoiningDate = DateTime.Today, HrUserId = hr.Id };
+        var emp2 = new Employee { EmployeeCode = "O02", FirstName = "Rahul", LastName = "Sen", Email = "emp2.own@test.local", Department = "IT", Designation = "Dev", JoiningDate = DateTime.Today, HrUserId = hr.Id };
+        db.Employees.AddRange(emp1, emp2);
+        await db.SaveChangesAsync();
+
+        var ownSlip = new Payroll { EmployeeId = emp1.Id, HrUserId = hr.Id, Month = 12, Year = 2026, BasicSalary = 45000m, Status = DomainStatusNames.PayrollPending };
+        var otherSlip = new Payroll { EmployeeId = emp2.Id, HrUserId = hr.Id, Month = 12, Year = 2026, BasicSalary = 55000m, Status = DomainStatusNames.PayrollPaid };
+        db.Payrolls.AddRange(ownSlip, otherSlip);
+        await db.SaveChangesAsync();
+
+        var uow = new UnitOfWork(db);
+        var controller = new HRAttendanceMVC.Controllers.MyPayslipController(new PayrollService(uow), new EmployeeService(uow));
+        var empHttp = new Microsoft.AspNetCore.Http.DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+            {
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, empUser1.Id.ToString()),
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Email, empUser1.Email),
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, DomainStatusNames.RoleEmployee)
+            }, "CookieAuth"))
+        };
+        controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = empHttp };
+        controller.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(empHttp, new NoOpTempDataProvider());
+
+        // Cannot access another employee's payslip (IDOR check)
+        var forbiddenResult = await controller.Details(otherSlip.Id);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundResult>(forbiddenResult);
+
+        // Pending payslip disables AutoDownload and AutoPrint
+        var pendingDownload = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Details(ownSlip.Id, download: true));
+        Assert.Equal(false, pendingDownload.ViewData["AutoDownload"]);
+        Assert.Equal(false, pendingDownload.ViewData["AutoPrint"]);
+        Assert.Equal(true, pendingDownload.ViewData["IsEmployeeSelfService"]);
+
+        var pendingPrint = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Details(ownSlip.Id, print: true));
+        Assert.Equal(false, pendingPrint.ViewData["AutoPrint"]);
+
+        // Paid payslip allows AutoDownload and AutoPrint
+        ownSlip.Status = DomainStatusNames.PayrollPaid;
+        await db.SaveChangesAsync();
+
+        var paidDownload = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Details(ownSlip.Id, download: true));
+        Assert.Equal(true, paidDownload.ViewData["AutoDownload"]);
+        Assert.Equal(false, paidDownload.ViewData["AutoPrint"]);
+
+        var paidPrint = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await controller.Details(ownSlip.Id, print: true));
+        Assert.Equal(false, paidPrint.ViewData["AutoDownload"]);
+        Assert.Equal(true, paidPrint.ViewData["AutoPrint"]);
+    }
+
+    [Fact]
+    public async Task DashboardService_GetEmployeeDashboardSummary_PopulatesRecentPayrolls()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr = TestDbFactory.CreateUser("hr.dashpay@test.local", DomainStatusNames.RoleHR);
+        db.Users.Add(hr);
+        await db.SaveChangesAsync();
+
+        var emp1 = new Employee { EmployeeCode = "DP1", FirstName = "Kriti", LastName = "Malik", Email = "kriti@test.local", Department = "Finance", Designation = "Analyst", JoiningDate = new DateTime(2025, 1, 1), HrUserId = hr.Id };
+        var emp2 = new Employee { EmployeeCode = "DP2", FirstName = "Other", LastName = "User", Email = "other.dp@test.local", Department = "Finance", Designation = "Analyst", JoiningDate = new DateTime(2025, 1, 1), HrUserId = hr.Id };
+        db.Employees.AddRange(emp1, emp2);
+        await db.SaveChangesAsync();
+
+        db.Payrolls.AddRange(
+            new Payroll { EmployeeId = emp1.Id, HrUserId = hr.Id, Month = 10, Year = 2026, BasicSalary = 30000m, Status = DomainStatusNames.PayrollPaid },
+            new Payroll { EmployeeId = emp1.Id, HrUserId = hr.Id, Month = 11, Year = 2026, BasicSalary = 32000m, Status = DomainStatusNames.PayrollPaid },
+            new Payroll { EmployeeId = emp2.Id, HrUserId = hr.Id, Month = 11, Year = 2026, BasicSalary = 60000m, Status = DomainStatusNames.PayrollPaid }
+        );
+        await db.SaveChangesAsync();
+
+        var dashService = new DashboardService(new UnitOfWork(db), new FakeTimeProvider(new DateTimeOffset(2026, 12, 15, 5, 0, 0, TimeSpan.Zero)));
+        var dto = await dashService.GetEmployeeDashboardSummaryAsync("kriti@test.local");
+
+        Assert.True(dto.IsFound);
+        Assert.Equal(2, dto.RecentPayrolls.Count);
+        Assert.Equal(11, dto.RecentPayrolls[0].Month);
+        Assert.Equal(10, dto.RecentPayrolls[1].Month);
+        Assert.All(dto.RecentPayrolls, p => Assert.Equal(emp1.Id, p.EmployeeId));
+    }
+
     private sealed class NoOpTempDataProvider : Microsoft.AspNetCore.Mvc.ViewFeatures.ITempDataProvider
     {
         public IDictionary<string, object> LoadTempData(Microsoft.AspNetCore.Http.HttpContext context) => new Dictionary<string, object>();

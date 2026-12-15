@@ -32,23 +32,7 @@
                 </div>
             </div>
 
-            <div class="mt-4 mb-4">
-                <label class="form-label fw-bold">HR Module Permissions</label>
-                <div class="row g-2">
-                    @foreach (var mod in HRAttendanceMVC.Domain.Helpers.PermissionConstants.AllModules)
-                    {
-                        var isChecked = Model.SelectedPermissions.Contains(mod.Key);
-                        <div class="col-md-6">
-                            <div class="form-check border rounded p-2 ps-4">
-                                <input class="form-check-input" type="checkbox" name="SelectedPermissions"
-                                       value="@mod.Key" id="perm_@mod.Key" @(isChecked ? "checked" : "") />
-                                <label class="form-check-label fw-semibold" for="perm_@mod.Key">@mod.Label</label>
-                                <small class="d-block text-muted">@mod.Description</small>
-                            </div>
-                        </div>
-                    }
-                </div>
-            </div>
+            <partial name="_HrModulePermissions" model="Model.SelectedPermissions" />
 
             <div class="d-flex gap-2">
                 <button type="submit" class="btn btn-purple flex-grow-1">Create HR Account</button>

@@ -146,7 +146,7 @@ public class AdminController : Controller
     {
         return View(new CreateOrgHrDto
         {
-            SelectedPermissions = PermissionConstants.ParsePermissions(null, DomainStatusNames.RoleHR).ToList()
+            SelectedPermissions = PermissionConstants.ExpandForSelection(null, DomainStatusNames.RoleHR)
         });
     }
 
@@ -219,7 +219,7 @@ public class AdminController : Controller
             Name = hr.Name,
             Email = hr.Email,
             IsBlocked = hr.IsBlocked,
-            SelectedPermissions = PermissionConstants.ParsePermissions(hr.Permissions, hr.Role).ToList()
+            SelectedPermissions = PermissionConstants.ExpandForSelection(hr.Permissions, hr.Role)
         });
     }
 

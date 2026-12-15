@@ -9,6 +9,9 @@
     string netInWords = NumberToWordsHelper.ToIndianRupeesWords(net);
     string payslipNo = Model.SlipNo;
     bool isPaid = string.Equals(Model.Status, "Paid", StringComparison.OrdinalIgnoreCase);
+    bool isEmployeeSelfService = ViewBag.IsEmployeeSelfService == true || User.IsInRole("Employee");
+    var returnUrl = ViewBag.ReturnUrl as string;
+    string? safeReturnUrl = !string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl) ? returnUrl : null;
     string safeFilename = $"Payslip_{Model.Employee?.EmployeeCode}_{Model.MonthName.Replace(" ", "_")}.pdf";
 
     var earningRows = new List<(string Label, decimal Amount)>
@@ -42,9 +45,24 @@
 <!-- Action Buttons Bar (Hidden when Printing) -->
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2 d-print-none">
     <div>
-        <a class="btn btn-outline-secondary btn-sm" asp-action="Index">
-            <i class="bi bi-arrow-left me-1"></i>Back to Payroll List
-        </a>
+        @if (safeReturnUrl != null)
+        {
+            <a class="btn btn-outline-secondary btn-sm" href="@safeReturnUrl">
+                <i class="bi bi-arrow-left me-1"></i>Back
+            </a>
+        }
+        else if (isEmployeeSelfService)
+        {
+            <a class="btn btn-outline-secondary btn-sm" asp-controller="MyPayslip" asp-action="Index">
+                <i class="bi bi-arrow-left me-1"></i>Back to My Payslips
+            </a>
+        }
+        else
+        {
+            <a class="btn btn-outline-secondary btn-sm" asp-action="Index">
+                <i class="bi bi-arrow-left me-1"></i>Back to Payroll List
+            </a>
+        }
     </div>
     <div class="d-flex gap-2 flex-wrap">
         @if (isPaid)
@@ -65,9 +83,12 @@
                 <i class="bi bi-printer-fill me-1"></i>Print Slip
             </button>
         }
-        <a class="btn btn-outline-primary" asp-action="Edit" asp-route-id="@Model.Id">
-            <i class="bi bi-pencil me-1"></i>Edit
-        </a>
+        @if (!isEmployeeSelfService && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasEditPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Payroll))
+        {
+            <a class="btn btn-outline-primary" asp-action="Edit" asp-route-id="@Model.Id">
+                <i class="bi bi-pencil me-1"></i>Edit
+            </a>
+        }
     </div>
 </div>
 
@@ -479,6 +500,14 @@
         <text>
         window.addEventListener('DOMContentLoaded', function() {
             setTimeout(downloadPayslipPdf, 600);
+        });
+        </text>
+    }
+    else if (ViewBag.AutoPrint == true && isPaid)
+    {
+        <text>
+        window.addEventListener('DOMContentLoaded', function() {
+            setTimeout(function() { window.print(); }, 400);
         });
         </text>
     }

@@ -147,11 +147,11 @@
                     {
                         @foreach (var hr in Model.RecentHrs)
                         {
-                            var perms = HRAttendanceMVC.Domain.Helpers.PermissionConstants.ParsePermissions(hr.Permissions, hr.Role);
+                            var moduleCount = HRAttendanceMVC.Domain.Helpers.PermissionConstants.CountEnabledModules(hr.Permissions, hr.Role);
                             <tr>
                                 <td class="fw-semibold">@hr.Name</td>
                                 <td>@hr.Email</td>
-                                <td><span class="badge bg-light text-dark border">@perms.Count modules</span></td>
+                                <td><span class="badge bg-light text-dark border">@moduleCount modules</span></td>
                                 <td>
                                     @if (hr.IsBlocked)
                                     {

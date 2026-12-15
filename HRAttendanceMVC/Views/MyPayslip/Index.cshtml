@@ -1,0 +1,191 @@
+@model IEnumerable<HRAttendanceMVC.Domain.Enities.Payroll>
+@using HRAttendanceMVC.Domain.Enities
+@{
+    ViewData["Title"] = "My Payslips";
+    bool employeeLinked = ViewBag.EmployeeLinked is bool linked ? linked : true;
+    var employee = ViewBag.Employee as Employee;
+    var availableYears = ViewBag.AvailableYears as IEnumerable<int> ?? Enumerable.Empty<int>();
+    int? selectedYear = ViewBag.SelectedYear as int?;
+    var payslips = Model?.ToList() ?? new List<Payroll>();
+    var returnUrl = Context.Request.Path + Context.Request.QueryString;
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+    <div>
+        <h2 class="mb-0">
+            <i class="bi bi-file-earmark-text me-2 text-success"></i>My Payslips
+        </h2>
+        <small class="text-muted">
+            @if (employee != null)
+            {
+                <span>@employee.FullName (@employee.EmployeeCode) &bull; View, download PDF, or print your monthly salary slips</span>
+            }
+            else
+            {
+                <span>View, download PDF, or print your monthly salary slips</span>
+            }
+        </small>
+    </div>
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-secondary" asp-controller="Dashboard" asp-action="Index">
+            <i class="bi bi-house me-1"></i>Dashboard
+        </a>
+    </div>
+</div>
+
+@if (!employeeLinked)
+{
+    <div class="alert alert-warning d-flex align-items-center gap-2">
+        <i class="bi bi-exclamation-triangle-fill fs-5"></i>
+        <span>Your account is not linked to an employee profile yet. Please contact HR to link your employee email address.</span>
+    </div>
+}
+else if (!payslips.Any() && !selectedYear.HasValue)
+{
+    <div class="card border-0 shadow-sm p-4 text-center">
+        <div class="text-muted mb-2"><i class="bi bi-receipt fs-1"></i></div>
+        <h5 class="mb-1">No Payslips Available Yet</h5>
+        <p class="text-muted small mb-0">Your monthly salary slips will appear here automatically once payroll is generated.</p>
+    </div>
+}
+else
+{
+    <div class="row g-3 mb-4">
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm text-center py-3">
+                <div class="text-success fs-3 fw-bold">@payslips.Count</div>
+                <div class="text-muted small">Total Payslips</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm text-center py-3">
+                <div class="text-primary fs-3 fw-bold">@payslips.Count(p => string.Equals(p.Status, "Paid", StringComparison.OrdinalIgnoreCase))</div>
+                <div class="text-muted small">Paid Slips Ready to Download</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm text-center py-3">
+                <div class="text-success fs-3 fw-bold">
+                    ₹@payslips.Where(p => string.Equals(p.Status, "Paid", StringComparison.OrdinalIgnoreCase)).Sum(p => p.NetSalary).ToString("N0")
+                </div>
+                <div class="text-muted small">Total Paid Net Salary</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h5 class="mb-0"><i class="bi bi-table me-2 text-success"></i>Monthly Salary Slips</h5>
+            @if (availableYears.Any())
+            {
+                <form method="get" asp-action="Index" class="d-flex align-items-center gap-2">
+                    <label for="payslipYearFilter" class="form-label small text-muted mb-0">Year:</label>
+                    <select id="payslipYearFilter" name="year" class="form-select form-select-sm" style="width: auto;" onchange="this.form.submit()">
+                        <option value="">All Years</option>
+                        @foreach (var y in availableYears)
+                        {
+                            if (selectedYear == y)
+                            {
+                                <option value="@y" selected="selected">@y</option>
+                            }
+                            else
+                            {
+                                <option value="@y">@y</option>
+                            }
+                        }
+                    </select>
+                </form>
+            }
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Month / Year</th>
+                        <th>Slip No</th>
+                        <th class="text-end">Gross Earnings</th>
+                        <th class="text-end">Deductions</th>
+                        <th class="text-end fw-bold">Net Salary</th>
+                        <th class="text-center">Status</th>
+                        <th class="text-center">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!payslips.Any())
+                    {
+                        <tr>
+                            <td colspan="7" class="text-center text-muted py-4">No payslips found for the selected year.</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var p in payslips)
+                        {
+                            bool isPaid = string.Equals(p.Status, "Paid", StringComparison.OrdinalIgnoreCase);
+                            <tr>
+                                <td>
+                                    <span class="badge bg-light text-dark border">@p.MonthName</span>
+                                </td>
+                                <td>
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle font-monospace">@p.SlipNo</span>
+                                </td>
+                                <td class="text-end">₹@p.TotalEarnings.ToString("N2")</td>
+                                <td class="text-end text-danger">-₹@p.TotalDeductions.ToString("N2")</td>
+                                <td class="text-end fw-bold text-success">₹@p.NetSalary.ToString("N2")</td>
+                                <td class="text-center">
+                                    @if (isPaid)
+                                    {
+                                        <span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>Paid</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-warning text-dark"><i class="bi bi-clock me-1"></i>Pending</span>
+                                    }
+                                </td>
+                                <td class="text-center">
+                                    <div class="d-flex gap-1 justify-content-center flex-wrap">
+                                        <a class="btn btn-sm btn-outline-info"
+                                           asp-action="Details"
+                                           asp-route-id="@p.Id"
+                                           asp-route-returnUrl="@returnUrl"
+                                           title="View Salary Slip">
+                                            <i class="bi bi-eye me-1"></i>View
+                                        </a>
+                                        @if (isPaid)
+                                        {
+                                            <a class="btn btn-sm btn-outline-danger"
+                                               asp-action="Details"
+                                               asp-route-id="@p.Id"
+                                               asp-route-download="true"
+                                               asp-route-returnUrl="@returnUrl"
+                                               title="Download Salary Slip PDF">
+                                                <i class="bi bi-file-earmark-pdf me-1"></i>Download
+                                            </a>
+                                            <a class="btn btn-sm btn-outline-dark"
+                                               asp-action="Details"
+                                               asp-route-id="@p.Id"
+                                               asp-route-print="true"
+                                               asp-route-returnUrl="@returnUrl"
+                                               title="Print Salary Slip">
+                                                <i class="bi bi-printer me-1"></i>Print
+                                            </a>
+                                        }
+                                        else
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Available once salary is Paid">
+                                                <i class="bi bi-file-earmark-pdf me-1"></i>Download
+                                            </button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled title="Available once salary is Paid">
+                                                <i class="bi bi-printer me-1"></i>Print
+                                            </button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}

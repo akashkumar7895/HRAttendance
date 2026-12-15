@@ -265,6 +265,8 @@ namespace HRAttendanceMVC.Controllers
         public async Task<IActionResult> Engage()
         {
             if (IsEmployeeRole) return Forbid();
+            if (User.IsInRole("HR") && !PermissionConstants.HasReadPermission(User, PermissionConstants.Engage))
+                return Forbid();
             ViewBag.Title = "Engage – Activities, News & Events";
             ViewBag.Subtitle = "Company Announcements, Events Calendar, Celebrations & Team Activities";
             ViewBag.Description = "Stay connected with workplace announcements, holiday calendar, employee birthdays, work anniversaries, and employee engagement activities.";
@@ -342,6 +344,7 @@ namespace HRAttendanceMVC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddAnnouncement(string title, string category, string content)
         {
+            if (User.IsInRole("HR") && !PermissionConstants.HasEditPermission(User, PermissionConstants.Engage)) return Forbid();
             if (!string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(content))
             {
                 var author = User.Identity?.Name ?? "HR Team";
@@ -367,6 +370,7 @@ namespace HRAttendanceMVC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteAnnouncement(int id)
         {
+            if (User.IsInRole("HR") && !PermissionConstants.HasEditPermission(User, PermissionConstants.Engage)) return Forbid();
             var item = await _context.CompanyAnnouncements.FindAsync(id);
             if (item != null && CanModifyHrRecord(item.HrUserId))
             {
@@ -385,6 +389,7 @@ namespace HRAttendanceMVC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddEvent(string title, string eventType, string? subType, DateTime eventDate, string? location, string? description)
         {
+            if (User.IsInRole("HR") && !PermissionConstants.HasEditPermission(User, PermissionConstants.Engage)) return Forbid();
             if (!string.IsNullOrWhiteSpace(title))
             {
                 var hrId = await GetEffectiveHrUserIdAsync();
@@ -411,6 +416,7 @@ namespace HRAttendanceMVC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteEvent(int id)
         {
+            if (User.IsInRole("HR") && !PermissionConstants.HasEditPermission(User, PermissionConstants.Engage)) return Forbid();
             var item = await _context.CompanyEvents.FindAsync(id);
             if (item != null && CanModifyHrRecord(item.HrUserId))
             {
@@ -443,6 +449,7 @@ namespace HRAttendanceMVC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddCelebration(string employeeName, string celebrationType, string? department, string? designation, DateTime celebrationDate, int? yearsOfService)
         {
+            if (User.IsInRole("HR") && !PermissionConstants.HasEditPermission(User, PermissionConstants.Engage)) return Forbid();
             if (!string.IsNullOrWhiteSpace(employeeName))
             {
                 var hrId = await GetEffectiveHrUserIdAsync();
@@ -469,6 +476,7 @@ namespace HRAttendanceMVC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteCelebration(int id)
         {
+            if (User.IsInRole("HR") && !PermissionConstants.HasEditPermission(User, PermissionConstants.Engage)) return Forbid();
             var item = await _context.EmployeeCelebrations.FindAsync(id);
             if (item != null && CanModifyHrRecord(item.HrUserId))
             {
@@ -511,6 +519,7 @@ namespace HRAttendanceMVC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeletePost(int id)
         {
+            if (User.IsInRole("HR") && !PermissionConstants.HasEditPermission(User, PermissionConstants.Engage)) return Forbid();
             var item = await _context.EngagementPosts.FindAsync(id);
             if (item != null && CanModifyHrRecord(item.HrUserId))
             {
@@ -544,6 +553,8 @@ namespace HRAttendanceMVC.Controllers
         public async Task<IActionResult> OnboardingOffboarding()
         {
             if (IsEmployeeRole) return Forbid();
+            if (User.IsInRole("HR") && !PermissionConstants.HasReadPermission(User, PermissionConstants.Onboarding))
+                return Forbid();
             ViewBag.Title = "Employee Onboarding & Offboarding";
             ViewBag.Subtitle = "Seamless Employee Lifecycle Management: New Hire Provisioning & Exit Clearance";
             ViewBag.Description = "Manage new joiner onboarding checklists, document verification, asset handover, department clearances, and full-and-final exit settlements.";
@@ -662,6 +673,7 @@ namespace HRAttendanceMVC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddOnboarding(OnboardingRecord record)
         {
+            if (User.IsInRole("HR") && !PermissionConstants.HasEditPermission(User, PermissionConstants.Onboarding)) return Forbid();
             if (string.IsNullOrWhiteSpace(record.CandidateName) || string.IsNullOrWhiteSpace(record.Email))
             {
                 TempData["Error"] = "Candidate Name and Email Address are required for onboarding.";
@@ -707,6 +719,8 @@ namespace HRAttendanceMVC.Controllers
         [HttpPost]
         public async Task<IActionResult> ToggleOnboardingTask(int id, string taskKey)
         {
+            if (User.IsInRole("HR") && !PermissionConstants.HasEditPermission(User, PermissionConstants.Onboarding))
+                return Json(new { success = false, message = "Edit permission required." });
             var record = await _context.OnboardingRecords.FindAsync(id);
             if (record == null || !CanModifyHrRecord(record.HrUserId)) return Json(new { success = false, message = "Record not found" });
 
@@ -750,6 +764,7 @@ namespace HRAttendanceMVC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> CompleteOnboarding(int id, bool createEmployeeRecord = true)
         {
+            if (User.IsInRole("HR") && !PermissionConstants.HasEditPermission(User, PermissionConstants.Onboarding)) return Forbid();
             var record = await _context.OnboardingRecords.FindAsync(id);
             if (record != null && CanModifyHrRecord(record.HrUserId))
             {
@@ -817,6 +832,7 @@ namespace HRAttendanceMVC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteOnboarding(int id)
         {
+            if (User.IsInRole("HR") && !PermissionConstants.HasEditPermission(User, PermissionConstants.Onboarding)) return Forbid();
             var record = await _context.OnboardingRecords.FindAsync(id);
             if (record != null && CanModifyHrRecord(record.HrUserId))
             {
@@ -832,6 +848,7 @@ namespace HRAttendanceMVC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddOffboarding(OffboardingRecord record)
         {
+            if (User.IsInRole("HR") && !PermissionConstants.HasEditPermission(User, PermissionConstants.Onboarding)) return Forbid();
             if (record.EmployeeId.HasValue && record.EmployeeId.Value > 0)
             {
                 var emp = await _context.Employees.FindAsync(record.EmployeeId.Value);
@@ -864,6 +881,8 @@ namespace HRAttendanceMVC.Controllers
         [HttpPost]
         public async Task<IActionResult> ToggleOffboardingClearance(int id, string clearanceKey)
         {
+            if (User.IsInRole("HR") && !PermissionConstants.HasEditPermission(User, PermissionConstants.Onboarding))
+                return Json(new { success = false, message = "Edit permission required." });
             var record = await _context.OffboardingRecords.FindAsync(id);
             if (record == null || !CanModifyHrRecord(record.HrUserId)) return Json(new { success = false, message = "Record not found" });
 
@@ -907,6 +926,7 @@ namespace HRAttendanceMVC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> CompleteOffboarding(int id, bool deactivateEmployee = true)
         {
+            if (User.IsInRole("HR") && !PermissionConstants.HasEditPermission(User, PermissionConstants.Onboarding)) return Forbid();
             var record = await _context.OffboardingRecords.FindAsync(id);
             if (record != null && CanModifyHrRecord(record.HrUserId))
             {
@@ -938,6 +958,7 @@ namespace HRAttendanceMVC.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteOffboarding(int id)
         {
+            if (User.IsInRole("HR") && !PermissionConstants.HasEditPermission(User, PermissionConstants.Onboarding)) return Forbid();
             var record = await _context.OffboardingRecords.FindAsync(id);
             if (record != null && CanModifyHrRecord(record.HrUserId))
             {

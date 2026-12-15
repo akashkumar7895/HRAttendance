@@ -112,6 +112,7 @@ public class EmployeeController : Controller
     private int CurrentHrUserId => PermissionConstants.GetOrganizationScopeId(User) ?? CurrentActorUserId;
     private int? EffectiveHrScopeId => PermissionConstants.GetOrganizationScopeId(User);
 
+    [RequirePermission(PermissionConstants.Employees, PermissionConstants.PermissionAccess.Read)]
     public async Task<IActionResult> Index(string? status = null)
     {
         var allEmployees = await _employeeService.GetAllEmployeesAsync(EffectiveHrScopeId);
@@ -128,10 +129,12 @@ public class EmployeeController : Controller
         return View(showArchived ? archivedEmployees : activeEmployees);
     }
 
+    [RequirePermission(PermissionConstants.Employees, PermissionConstants.PermissionAccess.Edit)]
     public IActionResult Create() => View(new Employee());
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create([Bind("EmployeeCode,FirstName,LastName,Email,Phone,Department,Designation,JoiningDate,IsActive")] Employee employee)
+    [RequirePermission(PermissionConstants.Employees, PermissionConstants.PermissionAccess.Edit)]
+    public async Task<IActionResult> Create([Bind("EmployeeCode,FirstName,LastName,Email,Phone,Department,Designation,EmployeeCategory,JoiningDate,IsActive")] Employee employee)
     {
         if (!IsSuperAdmin && CurrentHrUserId <= 0) return Challenge();
         employee.HrUserId = CurrentHrUserId > 0 ? CurrentHrUserId : 1;
@@ -167,6 +170,7 @@ public class EmployeeController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    [RequirePermission(PermissionConstants.Employees, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Edit(int id, string? returnUrl = null)
     {
         var employee = await GetAuthorizedEmployeeAsync(id);
@@ -176,6 +180,7 @@ public class EmployeeController : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.Employees, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Edit(int id, Employee employee, string? returnUrl = null)
     {
         if (id != employee.Id) return BadRequest();
@@ -223,14 +228,17 @@ public class EmployeeController : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.Employees, PermissionConstants.PermissionAccess.Edit)]
     public Task<IActionResult> Deactivate(int id, string? returnUrl = null)
         => ChangeEmployeeActiveStatusAsync(id, isActive: false, returnUrl);
 
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.Employees, PermissionConstants.PermissionAccess.Edit)]
     public Task<IActionResult> Activate(int id, string? returnUrl = null)
         => ChangeEmployeeActiveStatusAsync(id, isActive: true, returnUrl);
 
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.Employees, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Delete(int id, string? returnUrl = null)
     {
         var employee = await GetAuthorizedEmployeeAsync(id);

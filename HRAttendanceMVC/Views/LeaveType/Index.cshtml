@@ -1,29 +1,101 @@
 @model IEnumerable<LeaveType>
+@using HRAttendanceMVC.Domain.Enums
+@using HRAttendanceMVC.Domain.Helpers
 @{
-    ViewData["Title"] = "Leave Types";
+    ViewData["Title"] = "Leave Policies";
+    bool canEditLeaveTypes = PermissionConstants.HasEditPermission(User, PermissionConstants.LeaveTypes);
+    var selectedCategory = ViewBag.SelectedCategory as string ?? "All";
+    var categoryCounts = ViewBag.CategoryCounts as Dictionary<string, int>
+        ?? DomainStatusNames.EmployeeCategories.ToDictionary(c => c, c => Model.Count(x => string.Equals(x.EmployeeCategory, c, StringComparison.OrdinalIgnoreCase)));
+    int totalPolicyCount = ViewBag.TotalPolicyCount is int tc ? tc : Model.Count();
+    var categoriesToDisplay = string.Equals(selectedCategory, "All", StringComparison.OrdinalIgnoreCase)
+        ? DomainStatusNames.EmployeeCategories
+        : new[] { selectedCategory };
 }
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h2>Leave Types</h2>
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
     <div>
+        <h2 class="mb-1">Leave Policies</h2>
+        <p class="text-muted small mb-0">Create and manage separate leave policies for each employee category.</p>
+    </div>
+    <div class="d-flex gap-2">
         <a class="btn btn-secondary" asp-controller="Dashboard" asp-action="Index">Back</a>
-        <a class="btn btn-primary" asp-action="Create">+ Add Leave Type</a>
+        @if (canEditLeaveTypes)
+        {
+            <a class="btn btn-primary" asp-action="Create" asp-route-category="@(selectedCategory != "All" ? selectedCategory : null)">+ Create Leave Policy</a>
+        }
     </div>
 </div>
-<div class="table-responsive card">
-    <table class="table table-hover mb-0">
-        <thead><tr><th>Name</th><th>Total Days</th><th>Action</th></tr></thead>
-        <tbody>
-            @foreach (var x in Model)
-            {
-                <tr>
-                    <td>@x.Name</td>
-                    <td>@x.TotalDays</td>
-                    <td>
-                        <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
-                        <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('@(User.IsInRole("SuperAdmin") || User.IsInRole("Admin") ? "Delete this leave type and any linked leave requests?" : "Delete this leave type?")');">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button></form>
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </table>
+
+<div class="d-flex flex-wrap gap-2 mb-4" role="group" aria-label="Employee Category Filter">
+    <a class="btn btn-sm @(selectedCategory == "All" ? "btn-primary" : "btn-outline-primary")" asp-action="Index">
+        All Categories (@totalPolicyCount)
+    </a>
+    @foreach (var cat in DomainStatusNames.EmployeeCategories)
+    {
+        var count = categoryCounts.TryGetValue(cat, out var c) ? c : 0;
+        var isActive = string.Equals(selectedCategory, cat, StringComparison.OrdinalIgnoreCase);
+        <a class="btn btn-sm @(isActive ? "btn-primary" : "btn-outline-primary")" asp-action="Index" asp-route-category="@cat">
+            @cat (@count)
+        </a>
+    }
 </div>
+
+@foreach (var cat in categoriesToDisplay)
+{
+    var items = Model.Where(x => string.Equals(x.EmployeeCategory, cat, StringComparison.OrdinalIgnoreCase)).ToList();
+    var badgeClass = cat switch
+    {
+        DomainStatusNames.EmployeeCategoryPermanent => "bg-success",
+        DomainStatusNames.EmployeeCategoryContractual => "bg-warning text-dark",
+        DomainStatusNames.EmployeeCategoryUnderTraining => "bg-info text-dark",
+        _ => "bg-secondary"
+    };
+    <div class="card mb-4">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <h5 class="mb-0">@cat</h5>
+                <span class="badge @badgeClass">@items.Count @(items.Count == 1 ? "Policy" : "Policies")</span>
+            </div>
+            @if (canEditLeaveTypes)
+            {
+                <a class="btn btn-sm btn-outline-primary" asp-action="Create" asp-route-category="@cat">+ Add Policy</a>
+            }
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead><tr><th>Leave Policy Name</th><th>Total Days</th><th>Action</th></tr></thead>
+                <tbody>
+                    @if (items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="3" class="text-center text-muted py-3">
+                                No leave policies configured for @cat yet.
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var x in items)
+                        {
+                            <tr>
+                                <td>@x.Name</td>
+                                <td>@x.TotalDays</td>
+                                <td>
+                                    @if (canEditLeaveTypes)
+                                    {
+                                        <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
+                                        <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('@(User.IsInRole("SuperAdmin") || User.IsInRole("Admin") ? "Delete this leave type and any linked leave requests?" : "Delete this leave type?")');">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button></form>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-light text-secondary border">Read Only</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}

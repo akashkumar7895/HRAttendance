@@ -1,5 +1,6 @@
 using HRAttendanceMVC.Domain.Enities;
 using HRAttendanceMVC.Domain.Entities;
+using HRAttendanceMVC.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace HRAttendanceMVC.Infrastructure.Data;
@@ -38,6 +39,9 @@ public class AppDbContext : DbContext
             entity.HasIndex(x => x.Email);
             entity.HasIndex(x => new { x.HrUserId, x.EmployeeCode }).IsUnique();
             entity.Property(x => x.Phone).HasMaxLength(20);
+            entity.Property(x => x.EmployeeCategory)
+                .HasMaxLength(50)
+                .HasDefaultValue(DomainStatusNames.EmployeeCategoryPermanent);
             entity.HasOne<User>()
                 .WithMany()
                 .HasForeignKey(x => x.HrUserId)
@@ -47,8 +51,12 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<LeaveType>(entity =>
         {
             entity.HasIndex(x => x.Name);
+            entity.HasIndex(x => x.EmployeeCategory);
             entity.HasIndex(x => x.HrUserId);
-            entity.HasIndex(x => new { x.HrUserId, x.Name }).IsUnique();
+            entity.HasIndex(x => new { x.HrUserId, x.EmployeeCategory, x.Name }).IsUnique();
+            entity.Property(x => x.EmployeeCategory)
+                .HasMaxLength(50)
+                .HasDefaultValue(DomainStatusNames.EmployeeCategoryPermanent);
             entity.HasOne<User>()
                 .WithMany()
                 .HasForeignKey(x => x.HrUserId)

@@ -1,6 +1,7 @@
 ﻿using HRAttendanceMVC.Application.Abstractions;
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Domain.Enities;
+using HRAttendanceMVC.Domain.Enums;
 using HRAttendanceMVC.Domain.Helpers;
 
 namespace HRAttendanceMVC.Application.Services;
@@ -132,6 +133,19 @@ public class EmployeeService : IEmployeeService
             return ServiceResult<Employee>.Failed(phoneCheck.ErrorMessage!, nameof(employee.Phone));
         }
 
+        if (string.IsNullOrWhiteSpace(employee.EmployeeCategory))
+        {
+            employee.EmployeeCategory = DomainStatusNames.EmployeeCategoryPermanent;
+        }
+        else if (!DomainStatusNames.TryNormalizeEmployeeCategory(employee.EmployeeCategory, out var normalizedCategory))
+        {
+            return ServiceResult<Employee>.Failed("Please select a valid employee category.", nameof(employee.EmployeeCategory));
+        }
+        else
+        {
+            employee.EmployeeCategory = normalizedCategory;
+        }
+
         employee.EmployeeCode = employee.EmployeeCode.Trim();
         employee.Email = employee.Email.Trim();
         employee.Phone = phoneCheck.NormalizedPhone;
@@ -166,6 +180,18 @@ public class EmployeeService : IEmployeeService
             return ServiceResult<Employee>.Failed(phoneCheck.ErrorMessage!, nameof(employee.Phone));
         }
 
+        string normalizedCategory;
+        if (string.IsNullOrWhiteSpace(employee.EmployeeCategory))
+        {
+            normalizedCategory = string.IsNullOrWhiteSpace(existing.EmployeeCategory)
+                ? DomainStatusNames.EmployeeCategoryPermanent
+                : existing.EmployeeCategory;
+        }
+        else if (!DomainStatusNames.TryNormalizeEmployeeCategory(employee.EmployeeCategory, out normalizedCategory))
+        {
+            return ServiceResult<Employee>.Failed("Please select a valid employee category.", nameof(employee.EmployeeCategory));
+        }
+
         existing.EmployeeCode = employee.EmployeeCode.Trim();
         existing.FirstName = employee.FirstName.Trim();
         existing.LastName = employee.LastName.Trim();
@@ -173,6 +199,7 @@ public class EmployeeService : IEmployeeService
         existing.Phone = phoneCheck.NormalizedPhone;
         existing.Department = employee.Department.Trim();
         existing.Designation = employee.Designation.Trim();
+        existing.EmployeeCategory = normalizedCategory;
         existing.JoiningDate = employee.JoiningDate;
         existing.IsActive = employee.IsActive;
 

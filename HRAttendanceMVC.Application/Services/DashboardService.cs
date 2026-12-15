@@ -48,6 +48,7 @@ public class DashboardService : IDashboardService
         var todayAtt = attendances.FirstOrDefault(x => x.AttendanceDate.Date == today);
 
         var leaveRequests = await _unitOfWork.LeaveRequests.GetByEmployeeIdWithDetailsAsync(emp.Id);
+        var payrolls = await _unitOfWork.Payrolls.GetByEmployeeIdWithEmployeeAsync(emp.Id);
 
         string? workDuration = null;
         int workedSeconds = 0;
@@ -94,7 +95,8 @@ public class DashboardService : IDashboardService
             ApprovedLeavesCount = leaveRequests.Count(x => x.Status == DomainStatusNames.LeaveApproved),
             RejectedLeavesCount = leaveRequests.Count(x => x.Status == DomainStatusNames.LeaveRejected),
             RecentAttendances = attendances.OrderByDescending(x => x.AttendanceDate).Take(5).ToList(),
-            RecentLeaves = leaveRequests.Take(5).ToList()
+            RecentLeaves = leaveRequests.Take(5).ToList(),
+            RecentPayrolls = payrolls.Take(12).ToList()
         };
     }
 

@@ -20,25 +20,26 @@
             <option value="">-- Select Employee --</option>
             @foreach (var e in employees)
             {
-                <option value="@e.Id">@e.EmployeeCode - @e.FullName</option>
+                <option value="@e.Id" data-category="@e.EmployeeCategory">@e.EmployeeCode - @e.FullName (@e.EmployeeCategory)</option>
             }
         </select>
         <span asp-validation-for="EmployeeId" class="text-danger"></span>
     </div>
     <div class="mb-3">
-        <label asp-for="LeaveTypeId">Leave Type</label>
+        <label asp-for="LeaveTypeId">Leave Policy</label>
         <select asp-for="LeaveTypeId" class="form-select">
-            <option value="">-- Select Leave Type --</option>
+            <option value="">-- Select Leave Policy --</option>
             @foreach (var t in leaveTypes)
             {
                 var takenDays = selectedEmployeeApproved != null && selectedEmployeeApproved.TryGetValue(t.Id, out var used) ? used : 0;
                 var remainingDays = Math.Max(0, t.TotalDays - takenDays);
                 var optionText = Model != null && Model.EmployeeId > 0
                     ? $"{t.Name} (Remaining: {remainingDays} / {t.TotalDays} days | Taken: {takenDays})"
-                    : $"{t.Name} ({t.TotalDays} days)";
-                <option value="@t.Id" data-name="@t.Name" data-total="@t.TotalDays">@optionText</option>
+                    : $"{t.Name} - {t.EmployeeCategory} ({t.TotalDays} days)";
+                <option value="@t.Id" data-name="@t.Name" data-total="@t.TotalDays" data-category="@t.EmployeeCategory">@optionText</option>
             }
         </select>
+        <div id="leavePolicyCategoryHint" class="form-text text-muted"></div>
         <span asp-validation-for="LeaveTypeId" class="text-danger"></span>
     </div>
     <div class="row">
@@ -58,26 +59,54 @@
         const approvedMap = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(approvedLeaveDays));
         const empSelect = document.getElementById('EmployeeId');
         const leaveTypeSelect = document.getElementById('LeaveTypeId');
+        const categoryHint = document.getElementById('leavePolicyCategoryHint');
         if (!empSelect || !leaveTypeSelect) return;
 
         function updateLeaveTypeBalances() {
             const empId = empSelect.value;
+            const selectedEmpOpt = empSelect.options[empSelect.selectedIndex];
+            const empCategory = empId && selectedEmpOpt ? (selectedEmpOpt.getAttribute('data-category') || '') : '';
             const empApproved = empId ? (approvedMap[empId] || {}) : null;
+            let visibleCount = 0;
 
             Array.from(leaveTypeSelect.options).forEach(function (opt) {
                 if (!opt.value) return;
                 const name = opt.getAttribute('data-name') || '';
                 const total = parseInt(opt.getAttribute('data-total') || '0', 10);
+                const ltCategory = opt.getAttribute('data-category') || '';
 
                 if (!empId) {
-                    opt.text = `${name} (${total} days)`;
+                    opt.hidden = false;
+                    opt.disabled = false;
+                    opt.text = `${name} - ${ltCategory} (${total} days)`;
+                    visibleCount++;
                     return;
+                }
+
+                const matchesCategory = !empCategory || ltCategory.toLowerCase() === empCategory.toLowerCase();
+                opt.hidden = !matchesCategory;
+                opt.disabled = !matchesCategory;
+                if (!matchesCategory && opt.selected) {
+                    leaveTypeSelect.value = '';
+                }
+                if (matchesCategory) {
+                    visibleCount++;
                 }
 
                 const taken = parseInt((empApproved && empApproved[opt.value]) || '0', 10);
                 const remaining = Math.max(0, total - taken);
                 opt.text = `${name} (Remaining: ${remaining} / ${total} days | Taken: ${taken})`;
             });
+
+            if (categoryHint) {
+                if (!empId || !empCategory) {
+                    categoryHint.textContent = '';
+                } else if (visibleCount === 0) {
+                    categoryHint.textContent = `No leave policies found for ${empCategory}. Please create one under Leave Policies.`;
+                } else {
+                    categoryHint.textContent = `Showing leave policies for ${empCategory}.`;
+                }
+            }
         }
 
         empSelect.addEventListener('change', updateLeaveTypeBalances);

@@ -22,6 +22,11 @@ public class PayrollService : IPayrollService
         return await _unitOfWork.Payrolls.GetAllWithEmployeeAsync(hrUserId);
     }
 
+    public async Task<IReadOnlyList<Payroll>> GetPayrollsByEmployeeIdAsync(int employeeId)
+    {
+        return await _unitOfWork.Payrolls.GetByEmployeeIdWithEmployeeAsync(employeeId);
+    }
+
     public async Task<Payroll?> GetPayrollByIdAsync(int id)
     {
         return await _unitOfWork.Payrolls.GetByIdWithEmployeeAsync(id);

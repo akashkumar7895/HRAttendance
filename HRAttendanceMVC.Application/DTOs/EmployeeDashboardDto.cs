@@ -26,6 +26,7 @@ public class EmployeeDashboardDto
     public int RejectedLeavesCount { get; set; }
     public IReadOnlyList<Attendance> RecentAttendances { get; set; } = new List<Attendance>();
     public IReadOnlyList<LeaveRequest> RecentLeaves { get; set; } = new List<LeaveRequest>();
+    public IReadOnlyList<Payroll> RecentPayrolls { get; set; } = new List<Payroll>();
 
     // Desktop App Monitoring Summary (Today)
     public bool HasDesktopActivity { get; set; }

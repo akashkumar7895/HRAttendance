@@ -638,6 +638,130 @@ public class SecurityAndAuthTests
         }
     }
 
+    [Fact]
+    public void PermissionConstants_SupportsSeparateReadAndEdit_AndLegacyCompatibility()
+    {
+        var readOnlyHr = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.Role, DomainStatusNames.RoleHR),
+            new Claim("Permissions", $"{PermissionConstants.ReadKey(PermissionConstants.Employees)},{PermissionConstants.EditKey(PermissionConstants.Payroll)}")
+        }, "CookieAuth"));
+
+        Assert.True(PermissionConstants.HasPermission(readOnlyHr, PermissionConstants.Employees));
+        Assert.True(PermissionConstants.HasReadPermission(readOnlyHr, PermissionConstants.Employees));
+        Assert.False(PermissionConstants.HasEditPermission(readOnlyHr, PermissionConstants.Employees));
+
+        Assert.True(PermissionConstants.HasPermission(readOnlyHr, PermissionConstants.Payroll));
+        Assert.False(PermissionConstants.HasReadPermission(readOnlyHr, PermissionConstants.Payroll));
+        Assert.True(PermissionConstants.HasEditPermission(readOnlyHr, PermissionConstants.Payroll));
+
+        var legacyHr = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.Role, DomainStatusNames.RoleHR),
+            new Claim("Permissions", PermissionConstants.Employees)
+        }, "CookieAuth"));
+        Assert.True(PermissionConstants.HasReadPermission(legacyHr, PermissionConstants.Employees));
+        Assert.True(PermissionConstants.HasEditPermission(legacyHr, PermissionConstants.Employees));
+
+        var expanded = PermissionConstants.ExpandForSelection($"{PermissionConstants.Employees},{PermissionConstants.ReadKey(PermissionConstants.Attendance)}", DomainStatusNames.RoleHR);
+        Assert.Contains(PermissionConstants.ReadKey(PermissionConstants.Employees), expanded);
+        Assert.Contains(PermissionConstants.EditKey(PermissionConstants.Employees), expanded);
+        Assert.Contains(PermissionConstants.ReadKey(PermissionConstants.Attendance), expanded);
+        Assert.DoesNotContain(PermissionConstants.EditKey(PermissionConstants.Attendance), expanded);
+        Assert.Equal(2, PermissionConstants.CountEnabledModules(string.Join(",", expanded), DomainStatusNames.RoleHR));
+    }
+
+    [Fact]
+    public void RequirePermissionAttribute_EnforcesReadVsEditAccess()
+    {
+        var readOnlyHr = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.Role, DomainStatusNames.RoleHR),
+            new Claim("Permissions", PermissionConstants.ReadKey(PermissionConstants.Employees))
+        }, "CookieAuth"));
+
+        Microsoft.AspNetCore.Mvc.Filters.AuthorizationFilterContext MakeContext(ClaimsPrincipal user)
+        {
+            var actionContext = new ActionContext(
+                new DefaultHttpContext { User = user },
+                new Microsoft.AspNetCore.Routing.RouteData(),
+                new Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor());
+            return new Microsoft.AspNetCore.Mvc.Filters.AuthorizationFilterContext(
+                actionContext,
+                new List<Microsoft.AspNetCore.Mvc.Filters.IFilterMetadata>());
+        }
+
+        var readAttr = new HRAttendanceMVC.Helpers.RequirePermissionAttribute(PermissionConstants.Employees, PermissionConstants.PermissionAccess.Read);
+        var readCtx = MakeContext(readOnlyHr);
+        readAttr.OnAuthorization(readCtx);
+        Assert.Null(readCtx.Result);
+
+        var editAttr = new HRAttendanceMVC.Helpers.RequirePermissionAttribute(PermissionConstants.Employees, PermissionConstants.PermissionAccess.Edit);
+        var editCtx = MakeContext(readOnlyHr);
+        editAttr.OnAuthorization(editCtx);
+        Assert.IsType<ForbidResult>(editCtx.Result);
+    }
+
+    [Fact]
+    public async Task AdminController_EditHr_ExpandsLegacyPermissions_AndPersistsSeparateReadEdit()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var admin = TestDbFactory.CreateUser("admin.perm@test.local", DomainStatusNames.RoleAdmin);
+        db.Users.Add(admin);
+        await db.SaveChangesAsync();
+
+        var hr = TestDbFactory.CreateUser("hr.perm@test.local", DomainStatusNames.RoleHR);
+        hr.OrganizationAdminId = admin.Id;
+        hr.CreatedByUserId = admin.Id;
+        hr.Permissions = PermissionConstants.Employees; // Legacy full permission
+        db.Users.Add(hr);
+        await db.SaveChangesAsync();
+
+        var uow = new UnitOfWork(db);
+        var userRepo = new UserRepository(db);
+        var auditService = new AuditLogService(new AuditLogRepository(db), new FakeTimeProvider(DateTimeOffset.UtcNow));
+        var adminCtrl = new AdminController(userRepo, new DashboardService(uow), auditService, new HrInvitationService(new HrInvitationRepository(db), userRepo), db);
+        var adminHttp = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+            {
+                new Claim(ClaimTypes.NameIdentifier, admin.Id.ToString()),
+                new Claim(ClaimTypes.Email, admin.Email),
+                new Claim(ClaimTypes.Role, DomainStatusNames.RoleAdmin),
+                new Claim("OrgId", admin.Id.ToString())
+            }, "CookieAuth"))
+        };
+        adminCtrl.ControllerContext = new ControllerContext { HttpContext = adminHttp };
+        adminCtrl.TempData = new TempDataDictionary(adminHttp, new NullTempDataProvider());
+
+        var getRes = Assert.IsType<ViewResult>(await adminCtrl.EditHr(hr.Id));
+        var getDto = Assert.IsType<EditOrgHrDto>(getRes.Model);
+        Assert.Contains(PermissionConstants.ReadKey(PermissionConstants.Employees), getDto.SelectedPermissions);
+        Assert.Contains(PermissionConstants.EditKey(PermissionConstants.Employees), getDto.SelectedPermissions);
+
+        var postRes = await adminCtrl.EditHr(hr.Id, new EditOrgHrDto
+        {
+            Id = hr.Id,
+            Name = hr.Name,
+            Email = hr.Email,
+            IsBlocked = false,
+            SelectedPermissions = new List<string>
+            {
+                PermissionConstants.ReadKey(PermissionConstants.Employees),
+                PermissionConstants.ReadKey(PermissionConstants.Payroll),
+                PermissionConstants.EditKey(PermissionConstants.Payroll)
+            }
+        });
+        Assert.IsType<RedirectToActionResult>(postRes);
+
+        var updatedHr = await userRepo.GetByIdAsNoTrackingAsync(hr.Id);
+        Assert.NotNull(updatedHr);
+        Assert.Contains(PermissionConstants.ReadKey(PermissionConstants.Employees), updatedHr!.Permissions);
+        Assert.DoesNotContain(PermissionConstants.EditKey(PermissionConstants.Employees), updatedHr.Permissions);
+        Assert.Contains(PermissionConstants.ReadKey(PermissionConstants.Payroll), updatedHr.Permissions);
+        Assert.Contains(PermissionConstants.EditKey(PermissionConstants.Payroll), updatedHr.Permissions);
+    }
+
     private sealed class NullTempDataProvider : ITempDataProvider
     {
         public IDictionary<string, object> LoadTempData(HttpContext context) => new Dictionary<string, object>();

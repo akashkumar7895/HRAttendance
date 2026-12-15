@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using HRAttendanceMVC.Domain.Enums;
 using HRAttendanceMVC.Domain.Helpers;
 
 namespace HRAttendanceMVC.Domain.Enities;
@@ -31,6 +32,11 @@ public class Employee
 
     [Required, StringLength(80)]
     public string Designation { get; set; } = "";
+
+    [Required(ErrorMessage = "Please select an employee category.")]
+    [StringLength(50)]
+    [Display(Name = "Employee Category")]
+    public string EmployeeCategory { get; set; } = DomainStatusNames.EmployeeCategoryPermanent;
 
     [DataType(DataType.Date)]
     [Display(Name = "Joining Date")]

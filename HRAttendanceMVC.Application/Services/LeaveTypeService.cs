@@ -1,6 +1,7 @@
 ﻿using HRAttendanceMVC.Application.Abstractions;
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Domain.Enities;
+using HRAttendanceMVC.Domain.Enums;
 
 namespace HRAttendanceMVC.Application.Services;
 
@@ -25,22 +26,29 @@ public class LeaveTypeService : ILeaveTypeService
 
     public async Task<ServiceResult<LeaveType>> CreateLeaveTypeAsync(LeaveType leaveType)
     {
+        if (!DomainStatusNames.TryNormalizeEmployeeCategory(leaveType.EmployeeCategory, out var normalizedCategory))
+        {
+            return ServiceResult<LeaveType>.Failed("Please select a valid employee category.", nameof(leaveType.EmployeeCategory));
+        }
+
         if (string.IsNullOrWhiteSpace(leaveType.Name))
         {
-            return ServiceResult<LeaveType>.Failed("Leave type name is required.", nameof(leaveType.Name));
+            return ServiceResult<LeaveType>.Failed("Leave policy name is required.", nameof(leaveType.Name));
         }
 
-        var isUnique = await _unitOfWork.LeaveTypes.IsNameUniqueAsync(leaveType.Name.Trim(), null, leaveType.HrUserId);
+        var trimmedName = leaveType.Name.Trim();
+        var isUnique = await _unitOfWork.LeaveTypes.IsNameUniqueAsync(trimmedName, null, leaveType.HrUserId, normalizedCategory);
         if (!isUnique)
         {
-            return ServiceResult<LeaveType>.Failed("Leave type already exists.", nameof(leaveType.Name));
+            return ServiceResult<LeaveType>.Failed($"Leave policy already exists for {normalizedCategory}.", nameof(leaveType.Name));
         }
 
-        leaveType.Name = leaveType.Name.Trim();
+        leaveType.EmployeeCategory = normalizedCategory;
+        leaveType.Name = trimmedName;
         await _unitOfWork.LeaveTypes.AddAsync(leaveType);
         await _unitOfWork.SaveChangesAsync();
 
-        return ServiceResult<LeaveType>.Ok(leaveType, "Leave type created successfully.");
+        return ServiceResult<LeaveType>.Ok(leaveType, "Leave policy created successfully.");
     }
 
     public async Task<ServiceResult<LeaveType>> UpdateLeaveTypeAsync(int id, LeaveType leaveType)
@@ -50,25 +58,37 @@ public class LeaveTypeService : ILeaveTypeService
             return ServiceResult<LeaveType>.Failed("Leave type ID mismatch.");
         }
 
+        if (!DomainStatusNames.TryNormalizeEmployeeCategory(leaveType.EmployeeCategory, out var normalizedCategory))
+        {
+            return ServiceResult<LeaveType>.Failed("Please select a valid employee category.", nameof(leaveType.EmployeeCategory));
+        }
+
+        if (string.IsNullOrWhiteSpace(leaveType.Name))
+        {
+            return ServiceResult<LeaveType>.Failed("Leave policy name is required.", nameof(leaveType.Name));
+        }
+
         var existing = await _unitOfWork.LeaveTypes.GetByIdAsync(id);
         if (existing == null)
         {
             return ServiceResult<LeaveType>.Failed("Leave type not found.");
         }
 
-        var isUnique = await _unitOfWork.LeaveTypes.IsNameUniqueAsync(leaveType.Name.Trim(), id, existing.HrUserId);
+        var trimmedName = leaveType.Name.Trim();
+        var isUnique = await _unitOfWork.LeaveTypes.IsNameUniqueAsync(trimmedName, id, existing.HrUserId, normalizedCategory);
         if (!isUnique)
         {
-            return ServiceResult<LeaveType>.Failed("Leave type already exists.", nameof(leaveType.Name));
+            return ServiceResult<LeaveType>.Failed($"Leave policy already exists for {normalizedCategory}.", nameof(leaveType.Name));
         }
 
-        existing.Name = leaveType.Name.Trim();
+        existing.EmployeeCategory = normalizedCategory;
+        existing.Name = trimmedName;
         existing.TotalDays = leaveType.TotalDays;
 
         _unitOfWork.LeaveTypes.Update(existing);
         await _unitOfWork.SaveChangesAsync();
 
-        return ServiceResult<LeaveType>.Ok(existing, "Leave type updated successfully.");
+        return ServiceResult<LeaveType>.Ok(existing, "Leave policy updated successfully.");
     }
 
     public async Task<ServiceResult> DeleteLeaveTypeAsync(int id)

@@ -45,4 +45,31 @@ public static class DomainStatusNames
     public const string SourceBiometric = "Biometric Machine";
     public const string SourceManual = "Manual Entry";
     public const string SourceHybrid = "Hybrid";
+
+    public const string EmployeeCategoryPermanent = "Permanent Employees";
+    public const string EmployeeCategoryContractual = "Contractual Employees";
+    public const string EmployeeCategoryUnderTraining = "Under Training Employees";
+
+    public static readonly IReadOnlyList<string> EmployeeCategories = new[]
+    {
+        EmployeeCategoryPermanent,
+        EmployeeCategoryContractual,
+        EmployeeCategoryUnderTraining
+    };
+
+    public static bool TryNormalizeEmployeeCategory(string? category, out string normalized)
+    {
+        var trimmed = category?.Trim() ?? string.Empty;
+        foreach (var valid in EmployeeCategories)
+        {
+            if (string.Equals(trimmed, valid, StringComparison.OrdinalIgnoreCase))
+            {
+                normalized = valid;
+                return true;
+            }
+        }
+
+        normalized = string.Empty;
+        return false;
+    }
 }

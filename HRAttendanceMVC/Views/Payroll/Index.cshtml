@@ -1,8 +1,10 @@
 @model IEnumerable<HRAttendanceMVC.Domain.Enities.Payroll>
 @using HRAttendanceMVC.Domain.Enities
+@using HRAttendanceMVC.Domain.Helpers
 
 @{
     ViewData["Title"] = "Payroll";
+    bool canEditPayroll = PermissionConstants.HasEditPermission(User, PermissionConstants.Payroll);
 }
 
 <div class="d-flex justify-content-between align-items-center mb-4">
@@ -16,9 +18,12 @@
         <a class="btn btn-outline-secondary" asp-controller="Dashboard" asp-action="Index">
             <i class="bi bi-house me-1"></i>Dashboard
         </a>
-        <a class="btn btn-success" asp-action="Create">
-            <i class="bi bi-plus-circle me-1"></i>Add Payroll
-        </a>
+        @if (canEditPayroll)
+        {
+            <a class="btn btn-success" asp-action="Create">
+                <i class="bi bi-plus-circle me-1"></i>Add Payroll
+            </a>
+        }
     </div>
 </div>
 
@@ -157,35 +162,38 @@ else
                                             <i class="bi bi-file-earmark-pdf"></i>
                                         </button>
                                     }
-                                    <a class="btn btn-sm btn-outline-primary"
-                                       asp-action="Edit"
-                                       asp-route-id="@p.Id"
-                                       title="Edit">
-                                        <i class="bi bi-pencil"></i>
-                                    </a>
-                                    @if (p.Status == "Pending")
+                                    @if (canEditPayroll)
                                     {
-                                        <form asp-action="MarkAsPaid"
+                                        <a class="btn btn-sm btn-outline-primary"
+                                           asp-action="Edit"
+                                           asp-route-id="@p.Id"
+                                           title="Edit">
+                                            <i class="bi bi-pencil"></i>
+                                        </a>
+                                        @if (p.Status == "Pending")
+                                        {
+                                            <form asp-action="MarkAsPaid"
+                                                  asp-route-id="@p.Id"
+                                                  method="post"
+                                                  class="d-inline"
+                                                  onsubmit="return confirm('Mark this payroll as Paid?');">
+                                                @Html.AntiForgeryToken()
+                                                <button class="btn btn-sm btn-outline-success" title="Mark as Paid">
+                                                    <i class="bi bi-cash-stack"></i>
+                                                </button>
+                                            </form>
+                                        }
+                                        <form asp-action="Delete"
                                               asp-route-id="@p.Id"
                                               method="post"
                                               class="d-inline"
-                                              onsubmit="return confirm('Mark this payroll as Paid?');">
+                                              onsubmit="return confirm('Delete this payroll record?');">
                                             @Html.AntiForgeryToken()
-                                            <button class="btn btn-sm btn-outline-success" title="Mark as Paid">
-                                                <i class="bi bi-cash-stack"></i>
+                                            <button class="btn btn-sm btn-outline-danger" title="Delete">
+                                                <i class="bi bi-trash"></i>
                                             </button>
                                         </form>
                                     }
-                                    <form asp-action="Delete"
-                                          asp-route-id="@p.Id"
-                                          method="post"
-                                          class="d-inline"
-                                          onsubmit="return confirm('Delete this payroll record?');">
-                                        @Html.AntiForgeryToken()
-                                        <button class="btn btn-sm btn-outline-danger" title="Delete">
-                                            <i class="bi bi-trash"></i>
-                                        </button>
-                                    </form>
                                 </div>
                             </td>
                         </tr>

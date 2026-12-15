@@ -24,6 +24,17 @@ public class PayrollRepository : Repository<Payroll>, IPayrollRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Payroll>> GetByEmployeeIdWithEmployeeAsync(int employeeId, CancellationToken cancellationToken = default)
+    {
+        return await DbSet
+            .AsNoTracking()
+            .Include(p => p.Employee)
+            .Where(p => p.EmployeeId == employeeId)
+            .OrderByDescending(p => p.Year)
+            .ThenByDescending(p => p.Month)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<Payroll?> GetByIdWithEmployeeAsync(int id, CancellationToken cancellationToken = default)
     {
         return await DbSet

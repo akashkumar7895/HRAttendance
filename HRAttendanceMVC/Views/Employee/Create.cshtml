@@ -1,4 +1,5 @@
 @model Employee
+@using HRAttendanceMVC.Domain.Enums
 @{
     ViewData["Title"] = "Add Employee";
 }
@@ -53,6 +54,16 @@
                 <option value="Artificial Intelligence &amp; ML Engineer">Artificial Intelligence &amp; ML Engineer</option>
             </select>
             <span asp-validation-for="Designation" class="text-danger"></span>
+        </div>
+        <div class="col-md-6 mb-3">
+            <label asp-for="EmployeeCategory"></label>
+            <select asp-for="EmployeeCategory" class="form-select">
+                @foreach (var cat in DomainStatusNames.EmployeeCategories)
+                {
+                    <option value="@cat">@cat</option>
+                }
+            </select>
+            <span asp-validation-for="EmployeeCategory" class="text-danger"></span>
         </div>
         <div class="col-md-6 mb-3"><label asp-for="JoiningDate"></label><input asp-for="JoiningDate" type="date" class="form-control" /><span asp-validation-for="JoiningDate" class="text-danger"></span></div>
         <div class="col-md-6 mb-3 form-check ms-2"><input asp-for="IsActive" class="form-check-input" /><label asp-for="IsActive" class="form-check-label"></label></div>

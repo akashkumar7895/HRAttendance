@@ -1,13 +1,28 @@
 @model LeaveType
+@using HRAttendanceMVC.Domain.Enums
 @{
-    ViewData["Title"] = "Edit Leave Type";
+    ViewData["Title"] = "Edit Leave Policy";
 }
-<h2>Edit Leave Type</h2>
+<h2>Edit Leave Policy</h2>
 <form asp-action="Edit" method="post" class="card p-4 mt-3">
     @Html.AntiForgeryToken()<input type="hidden" asp-for="Id" /><div asp-validation-summary="ModelOnly" class="text-danger"></div>
-    <div class="mb-3"><label asp-for="Name"></label><input asp-for="Name" class="form-control" /><span asp-validation-for="Name" class="text-danger"></span></div>
-    <div class="mb-3"><label asp-for="TotalDays"></label><input asp-for="TotalDays" class="form-control" /></div>
-    <button class="btn btn-primary mb-2">Update</button> <a class="btn btn-secondary" asp-action="Index">Back</a>
+    <div class="mb-3">
+        <label asp-for="EmployeeCategory" class="form-label"></label>
+        <select asp-for="EmployeeCategory" class="form-select">
+            <option value="">-- Select Employee Category --</option>
+            @foreach (var cat in DomainStatusNames.EmployeeCategories)
+            {
+                <option value="@cat">@cat</option>
+            }
+        </select>
+        <span asp-validation-for="EmployeeCategory" class="text-danger"></span>
+    </div>
+    <div class="mb-3"><label asp-for="Name" class="form-label"></label><input asp-for="Name" class="form-control" /><span asp-validation-for="Name" class="text-danger"></span></div>
+    <div class="mb-3"><label asp-for="TotalDays" class="form-label"></label><input asp-for="TotalDays" class="form-control" /><span asp-validation-for="TotalDays" class="text-danger"></span></div>
+    <div class="d-flex flex-wrap gap-2">
+        <button type="submit" class="btn btn-primary">Update</button>
+        <a class="btn btn-secondary" asp-action="Index">Back</a>
+    </div>
 </form>
 @section Scripts {
 <partial name="_ValidationScriptsPartial" />

@@ -12,6 +12,7 @@
     int absentCount = ViewBag.AbsentCount ?? 0;
     bool isEmployeeRole = User.IsInRole("Employee");
     bool isHrOrAdmin = User.IsInRole("HR") || User.IsInRole("Admin");
+    bool canEditAttendance = HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasEditPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Attendance);
     int employeeEditedCount = ViewBag.EmployeeEditedCount is int ec ? ec : (Model?.Count(x => x.IsEditedByEmployee) ?? 0);
     TimeSpan officeEndTime = ViewBag.OfficeEndTime is TimeSpan ts ? ts : new TimeSpan(18, 30, 0);
     DateTime serverNow = ViewBag.ServerNow is DateTime sn ? sn : HRAttendanceMVC.Domain.Helpers.TimeHelper.Now;
@@ -67,16 +68,22 @@
                 <a class="btn btn-outline-dark" asp-action="DesktopActivity" title="View live Desktop App work hours, breaks & idle time">
                     <i class="fa-solid fa-desktop me-1"></i> Desktop Activity
                 </a>
-                <form asp-action="SyncBiometric" method="post" class="d-inline">
-                    @Html.AntiForgeryToken()
-                    <button type="submit" class="btn btn-outline-primary" title="Fetch latest punches from Biometric Machine">
-                        <i class="fa-solid fa-rotate me-1"></i> Sync Machine
-                    </button>
-                </form>
+                @if (canEditAttendance)
+                {
+                    <form asp-action="SyncBiometric" method="post" class="d-inline">
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="btn btn-outline-primary" title="Fetch latest punches from Biometric Machine">
+                            <i class="fa-solid fa-rotate me-1"></i> Sync Machine
+                        </button>
+                    </form>
+                }
             }
-            <a class="btn btn-primary" asp-action="Create">
-                <i class="fa-solid fa-plus me-1"></i> Mark Attendance
-            </a>
+            @if (canEditAttendance)
+            {
+                <a class="btn btn-primary" asp-action="Create">
+                    <i class="fa-solid fa-plus me-1"></i> Mark Attendance
+                </a>
+            }
         </div>
     </div>
 
@@ -262,7 +269,7 @@
     </div>
 
     <!-- Employee Attendance Mode Controls (Admin / HR) -->
-    @if (isHrOrAdmin)
+    @if (isHrOrAdmin && canEditAttendance)
     {
         <div class="card border-0 shadow-sm mb-3" id="attendanceModeControlCard">
             <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-3">
@@ -590,19 +597,26 @@
                                         {
                                             @if (x.Id > 0)
                                             {
-                                                <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
-                                                @if (isHrOrAdmin)
+                                                @if (canEditAttendance)
                                                 {
-                                                    <form asp-action="ToggleEmployeeEditPermission" asp-route-id="@x.Id" method="post" class="d-inline">
-                                                        @Html.AntiForgeryToken()
-                                                        <button type="submit"
-                                                                class="btn btn-sm @(x.AllowEmployeeEdit ? "btn-info text-white" : "btn-outline-info")"
-                                                                title="@(x.AllowEmployeeEdit ? "Click to revoke employee edit permission" : "Allow employee to edit this attendance")">
-                                                            @(x.AllowEmployeeEdit ? "Edit Permitted" : "Allow Edit")
-                                                        </button>
-                                                    </form>
+                                                    <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
+                                                    @if (isHrOrAdmin)
+                                                    {
+                                                        <form asp-action="ToggleEmployeeEditPermission" asp-route-id="@x.Id" method="post" class="d-inline">
+                                                            @Html.AntiForgeryToken()
+                                                            <button type="submit"
+                                                                    class="btn btn-sm @(x.AllowEmployeeEdit ? "btn-info text-white" : "btn-outline-info")"
+                                                                    title="@(x.AllowEmployeeEdit ? "Click to revoke employee edit permission" : "Allow employee to edit this attendance")">
+                                                                @(x.AllowEmployeeEdit ? "Edit Permitted" : "Allow Edit")
+                                                            </button>
+                                                        </form>
+                                                    }
+                                                    <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('Delete attendance?');">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button></form>
                                                 }
-                                                <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('Delete attendance?');">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button></form>
+                                                else
+                                                {
+                                                    <span class="badge bg-light text-secondary border">Read Only</span>
+                                                }
                                             }
                                             else
                                             {

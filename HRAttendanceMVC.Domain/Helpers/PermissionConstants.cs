@@ -45,6 +45,16 @@ namespace HRAttendanceMVC.Domain.Helpers
             };
         }
 
+        public enum PermissionAccess
+        {
+            Any = 0,
+            Read = 1,
+            Edit = 2
+        }
+
+        public static string ReadKey(string module) => $"{module}:Read";
+        public static string EditKey(string module) => $"{module}:Edit";
+
         public static HashSet<string> ParsePermissions(string? csv, string? role)
         {
             var effectiveCsv = csv == null ? GetDefaultPermissionsForRole(role) : csv;
@@ -53,7 +63,35 @@ namespace HRAttendanceMVC.Domain.Helpers
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
 
-        public static bool HasPermission(ClaimsPrincipal user, string permission)
+        public static List<string> ExpandForSelection(string? csv, string? role)
+        {
+            var raw = ParsePermissions(csv, role);
+            var expanded = new List<string>();
+            foreach (var mod in AllModules)
+            {
+                bool hasLegacy = raw.Contains(mod.Key);
+                if (hasLegacy || raw.Contains(ReadKey(mod.Key)))
+                {
+                    expanded.Add(ReadKey(mod.Key));
+                }
+                if (hasLegacy || raw.Contains(EditKey(mod.Key)))
+                {
+                    expanded.Add(EditKey(mod.Key));
+                }
+            }
+            return expanded;
+        }
+
+        public static int CountEnabledModules(string? csv, string? role)
+        {
+            var raw = ParsePermissions(csv, role);
+            return AllModules.Count(mod =>
+                raw.Contains(mod.Key)
+                || raw.Contains(ReadKey(mod.Key))
+                || raw.Contains(EditKey(mod.Key)));
+        }
+
+        public static bool HasPermission(ClaimsPrincipal user, string permission, PermissionAccess access = PermissionAccess.Any)
         {
             if (user == null || user.Identity?.IsAuthenticated != true)
                 return false;
@@ -64,8 +102,24 @@ namespace HRAttendanceMVC.Domain.Helpers
             var role = user.FindFirst(ClaimTypes.Role)?.Value;
             var permClaim = user.FindFirst("Permissions")?.Value;
             var perms = ParsePermissions(permClaim, role);
-            return perms.Contains(permission);
+
+            bool hasLegacyFull = perms.Contains(permission);
+            bool hasRead = hasLegacyFull || perms.Contains(ReadKey(permission));
+            bool hasEdit = hasLegacyFull || perms.Contains(EditKey(permission));
+
+            return access switch
+            {
+                PermissionAccess.Read => hasRead,
+                PermissionAccess.Edit => hasEdit,
+                _ => hasRead || hasEdit
+            };
         }
+
+        public static bool HasReadPermission(ClaimsPrincipal user, string permission) =>
+            HasPermission(user, permission, PermissionAccess.Read);
+
+        public static bool HasEditPermission(ClaimsPrincipal user, string permission) =>
+            HasPermission(user, permission, PermissionAccess.Edit);
 
         public static int ResolveOrganizationId(string? role, int userId, int? organizationAdminId, int? createdByUserId = null)
         {

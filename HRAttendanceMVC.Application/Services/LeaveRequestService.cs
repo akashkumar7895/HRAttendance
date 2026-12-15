@@ -59,8 +59,8 @@ public class LeaveRequestService : ILeaveRequestService
             }
         }
 
-        var employeeExists = await _unitOfWork.Employees.ExistsAsync(x => x.Id == request.EmployeeId);
-        if (!employeeExists)
+        var employee = await _unitOfWork.Employees.GetByIdAsync(request.EmployeeId);
+        if (employee == null)
         {
             return ServiceResult<LeaveRequest>.Failed("Selected employee does not exist.", nameof(request.EmployeeId));
         }
@@ -69,6 +69,13 @@ public class LeaveRequestService : ILeaveRequestService
         if (leaveType == null)
         {
             return ServiceResult<LeaveRequest>.Failed("Selected leave type does not exist.", nameof(request.LeaveTypeId));
+        }
+
+        if (!string.Equals(employee.EmployeeCategory, leaveType.EmployeeCategory, StringComparison.OrdinalIgnoreCase))
+        {
+            return ServiceResult<LeaveRequest>.Failed(
+                $"Selected leave policy '{leaveType.Name}' is for {leaveType.EmployeeCategory}, but {employee.FullName} belongs to {employee.EmployeeCategory}.",
+                nameof(request.LeaveTypeId));
         }
 
         var balanceCheck = await ValidateAvailableBalanceAsync(request.EmployeeId, leaveType, request.TotalDays);
@@ -118,8 +125,8 @@ public class LeaveRequestService : ILeaveRequestService
             return ServiceResult<LeaveRequest>.Failed("Leave request not found.");
         }
 
-        var employeeExists = await _unitOfWork.Employees.ExistsAsync(x => x.Id == request.EmployeeId);
-        if (!employeeExists)
+        var employee = await _unitOfWork.Employees.GetByIdAsync(request.EmployeeId);
+        if (employee == null)
         {
             return ServiceResult<LeaveRequest>.Failed("Selected employee does not exist.", nameof(request.EmployeeId));
         }
@@ -128,6 +135,13 @@ public class LeaveRequestService : ILeaveRequestService
         if (leaveType == null)
         {
             return ServiceResult<LeaveRequest>.Failed("Selected leave type does not exist.", nameof(request.LeaveTypeId));
+        }
+
+        if (!string.Equals(employee.EmployeeCategory, leaveType.EmployeeCategory, StringComparison.OrdinalIgnoreCase))
+        {
+            return ServiceResult<LeaveRequest>.Failed(
+                $"Selected leave policy '{leaveType.Name}' is for {leaveType.EmployeeCategory}, but {employee.FullName} belongs to {employee.EmployeeCategory}.",
+                nameof(request.LeaveTypeId));
         }
 
         var effectiveStatus = !string.IsNullOrWhiteSpace(request.Status) && ValidStatuses.Contains(request.Status)

@@ -13,13 +13,18 @@ public class LeaveTypeRepository : Repository<LeaveType>, ILeaveTypeRepository
     {
         var query = DbSet.AsNoTracking();
         if (hrUserId.HasValue) query = query.Where(x => x.HrUserId == hrUserId.Value);
-        return await query.OrderBy(x => x.Name).ToListAsync(cancellationToken);
+        return await query.OrderBy(x => x.EmployeeCategory).ThenBy(x => x.Name).ToListAsync(cancellationToken);
     }
 
-    public async Task<bool> IsNameUniqueAsync(string name, int? excludeId = null, int? hrUserId = null, CancellationToken cancellationToken = default)
+    public async Task<bool> IsNameUniqueAsync(string name, int? excludeId = null, int? hrUserId = null, string? employeeCategory = null, CancellationToken cancellationToken = default)
     {
         var normalized = name.Trim();
         var query = DbSet.AsNoTracking().Where(x => x.Name == normalized);
+        if (!string.IsNullOrWhiteSpace(employeeCategory))
+        {
+            var normalizedCategory = employeeCategory.Trim();
+            query = query.Where(x => x.EmployeeCategory == normalizedCategory);
+        }
         if (excludeId.HasValue) query = query.Where(x => x.Id != excludeId.Value);
         if (hrUserId.HasValue) query = query.Where(x => x.HrUserId == hrUserId.Value);
         return !await query.AnyAsync(cancellationToken);

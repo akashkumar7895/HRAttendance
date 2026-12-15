@@ -52,6 +52,7 @@ public class LeaveRequestController : Controller
     }
     // ----------------------------------
 
+    [RequirePermission(PermissionConstants.LeaveRequests, PermissionConstants.PermissionAccess.Read)]
     public async Task<IActionResult> Index(string? status = null)
     {
         var data = await _leaveRequestService.GetAllLeaveRequestsAsync(EffectiveHrScopeId);
@@ -86,6 +87,7 @@ public class LeaveRequestController : Controller
     }
 
     [HttpGet]
+    [RequirePermission(PermissionConstants.LeaveRequests, PermissionConstants.PermissionAccess.Read)]
     public async Task<IActionResult> ExportCsv(DateTime? fromDate, DateTime? toDate, string? status)
     {
         var today = TimeHelper.Today;
@@ -148,6 +150,7 @@ public class LeaveRequestController : Controller
         return File(csvBytes, "text/csv; charset=utf-8", fileName);
     }
 
+    [RequirePermission(PermissionConstants.LeaveRequests, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Create()
     {
         await LoadLists();
@@ -164,6 +167,7 @@ public class LeaveRequestController : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.LeaveRequests, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Create(LeaveRequest model)
     {
         if (IsEmployeeRole)
@@ -210,6 +214,7 @@ public class LeaveRequestController : Controller
 
     [Authorize(Roles = "Admin,HR")]
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.LeaveRequests, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> UpdateStatus(int id, string status, string? returnUrl = null)
     {
         if (!IsSuperAdmin && CurrentHrUserId > 0)
@@ -249,6 +254,7 @@ public class LeaveRequestController : Controller
     }
 
     [Authorize(Roles = "Admin,HR")]
+    [RequirePermission(PermissionConstants.LeaveRequests, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Edit(int id, string? returnUrl = null)
     {
         var req = await _leaveRequestService.GetLeaveRequestByIdAsync(id);
@@ -263,6 +269,7 @@ public class LeaveRequestController : Controller
 
     [Authorize(Roles = "Admin,HR")]
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.LeaveRequests, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Edit(int id, LeaveRequest model, string? returnUrl = null)
     {
         if (id != model.Id) return BadRequest();
@@ -321,6 +328,7 @@ public class LeaveRequestController : Controller
 
     [Authorize(Roles = "Admin,HR")]
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.LeaveRequests, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Delete(int id, string? returnUrl = null)
     {
         var req = await _leaveRequestService.GetLeaveRequestByIdAsync(id);
@@ -368,7 +376,9 @@ public class LeaveRequestController : Controller
             var myEmp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Email.ToLower() == email);
             employees = myEmp != null ? new List<Employee> { myEmp } : new List<Employee>();
             leaveTypes = myEmp != null
-                ? await _leaveTypeService.GetAllLeaveTypesAsync(myEmp.HrUserId)
+                ? (await _leaveTypeService.GetAllLeaveTypesAsync(myEmp.HrUserId))
+                    .Where(t => string.Equals(t.EmployeeCategory, myEmp.EmployeeCategory, StringComparison.OrdinalIgnoreCase))
+                    .ToList()
                 : new List<LeaveType>();
         }
         else

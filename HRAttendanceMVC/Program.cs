@@ -480,13 +480,13 @@ using (var scope = app.Services.CreateScope())
 
                 var existingLtNames = db.LeaveTypes.AsNoTracking()
                     .Where(l => l.HrUserId == link.OrgId)
-                    .Select(l => l.Name.ToLower())
+                    .Select(l => (l.EmployeeCategory + "|" + l.Name).ToLower())
                     .ToHashSet();
 
                 var legacyLts = db.LeaveTypes.Where(l => l.HrUserId == link.HrId).ToList();
                 foreach (var lt in legacyLts)
                 {
-                    var nameKey = (lt.Name ?? string.Empty).Trim().ToLowerInvariant();
+                    var nameKey = $"{(lt.EmployeeCategory ?? string.Empty).Trim()}|{(lt.Name ?? string.Empty).Trim()}".ToLowerInvariant();
                     if (!existingLtNames.Contains(nameKey))
                     {
                         lt.HrUserId = link.OrgId;

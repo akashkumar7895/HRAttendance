@@ -1,5 +1,6 @@
 using HRAttendanceMVC.Application.Interfaces;
 using HRAttendanceMVC.Domain.Enities;
+using HRAttendanceMVC.Domain.Enums;
 using HRAttendanceMVC.Domain.Helpers;
 using HRAttendanceMVC.Helpers;
 using Microsoft.AspNetCore.Authorization;
@@ -25,15 +26,44 @@ public class LeaveTypeController : Controller
     private int CurrentHrUserId => PermissionConstants.GetOrganizationScopeId(User) ?? 0;
     private int? EffectiveHrScopeId => PermissionConstants.GetOrganizationScopeId(User);
 
-    public async Task<IActionResult> Index()
+    [RequirePermission(PermissionConstants.LeaveTypes, PermissionConstants.PermissionAccess.Read)]
+    public async Task<IActionResult> Index(string? category = null)
     {
         var leaveTypes = await _leaveTypeService.GetAllLeaveTypesAsync(EffectiveHrScopeId);
-        return View(leaveTypes);
+        var selectedCategory = DomainStatusNames.TryNormalizeEmployeeCategory(category, out var normalized)
+            ? normalized
+            : "All";
+
+        var categoryCounts = DomainStatusNames.EmployeeCategories
+            .ToDictionary(
+                cat => cat,
+                cat => leaveTypes.Count(x => string.Equals(x.EmployeeCategory, cat, StringComparison.OrdinalIgnoreCase)));
+
+        var filtered = string.Equals(selectedCategory, "All", StringComparison.OrdinalIgnoreCase)
+            ? leaveTypes
+            : leaveTypes.Where(x => string.Equals(x.EmployeeCategory, selectedCategory, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        ViewBag.SelectedCategory = selectedCategory;
+        ViewBag.CategoryCounts = categoryCounts;
+        ViewBag.TotalPolicyCount = leaveTypes.Count;
+
+        return View(filtered);
     }
 
-    public IActionResult Create() => View(new LeaveType());
+    [RequirePermission(PermissionConstants.LeaveTypes, PermissionConstants.PermissionAccess.Edit)]
+    public IActionResult Create(string? category = null)
+    {
+        var model = new LeaveType
+        {
+            EmployeeCategory = DomainStatusNames.TryNormalizeEmployeeCategory(category, out var normalized)
+                ? normalized
+                : string.Empty
+        };
+        return View(model);
+    }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.LeaveTypes, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Create(LeaveType model)
     {
         model.HrUserId = CurrentHrUserId > 0 ? CurrentHrUserId : 1;
@@ -58,6 +88,7 @@ public class LeaveTypeController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    [RequirePermission(PermissionConstants.LeaveTypes, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Edit(int id)
     {
         var item = await _leaveTypeService.GetLeaveTypeByIdAsync(id);
@@ -67,6 +98,7 @@ public class LeaveTypeController : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.LeaveTypes, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Edit(int id, LeaveType model)
     {
         if (id != model.Id) return BadRequest();
@@ -95,6 +127,7 @@ public class LeaveTypeController : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.LeaveTypes, PermissionConstants.PermissionAccess.Edit)]
     public async Task<IActionResult> Delete(int id)
     {
         var item = await _leaveTypeService.GetLeaveTypeByIdAsync(id);

@@ -20,17 +20,17 @@
             <select asp-for="EmployeeId" class="form-select">
                 @foreach (var e in employees)
                 {
-                    <option value="@e.Id" selected="@(e.Id == Model.EmployeeId)">@e.EmployeeCode - @e.FullName</option>
+                    <option value="@e.Id" data-category="@e.EmployeeCategory" selected="@(e.Id == Model.EmployeeId)">@e.EmployeeCode - @e.FullName (@e.EmployeeCategory)</option>
                 }
             </select>
             <span asp-validation-for="EmployeeId" class="text-danger"></span>
         </div>
         <div class="col-md-6 mb-3">
-            <label asp-for="LeaveTypeId" class="form-label">Leave Type</label>
+            <label asp-for="LeaveTypeId" class="form-label">Leave Policy</label>
             <select asp-for="LeaveTypeId" class="form-select">
                 @foreach (var t in leaveTypes)
                 {
-                    <option value="@t.Id" selected="@(t.Id == Model.LeaveTypeId)">@t.Name (@t.TotalDays days)</option>
+                    <option value="@t.Id" data-category="@t.EmployeeCategory" selected="@(t.Id == Model.LeaveTypeId)">@t.Name - @t.EmployeeCategory (@t.TotalDays days)</option>
                 }
             </select>
             <span asp-validation-for="LeaveTypeId" class="text-danger"></span>
@@ -66,4 +66,30 @@
 </form>
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
+    <script>
+        (function () {
+            const empSelect = document.getElementById('EmployeeId');
+            const leaveTypeSelect = document.getElementById('LeaveTypeId');
+            if (!empSelect || !leaveTypeSelect) return;
+
+            function filterPoliciesByEmployeeCategory() {
+                const selectedEmp = empSelect.options[empSelect.selectedIndex];
+                const empCategory = selectedEmp ? (selectedEmp.getAttribute('data-category') || '') : '';
+                if (!empCategory) return;
+
+                Array.from(leaveTypeSelect.options).forEach(function (opt) {
+                    const ltCategory = opt.getAttribute('data-category') || '';
+                    const matches = !ltCategory || ltCategory.toLowerCase() === empCategory.toLowerCase();
+                    opt.hidden = !matches;
+                    opt.disabled = !matches;
+                    if (!matches && opt.selected) {
+                        leaveTypeSelect.value = '';
+                    }
+                });
+            }
+
+            empSelect.addEventListener('change', filterPoliciesByEmployeeCategory);
+            filterPoliciesByEmployeeCategory();
+        })();
+    </script>
 }

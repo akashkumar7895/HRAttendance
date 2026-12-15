@@ -248,6 +248,13 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
 
+                    b.Property<string>("EmployeeCategory")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasDefaultValue("Permanent Employees");
+
                     b.Property<string>("EmployeeCode")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -426,6 +433,13 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("EmployeeCategory")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasDefaultValue("Permanent Employees");
+
                     b.Property<int>("HrUserId")
                         .HasColumnType("int");
 
@@ -439,11 +453,13 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("EmployeeCategory");
+
                     b.HasIndex("HrUserId");
 
                     b.HasIndex("Name");
 
-                    b.HasIndex("HrUserId", "Name")
+                    b.HasIndex("HrUserId", "EmployeeCategory", "Name")
                         .IsUnique();
 
                     b.ToTable("LeaveTypes");
