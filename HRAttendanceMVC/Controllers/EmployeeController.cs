@@ -18,15 +18,18 @@ public class EmployeeController : Controller
     private readonly IEmployeeService _employeeService;
     private readonly IAuditLogService _auditLogService;
     private readonly IUserRepository? _userRepository;
+    private readonly IAppraisalNotificationService? _appraisalNotificationService;
 
     public EmployeeController(
         IEmployeeService employeeService,
         IAuditLogService auditLogService,
-        IUserRepository? userRepository = null)
+        IUserRepository? userRepository = null,
+        IAppraisalNotificationService? appraisalNotificationService = null)
     {
         _employeeService = employeeService;
         _auditLogService = auditLogService;
         _userRepository = userRepository;
+        _appraisalNotificationService = appraisalNotificationService;
     }
 
     private async Task SyncLinkedEmployeeUserNameAsync(string email, string fullName)
@@ -156,6 +159,10 @@ public class EmployeeController : Controller
         }
 
         await SyncLinkedEmployeeUserNameAsync(employee.Email, employee.FullName);
+        if (_appraisalNotificationService != null)
+        {
+            await _appraisalNotificationService.EnsureDueAppraisalNotificationsAsync(employee.HrUserId);
+        }
 
         await _auditLogService.LogAsync(
             "EmployeeCreated",
@@ -209,6 +216,10 @@ public class EmployeeController : Controller
         }
 
         await SyncLinkedEmployeeUserNameAsync(employee.Email, employee.FullName);
+        if (_appraisalNotificationService != null)
+        {
+            await _appraisalNotificationService.EnsureDueAppraisalNotificationsAsync(employee.HrUserId);
+        }
         if (!employee.IsActive)
         {
             await InvalidateLinkedEmployeeSessionAsync(employee.Email);

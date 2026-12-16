@@ -29,6 +29,8 @@ public class AppDbContext : DbContext
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<HrInvitation> HrInvitations => Set<HrInvitation>();
     public DbSet<DesktopWorkLog> DesktopWorkLogs => Set<DesktopWorkLog>();
+    public DbSet<AppraisalNotification> AppraisalNotifications => Set<AppraisalNotification>();
+    public DbSet<PerformanceAppraisal> PerformanceAppraisals => Set<PerformanceAppraisal>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -177,6 +179,41 @@ public class AppDbContext : DbContext
             entity.ToTable("DesktopWorkLogs", t => t.ExcludeFromMigrations());
             entity.HasKey(x => x.Id);
             entity.HasIndex(x => new { x.OrganizationId, x.EmployeeId, x.WorkDate }).IsUnique();
+        });
+
+        modelBuilder.Entity<AppraisalNotification>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasOne(x => x.Employee)
+                .WithMany()
+                .HasForeignKey(x => x.EmployeeId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(x => new { x.EmployeeId, x.AppraisalYear }).IsUnique();
+            entity.HasIndex(x => x.HrUserId);
+            entity.HasIndex(x => x.MilestoneDate);
+            entity.Property(x => x.Title).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.EmployeeMessage).HasMaxLength(600).IsRequired();
+            entity.Property(x => x.HrMessage).HasMaxLength(600).IsRequired();
+            entity.Property(x => x.Status).HasMaxLength(30).IsRequired();
+        });
+
+        modelBuilder.Entity<PerformanceAppraisal>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasOne(x => x.AppraisalNotification)
+                .WithMany()
+                .HasForeignKey(x => x.AppraisalNotificationId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(x => x.Employee)
+                .WithMany()
+                .HasForeignKey(x => x.EmployeeId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => x.AppraisalNotificationId).IsUnique();
+            entity.HasIndex(x => new { x.EmployeeId, x.AppraisalYear }).IsUnique();
+            entity.HasIndex(x => x.HrUserId);
+            entity.HasIndex(x => x.Status);
+            entity.Property(x => x.Status).HasMaxLength(40).IsRequired();
+            entity.Property(x => x.RecommendedIncrementPercent).HasColumnType("decimal(5,2)");
         });
     }
 }

@@ -607,8 +607,11 @@ public sealed class BiometricLiveService
                 }
             }
 
-            if (existing.Count > 5000)
-                existing.RemoveRange(5000, existing.Count - 5000);
+            if (existing.Count > 15000)
+            {
+                existing.Sort((a, b) => string.Compare(b.PunchTime, a.PunchTime, StringComparison.Ordinal));
+                existing.RemoveRange(15000, existing.Count - 15000);
+            }
 
             if (added > 0)
             {
@@ -670,18 +673,27 @@ public sealed class BiometricLiveService
     private async Task<int> SyncPunchesToAttendanceDbAsync(
         int orgId,
         List<BiometricStoredPunch> punches,
-        IServiceProvider serviceProvider)
+        IServiceProvider serviceProvider,
+        int forceRecentDays = 0)
     {
         if (punches.Count == 0) return 0;
 
         var now = TimeHelper.NowFrom(_timeProvider);
         var todayStr = now.ToString("yyyy-MM-dd");
-        var hasPending = punches.Any(p => !p.SyncedToAttendance || p.PunchTime.StartsWith(todayStr, StringComparison.Ordinal));
-        if (!hasPending) return 0;
+        var cutoffStr = forceRecentDays > 0
+            ? now.Date.AddDays(-forceRecentDays).ToString("yyyy-MM-dd")
+            : todayStr;
+
+        var candidates = punches
+            .Where(p => !p.SyncedToAttendance
+                || p.PunchTime.StartsWith(todayStr, StringComparison.Ordinal)
+                || (forceRecentDays > 0 && string.Compare(p.PunchTime, cutoffStr, StringComparison.Ordinal) >= 0))
+            .ToList();
+
+        if (candidates.Count == 0) return 0;
 
         var deviceUsers = ReadJson(GetDeviceUsersFile(orgId), new List<BiometricDeviceUser>());
-        var inputs = punches
-            .Where(p => !p.SyncedToAttendance || p.PunchTime.StartsWith(todayStr, StringComparison.Ordinal))
+        var inputs = candidates
             .Select(p => (p.CardNo, p.RawUserId, p.PunchTime, p.MachineName, p.SerialNo, Ref: (BiometricStoredPunch?)p, UserName: (string?)p.UserName))
             .ToList();
 
@@ -1652,7 +1664,7 @@ public sealed class BiometricLiveService
         JsonElement? rootOpt;
         try
         {
-            var args = new List<string> { "-Ip", cleanIp, "-Port", port.ToString(), "-SerialNo", serialNo, "-MaxLogs", "2000" };
+            var args = new List<string> { "-Ip", cleanIp, "-Port", port.ToString(), "-SerialNo", serialNo, "-MaxLogs", "5000" };
             if (skipUsers) args.Add("-SkipUsers");
 
             rootOpt = await RunPowerShellJsonAsync(
@@ -2463,6 +2475,7 @@ public sealed class BiometricLiveService
 
     public async Task<BiometricDashboardPayload> SyncOrgMachinesAsync(int orgId, int httpPort, IServiceProvider serviceProvider)
     {
+        bool bridgeResyncQueued = false;
         var sem = GetOrgLock(orgId);
         await sem.WaitAsync();
         try
@@ -2471,20 +2484,44 @@ public sealed class BiometricLiveService
             bool changed = false;
             foreach (var m in machines)
             {
-                if (!m.Enabled || string.IsNullOrWhiteSpace(m.Ip)) continue;
+                if (!m.Enabled) continue;
+
+                var cleanIp = NormalizeIpStr(m.Ip);
+                if (HasActivePushOrBridge(m) && (string.IsNullOrWhiteSpace(cleanIp) || IsPrivateLanIp(cleanIp)))
+                {
+                    m.ResyncToken = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString();
+                    bridgeResyncQueued = true;
+                    changed = true;
+                    LogPacket("Bridge Resync", $"Queued full resync for {m.Name} (SN={m.SerialNo}) via Sync Now");
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(cleanIp)) continue;
                 var check = await VerifyAndSyncMachineAsync(orgId, m, serviceProvider, callerHoldsOrgLock: true);
                 m.LastStatus = check.Status;
                 if (check.Connected && !check.FromBridgeOrPush) m.LastSeen = FormatNow();
                 changed = true;
             }
             if (changed) WriteJson(GetMachinesFile(orgId), machines);
+
+            var punchesFile = GetPunchesFile(orgId);
+            var storedPunches = ReadJson(punchesFile, new List<BiometricStoredPunch>());
+            if (storedPunches.Count > 0)
+            {
+                var syncedCount = await SyncPunchesToAttendanceDbAsync(orgId, storedPunches, serviceProvider, forceRecentDays: 7);
+                if (syncedCount > 0) WriteJson(punchesFile, storedPunches);
+            }
         }
         finally
         {
             sem.Release();
         }
 
-        return await BuildDashboardPayloadAsync(orgId, forceSync: true, httpPort, serviceProvider);
+        var payload = await BuildDashboardPayloadAsync(orgId, forceSync: true, httpPort, serviceProvider);
+        payload.SyncNote = bridgeResyncQueued
+            ? "Sync Now queued full Bridge resync for missed records (updates within ~10s)."
+            : "Synced with biometric machine(s).";
+        return payload;
     }
 
     public async Task<(bool Ok, bool Connected, bool Waiting, string Message, string? Error, BiometricMachineConfig? Machine)> SaveOrUpdateMachineAsync(
@@ -2798,7 +2835,8 @@ public sealed class BiometricLiveService
                     Model = m.Model,
                     SerialNo = m.SerialNo,
                     Ip = NormalizeIpStr(m.Ip),
-                    Port = port
+                    Port = port,
+                    ResyncToken = m.ResyncToken ?? ""
                 });
             }
         }

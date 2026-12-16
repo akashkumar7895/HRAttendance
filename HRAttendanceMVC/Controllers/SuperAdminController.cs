@@ -537,6 +537,12 @@ public class SuperAdminController : Controller
             var payrolls = await _db.Payrolls.Where(p => orgOwnerIds.Contains(p.HrUserId) || empIds.Contains(p.EmployeeId)).ToListAsync(cancellationToken);
             if (payrolls.Count > 0) _db.Payrolls.RemoveRange(payrolls);
 
+            var performanceAppraisals = await _db.PerformanceAppraisals.Where(a => orgOwnerIds.Contains(a.HrUserId) || empIds.Contains(a.EmployeeId)).ToListAsync(cancellationToken);
+            if (performanceAppraisals.Count > 0) _db.PerformanceAppraisals.RemoveRange(performanceAppraisals);
+
+            var appraisals = await _db.AppraisalNotifications.Where(a => orgOwnerIds.Contains(a.HrUserId) || empIds.Contains(a.EmployeeId)).ToListAsync(cancellationToken);
+            if (appraisals.Count > 0) _db.AppraisalNotifications.RemoveRange(appraisals);
+
             var leaveRequests = await _db.LeaveRequests.Where(l => empIds.Contains(l.EmployeeId) || leaveTypeIds.Contains(l.LeaveTypeId)).ToListAsync(cancellationToken);
             if (leaveRequests.Count > 0) _db.LeaveRequests.RemoveRange(leaveRequests);
 

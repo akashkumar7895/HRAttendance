@@ -3,7 +3,7 @@ param(
     [int]$Port = 5005,
     [int]$MachineNo = 1,
     [string]$SerialNo = "",
-    [int]$MaxLogs = 2000,
+    [int]$MaxLogs = 5000,
     [switch]$SkipUsers
 )
 
@@ -85,25 +85,23 @@ public class SBX {
         totalCount = 0;
         if (!ReadAllGLogData(machineNo)) return new List<LogEntry>();
 
-        var ring = new List<LogEntry>(Math.Min(maxLogs, 4096));
+        var allEntries = new List<LogEntry>();
         int tm, en, em, vm, ly, lm, ld, lh, lmin, ls;
         while (GetAllGLogData(machineNo, out tm, out en, out em, out vm, out ly, out lm, out ld, out lh, out lmin, out ls)) {
             totalCount++;
-            var entry = new LogEntry {
+            allEntries.Add(new LogEntry {
                 userId = en.ToString(),
                 punchTime = string.Format("{0:D4}-{1:D2}-{2:D2} {3:D2}:{4:D2}:{5:D2}", ly, lm, ld, lh, lmin, ls),
                 inout = ((vm & 1) == 1 && vm < 10) ? "OUT" : "IN",
                 serialNo = snOut
-            };
-            ring.Add(entry);
-            if (ring.Count > maxLogs * 2) {
-                ring.RemoveRange(0, ring.Count - maxLogs);
-            }
+            });
+            if (allEntries.Count >= 100000) break;
         }
-        if (ring.Count > maxLogs) {
-            return ring.GetRange(ring.Count - maxLogs, maxLogs);
+        allEntries.Sort((a, b) => string.Compare(a.punchTime, b.punchTime, StringComparison.Ordinal));
+        if (allEntries.Count > maxLogs) {
+            return allEntries.GetRange(allEntries.Count - maxLogs, maxLogs);
         }
-        return ring;
+        return allEntries;
     }
 }
 "@

@@ -1,0 +1,150 @@
+@model HRAttendanceMVC.Domain.Entities.PerformanceAppraisal
+@using HRAttendanceMVC.Application.Services
+@{
+    ViewData["Title"] = "Appraisal Details & Status Tracker";
+    var emp = Model.Employee;
+    var notif = Model.AppraisalNotification;
+    bool isHrOrAdmin = ViewBag.IsHrOrAdmin == true;
+    bool isSubmitted = Model.Status is PerformanceAppraisalService.StatusSubmitted or PerformanceAppraisalService.StatusUnderReview or PerformanceAppraisalService.StatusCompleted;
+    bool isUnderReview = Model.Status == PerformanceAppraisalService.StatusUnderReview;
+    bool isCompleted = Model.Status == PerformanceAppraisalService.StatusCompleted;
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+        <h2 class="mb-1"><i class="fa-solid fa-chart-line text-primary me-2"></i>Appraisal Status &amp; Summary</h2>
+        <p class="text-muted small mb-0">
+            <strong>@(emp?.FullName ?? "")</strong> (@(emp?.EmployeeCode ?? "")) &bull;
+            @(notif?.Title ?? $"Year {Model.AppraisalYear}") &bull;
+            Joined: <strong>@(emp?.JoiningDate.ToString("dd-MM-yyyy") ?? "-")</strong>
+        </p>
+    </div>
+    <div class="d-flex gap-2">
+        @if (isHrOrAdmin && (Model.Status == PerformanceAppraisalService.StatusSubmitted || Model.Status == PerformanceAppraisalService.StatusUnderReview))
+        {
+            <a asp-action="Review" asp-route-id="@Model.Id" class="btn btn-primary btn-sm">Review / Update</a>
+        }
+        <a asp-action="Index" class="btn btn-secondary btn-sm">Back to Appraisals</a>
+    </div>
+</div>
+
+<!-- Status Tracker Timeline -->
+<div class="card border-0 shadow-sm p-4 mb-4" style="border-radius: 16px;">
+    <h6 class="fw-bold text-uppercase text-muted small mb-3">Appraisal Workflow Status Tracker</h6>
+    <div class="row g-2 text-center">
+        <div class="col-6 col-md-3">
+            <div class="p-3 rounded border bg-success-subtle text-success">
+                <i class="fa-solid fa-bell fs-5 d-block mb-1"></i>
+                <div class="fw-bold small">1. 365-Day Notified</div>
+                <div style="font-size: 11px;">@(notif?.MilestoneDate.ToString("dd-MM-yyyy") ?? "-")</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="p-3 rounded border @(isSubmitted ? "bg-success-subtle text-success" : "bg-light text-muted")">
+                <i class="fa-solid fa-paper-plane fs-5 d-block mb-1"></i>
+                <div class="fw-bold small">2. Self-Appraisal Submitted</div>
+                <div style="font-size: 11px;">@(Model.SubmittedAtUtc?.ToLocalTime().ToString("dd-MM-yyyy hh:mm tt") ?? "Draft / Pending")</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="p-3 rounded border @((isUnderReview || isCompleted) ? "bg-info-subtle text-info" : "bg-light text-muted")">
+                <i class="fa-solid fa-user-check fs-5 d-block mb-1"></i>
+                <div class="fw-bold small">3. HR Review</div>
+                <div style="font-size: 11px;">@(isUnderReview ? "In Progress" : (isCompleted ? "Reviewed" : "Pending"))</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="p-3 rounded border @(isCompleted ? "bg-success text-white" : "bg-light text-muted")">
+                <i class="fa-solid fa-award fs-5 d-block mb-1"></i>
+                <div class="fw-bold small">4. Completed</div>
+                <div style="font-size: 11px;">@(Model.ReviewedAtUtc?.ToLocalTime().ToString("dd-MM-yyyy hh:mm tt") ?? "Not Finalized")</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card border-0 shadow-sm p-4 h-100" style="border-radius: 16px;">
+            <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                <h5 class="mb-0 fw-bold">Employee Self-Appraisal</h5>
+                <span class="badge bg-primary">Self-Rating: @Model.SelfRating / 5</span>
+            </div>
+            <div class="mb-3">
+                <div class="small text-muted fw-semibold">Key Achievements &amp; Contributions</div>
+                <div class="p-2 bg-light rounded border mt-1">@(string.IsNullOrWhiteSpace(Model.KeyAchievements) ? "-" : Model.KeyAchievements)</div>
+            </div>
+            <div class="mb-3">
+                <div class="small text-muted fw-semibold">Goals &amp; Responsibilities Accomplished</div>
+                <div class="p-2 bg-light rounded border mt-1">@(string.IsNullOrWhiteSpace(Model.GoalsCompleted) ? "-" : Model.GoalsCompleted)</div>
+            </div>
+            <div class="mb-3">
+                <div class="small text-muted fw-semibold">Strengths &amp; Skills</div>
+                <div class="p-2 bg-light rounded border mt-1">@(string.IsNullOrWhiteSpace(Model.Strengths) ? "-" : Model.Strengths)</div>
+            </div>
+            <div class="mb-3">
+                <div class="small text-muted fw-semibold">Areas for Improvement</div>
+                <div class="p-2 bg-light rounded border mt-1">@(string.IsNullOrWhiteSpace(Model.AreasForImprovement) ? "-" : Model.AreasForImprovement)</div>
+            </div>
+            <div class="mb-3">
+                <div class="small text-muted fw-semibold">Future Goals</div>
+                <div class="p-2 bg-light rounded border mt-1">@(string.IsNullOrWhiteSpace(Model.FutureGoals) ? "-" : Model.FutureGoals)</div>
+            </div>
+            <div class="mb-0">
+                <div class="small text-muted fw-semibold">Employee Comments</div>
+                <div class="p-2 bg-light rounded border mt-1">@(string.IsNullOrWhiteSpace(Model.EmployeeComments) ? "-" : Model.EmployeeComments)</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card border-0 shadow-sm p-4 h-100" style="border-radius: 16px;">
+            <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                <h5 class="mb-0 fw-bold">HR Review &amp; Outcome</h5>
+                <span class="badge @(isCompleted ? "bg-success" : "bg-warning text-dark")">@Model.Status</span>
+            </div>
+
+            @if (Model.HrRating.HasValue || !string.IsNullOrWhiteSpace(Model.HrReviewComments))
+            {
+                <div class="row g-3 mb-3">
+                    <div class="col-sm-4">
+                        <div class="p-2 bg-light rounded border text-center">
+                            <div class="small text-muted">HR Rating</div>
+                            <div class="fs-4 fw-bold text-success">@(Model.HrRating?.ToString() ?? "-") / 5</div>
+                        </div>
+                    </div>
+                    <div class="col-sm-4">
+                        <div class="p-2 bg-light rounded border text-center">
+                            <div class="small text-muted">Outcome</div>
+                            <div class="fw-bold text-dark mt-1">@(Model.AppraisalOutcome ?? "-")</div>
+                        </div>
+                    </div>
+                    <div class="col-sm-4">
+                        <div class="p-2 bg-light rounded border text-center">
+                            <div class="small text-muted">Increment</div>
+                            <div class="fs-5 fw-bold text-primary mt-1">@(Model.RecommendedIncrementPercent.HasValue ? $"{Model.RecommendedIncrementPercent:N1}%" : "-")</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <div class="small text-muted fw-semibold">HR Review Comments</div>
+                    <div class="p-3 bg-light rounded border mt-1">@(string.IsNullOrWhiteSpace(Model.HrReviewComments) ? "-" : Model.HrReviewComments)</div>
+                </div>
+                <div class="small text-muted">
+                    Reviewed By: <strong>@(Model.HrReviewerName ?? "HR")</strong>
+                    @if (Model.ReviewedAtUtc.HasValue)
+                    {
+                        <span> &bull; Completed on <strong>@Model.ReviewedAtUtc.Value.ToLocalTime().ToString("dd-MM-yyyy hh:mm tt")</strong></span>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="text-center text-muted py-5">
+                    <i class="fa-regular fa-clock fs-2 d-block mb-2"></i>
+                    Awaiting HR review feedback. You will be notified automatically once HR completes the evaluation.
+                </div>
+            }
+        </div>
+    </div>
+</div>

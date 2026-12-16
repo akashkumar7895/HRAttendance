@@ -20,7 +20,10 @@
             </a>
         </div>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap">
+        <a class="btn btn-outline-warning text-dark" asp-controller="AppraisalNotification" asp-action="Index">
+            <i class="fa-solid fa-award me-1"></i>Appraisal Notifications
+        </a>
         <a class="btn btn-secondary" asp-controller="Dashboard" asp-action="Index">Back</a>
         @if (canEditEmployees)
         {
@@ -53,7 +56,20 @@
                         <td>@x.Department</td>
                         <td>@x.Designation</td>
                         <td><span class="badge bg-light text-dark border">@x.EmployeeCategory</span></td>
-                        <td>@x.JoiningDate.ToString("dd-MM-yyyy")</td>
+                        <td>
+                            @x.JoiningDate.ToString("dd-MM-yyyy")
+                            @{
+                                var daysWithOrg = (HRAttendanceMVC.Domain.Helpers.TimeHelper.Today - x.JoiningDate.Date).Days;
+                            }
+                            @if (x.IsActive && daysWithOrg >= 365)
+                            {
+                                <div class="mt-1">
+                                    <span class="badge bg-warning-subtle text-dark border border-warning-subtle" style="font-size: 10px;" title="Eligible for 365-day appraisal notification">
+                                        @(daysWithOrg / 365) Yr+ (@daysWithOrg d)
+                                    </span>
+                                </div>
+                            }
+                        </td>
                         <td>
                             <span class="badge @(x.IsActive ? "bg-success" : "bg-secondary")">
                                 @(x.IsActive ? "Active" : "Inactive")

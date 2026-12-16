@@ -227,6 +227,12 @@ public class EmployeeRepository : Repository<Employee>, IEmployeeRepository
         var payrolls = await Context.Payrolls.Where(p => p.EmployeeId == employeeId).ToListAsync(cancellationToken);
         if (payrolls.Count > 0) Context.Payrolls.RemoveRange(payrolls);
 
+        var performanceAppraisals = await Context.PerformanceAppraisals.Where(a => a.EmployeeId == employeeId).ToListAsync(cancellationToken);
+        if (performanceAppraisals.Count > 0) Context.PerformanceAppraisals.RemoveRange(performanceAppraisals);
+
+        var appraisals = await Context.AppraisalNotifications.Where(a => a.EmployeeId == employeeId).ToListAsync(cancellationToken);
+        if (appraisals.Count > 0) Context.AppraisalNotifications.RemoveRange(appraisals);
+
         Context.Employees.Remove(employee);
         await Context.SaveChangesAsync(cancellationToken);
         return true;

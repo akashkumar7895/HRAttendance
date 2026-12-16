@@ -1,0 +1,313 @@
+@model IEnumerable<HRAttendanceMVC.Domain.Entities.AppraisalNotification>
+@using HRAttendanceMVC.Application.Interfaces
+@using HRAttendanceMVC.Domain.Enities
+@{
+    ViewData["Title"] = "Appraisal Notifications";
+    bool isEmployeeView = ViewBag.IsEmployeeView == true;
+    bool employeeNotFound = ViewBag.EmployeeNotFound == true;
+    var empProfile = ViewBag.EmployeeProfile as Employee;
+    int daysInOrg = ViewBag.DaysInOrg ?? 0;
+    int daysRemaining = ViewBag.DaysRemaining ?? 365;
+    DateTime? nextMilestoneDate = ViewBag.NextMilestoneDate as DateTime?;
+    int nextAppraisalYear = ViewBag.NextAppraisalYear ?? 1;
+    string filter = ViewBag.Filter as string ?? "all";
+    int unreadCount = ViewBag.UnreadCount ?? 0;
+    int totalCount = ViewBag.TotalCount ?? (Model?.Count() ?? 0);
+    int dueCount = ViewBag.DueCount ?? 0;
+    int completedCount = ViewBag.CompletedCount ?? 0;
+    var upcoming = ViewBag.UpcomingMilestones as IReadOnlyList<AppraisalUpcomingDto> ?? new List<AppraisalUpcomingDto>();
+    var appraisalMap = ViewBag.AppraisalMap as Dictionary<int, HRAttendanceMVC.Domain.Entities.PerformanceAppraisal>
+        ?? new Dictionary<int, HRAttendanceMVC.Domain.Entities.PerformanceAppraisal>();
+    var returnUrl = Context.Request.Path + Context.Request.QueryString;
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+    <div>
+        <h2 class="mb-1"><i class="fa-solid fa-award text-warning me-2"></i>Appraisal Notifications</h2>
+        <p class="text-muted mb-0 small">
+            Automatic 365-day milestone notifications calculated from each employee's Date of Joining (sent to both Employee and HR).
+        </p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        @if (unreadCount > 0)
+        {
+            <form asp-action="MarkAllRead" method="post" class="d-inline">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="returnUrl" value="@returnUrl" />
+                <button type="submit" class="btn btn-outline-primary btn-sm">
+                    <i class="fa-solid fa-check-double me-1"></i>Mark All Read (@unreadCount)
+                </button>
+            </form>
+        }
+        <a class="btn btn-secondary btn-sm" asp-controller="Dashboard" asp-action="Index">Back to Dashboard</a>
+    </div>
+</div>
+
+@if (isEmployeeView)
+{
+    @if (employeeNotFound || empProfile == null)
+    {
+        <div class="alert alert-warning">
+            Your logged-in account is not linked to an Employee profile yet. Please ask HR to link your employee email address.
+        </div>
+    }
+    else
+    {
+        <div class="card border-0 shadow-sm mb-4" style="border-radius: 14px;">
+            <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+                <div>
+                    <div class="small text-muted fw-semibold text-uppercase">My Organization Tenure</div>
+                    <h4 class="mb-1 fw-bold text-dark">@empProfile.FullName <span class="badge bg-light text-dark border">@empProfile.EmployeeCode</span></h4>
+                    <div class="small text-muted">
+                        Joined on <strong>@empProfile.JoiningDate.ToString("dd-MM-yyyy")</strong> &bull;
+                        <strong>@daysInOrg days</strong> completed in organization
+                    </div>
+                </div>
+                <div class="text-md-end">
+                    <div class="small text-muted">Next 365-Day Milestone (Year @nextAppraisalYear)</div>
+                    <div class="fw-bold text-primary fs-6">
+                        @(nextMilestoneDate?.ToString("dd-MM-yyyy") ?? "-")
+                        <span class="badge bg-primary-subtle text-primary ms-1">@daysRemaining days left</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card border-0 shadow-sm" style="border-radius: 14px;">
+            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                <h5 class="mb-0 fw-bold">My Appraisal Notifications</h5>
+                <span class="badge bg-light text-dark border">@(Model?.Count() ?? 0) Total</span>
+            </div>
+            <div class="card-body p-0">
+                @if (!(Model?.Any() ?? false))
+                {
+                    <div class="text-center text-muted py-5">
+                        <i class="fa-regular fa-bell-slash fs-2 mb-2 d-block"></i>
+                        No appraisal notifications triggered yet. Your notification will trigger automatically once you complete 365 days in the organization.
+                    </div>
+                }
+                else
+                {
+                    <div class="list-group list-group-flush">
+                        @foreach (var n in Model)
+                        {
+                            <div class="list-group-item p-4 @(!n.IsReadByEmployee ? "bg-warning-subtle bg-opacity-25" : "")">
+                                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                                    <div>
+                                        <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
+                                            <span class="fw-bold text-dark fs-6">@n.Title</span>
+                                            @if (!n.IsReadByEmployee)
+                                            {
+                                                <span class="badge bg-danger">New</span>
+                                            }
+                                            <span class="badge @(n.Status == "Completed" ? "bg-success" : "bg-warning text-dark")">@n.Status</span>
+                                        </div>
+                                        <p class="mb-2 text-dark">@n.EmployeeMessage</p>
+                                        <div class="small text-muted">
+                                            Joining Date: <strong>@n.JoiningDateSnapshot.ToString("dd-MM-yyyy")</strong> &bull;
+                                            Milestone Date: <strong>@n.MilestoneDate.ToString("dd-MM-yyyy")</strong> &bull;
+                                            Completed: <strong>@n.DaysCompleted Days</strong>
+                                        </div>
+                                    </div>
+                                    <div class="d-flex flex-wrap gap-2">
+                                        @{
+                                            appraisalMap.TryGetValue(n.Id, out var empAppraisal);
+                                        }
+                                        @if (empAppraisal == null || empAppraisal.Status == "Draft")
+                                        {
+                                            <a asp-controller="PerformanceAppraisal" asp-action="Submit" asp-route-notificationId="@n.Id" class="btn btn-sm btn-primary fw-semibold">
+                                                <i class="fa-solid fa-pen-to-square me-1"></i>@(empAppraisal == null ? "Fill Self-Appraisal Form" : "Continue Draft")
+                                            </a>
+                                        }
+                                        else
+                                        {
+                                            <a asp-controller="PerformanceAppraisal" asp-action="Details" asp-route-id="@empAppraisal.Id" class="btn btn-sm btn-outline-info">
+                                                <i class="fa-solid fa-chart-line me-1"></i>Track Status (@empAppraisal.Status)
+                                            </a>
+                                        }
+                                        @if (!n.IsReadByEmployee)
+                                        {
+                                            <form asp-action="MarkRead" asp-route-id="@n.Id" method="post">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                                <button type="submit" class="btn btn-sm btn-outline-primary">
+                                                    <i class="fa-solid fa-check me-1"></i>Mark Read
+                                                </button>
+                                            </form>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-light text-secondary border d-inline-flex align-items-center"><i class="fa-solid fa-check me-1"></i>Read</span>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+}
+else
+{
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm p-3">
+                <div class="small text-muted">Total Notifications</div>
+                <div class="fs-3 fw-bold text-dark">@totalCount</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm p-3">
+                <div class="small text-muted">Unread by HR</div>
+                <div class="fs-3 fw-bold text-danger">@unreadCount</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm p-3">
+                <div class="small text-muted">Appraisal Due</div>
+                <div class="fs-3 fw-bold text-warning">@dueCount</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm p-3">
+                <div class="small text-muted">Completed Reviews</div>
+                <div class="fs-3 fw-bold text-success">@completedCount</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="mb-3 d-flex flex-wrap gap-2">
+        <a asp-action="Index" asp-route-filter="all" class="btn btn-sm @(filter == "all" ? "btn-primary" : "btn-outline-primary")">All (@totalCount)</a>
+        <a asp-action="Index" asp-route-filter="unread" class="btn btn-sm @(filter == "unread" ? "btn-danger" : "btn-outline-danger")">Unread (@unreadCount)</a>
+        <a asp-action="Index" asp-route-filter="due" class="btn btn-sm @(filter == "due" ? "btn-warning" : "btn-outline-warning")">Due (@dueCount)</a>
+        <a asp-action="Index" asp-route-filter="completed" class="btn btn-sm @(filter == "completed" ? "btn-success" : "btn-outline-success")">Completed (@completedCount)</a>
+    </div>
+
+    <div class="card border-0 shadow-sm mb-4" style="border-radius: 14px;">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Employee</th>
+                        <th>Department</th>
+                        <th>Joining Date</th>
+                        <th>Milestone</th>
+                        <th>Notification Message</th>
+                        <th>Status</th>
+                        <th class="text-end">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!(Model?.Any() ?? false))
+                    {
+                        <tr>
+                            <td colspan="7" class="text-center text-muted py-5">
+                                No appraisal notifications found in this view. Notifications trigger automatically once an employee completes 365 days from Joining Date.
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var n in Model)
+                        {
+                            <tr class="@(!n.IsReadByHr ? "table-warning" : "")">
+                                <td>
+                                    <div class="fw-semibold text-dark">@(n.Employee?.FullName ?? $"Employee #{n.EmployeeId}")</div>
+                                    <div class="small text-muted">@(n.Employee?.EmployeeCode ?? "")</div>
+                                </td>
+                                <td>
+                                    <div>@(n.Employee?.Department ?? "-")</div>
+                                    <div class="small text-muted">@(n.Employee?.Designation ?? "")</div>
+                                </td>
+                                <td>@n.JoiningDateSnapshot.ToString("dd-MM-yyyy")</td>
+                                <td>
+                                    <span class="badge bg-info-subtle text-info border border-info-subtle">@n.DaysCompleted Days (Yr @n.AppraisalYear)</span>
+                                    <div class="small text-muted mt-1">@n.MilestoneDate.ToString("dd-MM-yyyy")</div>
+                                </td>
+                                <td style="max-width: 340px;">
+                                    <div class="small">@n.HrMessage</div>
+                                    @if (!n.IsReadByHr)
+                                    {
+                                        <span class="badge bg-danger mt-1">Unread</span>
+                                    }
+                                </td>
+                                <td>
+                                    <span class="badge @(n.Status == "Completed" ? "bg-success" : "bg-warning text-dark")">@n.Status</span>
+                                </td>
+                                <td class="text-end text-nowrap">
+                                    @{
+                                        appraisalMap.TryGetValue(n.Id, out var hrAppraisal);
+                                    }
+                                    @if (hrAppraisal != null && (hrAppraisal.Status == "Submitted" || hrAppraisal.Status == "Under Review"))
+                                    {
+                                        <a asp-controller="PerformanceAppraisal" asp-action="Review" asp-route-id="@hrAppraisal.Id" class="btn btn-sm btn-primary">
+                                            Review Appraisal
+                                        </a>
+                                    }
+                                    else if (hrAppraisal != null && hrAppraisal.Status == "Completed")
+                                    {
+                                        <a asp-controller="PerformanceAppraisal" asp-action="Details" asp-route-id="@hrAppraisal.Id" class="btn btn-sm btn-outline-info">
+                                            View Review
+                                        </a>
+                                    }
+                                    @if (!n.IsReadByHr)
+                                    {
+                                        <form asp-action="MarkRead" asp-route-id="@n.Id" method="post" class="d-inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                            <button type="submit" class="btn btn-sm btn-outline-primary">Mark Read</button>
+                                        </form>
+                                    }
+                                    @if (n.Status != "Completed")
+                                    {
+                                        <form asp-action="MarkCompleted" asp-route-id="@n.Id" method="post" class="d-inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                            <button type="submit" class="btn btn-sm btn-outline-success">Complete Appraisal</button>
+                                        </form>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    @if (upcoming.Count > 0)
+    {
+        <div class="card border-0 shadow-sm" style="border-radius: 14px;">
+            <div class="card-header bg-white py-3">
+                <h5 class="mb-0 fw-bold"><i class="fa-regular fa-clock text-primary me-2"></i>Upcoming 365-Day Milestones (Next 30 Days)</h5>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Employee</th>
+                            <th>Department</th>
+                            <th>Joining Date</th>
+                            <th>Milestone Date</th>
+                            <th>Days Remaining</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var u in upcoming)
+                        {
+                            <tr>
+                                <td><strong>@u.EmployeeName</strong> <span class="text-muted small">(@u.EmployeeCode)</span></td>
+                                <td>@u.Department</td>
+                                <td>@u.JoiningDate.ToString("dd-MM-yyyy")</td>
+                                <td>@u.NextMilestoneDate.ToString("dd-MM-yyyy") (Yr @u.UpcomingYear)</td>
+                                <td><span class="badge bg-primary-subtle text-primary">@u.DaysRemaining days left</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+}

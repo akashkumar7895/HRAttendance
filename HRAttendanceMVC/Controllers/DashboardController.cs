@@ -17,19 +17,22 @@ public class DashboardController : Controller
     private readonly AppDbContext? _db;
     private readonly BiometricLiveService? _biometricService;
     private readonly IServiceProvider? _serviceProvider;
+    private readonly IAppraisalNotificationService? _appraisalService;
 
     public DashboardController(
         IDashboardService dashboardService,
         IEmployeeService? employeeService = null,
         AppDbContext? db = null,
         BiometricLiveService? biometricService = null,
-        IServiceProvider? serviceProvider = null)
+        IServiceProvider? serviceProvider = null,
+        IAppraisalNotificationService? appraisalService = null)
     {
         _dashboardService = dashboardService;
         _employeeService = employeeService;
         _db = db;
         _biometricService = biometricService;
         _serviceProvider = serviceProvider;
+        _appraisalService = appraisalService;
     }
 
     private async Task EnrichEmployeeDesktopSummaryAsync(HRAttendanceMVC.Application.DTOs.EmployeeDashboardDto? dto)
@@ -106,6 +109,19 @@ public class DashboardController : Controller
             await EnrichEmployeeDesktopSummaryAsync(hrEmpDto);
             ViewBag.EmployeeData = hrEmpDto;
 
+            if (_appraisalService != null)
+            {
+                var hrAppraisals = await _appraisalService.GetNotificationsForHrAsync(orgId);
+                ViewBag.HrAppraisalNotifications = hrAppraisals.Where(x => !x.IsReadByHr || x.Status == "Due").Take(5).ToList();
+                ViewBag.HrAppraisalUnreadCount = hrAppraisals.Count(x => !x.IsReadByHr);
+                if (hrEmpDto?.IsFound == true && hrEmpDto.Employee != null)
+                {
+                    var ownAppraisals = await _appraisalService.GetNotificationsForEmployeeAsync(hrEmpDto.Employee.Id);
+                    ViewBag.EmployeeAppraisalNotifications = ownAppraisals.Where(x => !x.IsReadByEmployee || x.Status == "Due").Take(3).ToList();
+                    ViewBag.EmployeeAppraisalUnreadCount = ownAppraisals.Count(x => !x.IsReadByEmployee);
+                }
+            }
+
             int desktopOnlineCount = 0;
             if (_db != null && orgId.HasValue && orgId.Value > 0)
             {
@@ -161,6 +177,13 @@ public class DashboardController : Controller
                 ViewBag.PendingLeaves = empData.PendingLeavesCount;
                 ViewBag.TotalLeaveTypes = await _dashboardService.GetLeaveTypeCountForHrAsync(empData.Employee.HrUserId);
                 ViewBag.EmployeeData = empData;
+
+                if (_appraisalService != null)
+                {
+                    var empAppraisals = await _appraisalService.GetNotificationsForEmployeeAsync(empData.Employee.Id);
+                    ViewBag.EmployeeAppraisalNotifications = empAppraisals.Where(x => !x.IsReadByEmployee || x.Status == "Due").Take(3).ToList();
+                    ViewBag.EmployeeAppraisalUnreadCount = empAppraisals.Count(x => !x.IsReadByEmployee);
+                }
             }
             else
             {

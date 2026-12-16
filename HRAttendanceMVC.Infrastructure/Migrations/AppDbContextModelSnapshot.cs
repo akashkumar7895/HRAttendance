@@ -685,6 +685,79 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                     b.ToTable("Payrolls");
                 });
 
+            modelBuilder.Entity("HRAttendanceMVC.Domain.Entities.AppraisalNotification", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AppraisalYear")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DaysCompleted")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("EmployeeMessage")
+                        .IsRequired()
+                        .HasMaxLength(600)
+                        .HasColumnType("nvarchar(600)");
+
+                    b.Property<string>("HrMessage")
+                        .IsRequired()
+                        .HasMaxLength(600)
+                        .HasColumnType("nvarchar(600)");
+
+                    b.Property<int>("HrUserId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsReadByEmployee")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsReadByHr")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("JoiningDateSnapshot")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("MilestoneDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ReadByEmployeeAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ReadByHrAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HrUserId");
+
+                    b.HasIndex("MilestoneDate");
+
+                    b.HasIndex("EmployeeId", "AppraisalYear")
+                        .IsUnique();
+
+                    b.ToTable("AppraisalNotifications");
+                });
+
             modelBuilder.Entity("HRAttendanceMVC.Domain.Entities.AuditLog", b =>
                 {
                     b.Property<long>("Id")
@@ -852,6 +925,108 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("HrInvitations");
+                });
+
+            modelBuilder.Entity("HRAttendanceMVC.Domain.Entities.PerformanceAppraisal", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AppraisalNotificationId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AppraisalOutcome")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<int>("AppraisalYear")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AreasForImprovement")
+                        .HasMaxLength(1500)
+                        .HasColumnType("nvarchar(1500)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("EmployeeComments")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("FutureGoals")
+                        .HasMaxLength(1500)
+                        .HasColumnType("nvarchar(1500)");
+
+                    b.Property<string>("GoalsCompleted")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<int?>("HrRating")
+                        .HasColumnType("int");
+
+                    b.Property<string>("HrReviewComments")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("HrReviewerName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<int?>("HrReviewerUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("HrUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("KeyAchievements")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<decimal?>("RecommendedIncrementPercent")
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<DateTime?>("ReviewedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("SelfRating")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("Strengths")
+                        .HasMaxLength(1500)
+                        .HasColumnType("nvarchar(1500)");
+
+                    b.Property<DateTime?>("SubmittedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AppraisalNotificationId")
+                        .IsUnique();
+
+                    b.HasIndex("HrUserId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("EmployeeId", "AppraisalYear")
+                        .IsUnique();
+
+                    b.ToTable("PerformanceAppraisals");
                 });
 
             modelBuilder.Entity("HRAttendanceMVC.Domain.Entities.SystemSetting", b =>
@@ -1056,6 +1231,36 @@ namespace HRAttendanceMVC.Infrastructure.Migrations
                         .HasForeignKey("EmployeeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Employee");
+                });
+
+            modelBuilder.Entity("HRAttendanceMVC.Domain.Entities.AppraisalNotification", b =>
+                {
+                    b.HasOne("HRAttendanceMVC.Domain.Enities.Employee", "Employee")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Employee");
+                });
+
+            modelBuilder.Entity("HRAttendanceMVC.Domain.Entities.PerformanceAppraisal", b =>
+                {
+                    b.HasOne("HRAttendanceMVC.Domain.Entities.AppraisalNotification", "AppraisalNotification")
+                        .WithMany()
+                        .HasForeignKey("AppraisalNotificationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("HRAttendanceMVC.Domain.Enities.Employee", "Employee")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AppraisalNotification");
 
                     b.Navigation("Employee");
                 });

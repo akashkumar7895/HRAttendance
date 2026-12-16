@@ -120,7 +120,10 @@ document.getElementById('btnSyncNow').addEventListener('click', async () => {
     });
     const data = await res.json();
     applyData(data);
-    showToast('Synced');
+    showToast(data.syncNote || 'Synced');
+    if (data.syncNote && data.syncNote.includes('Bridge')) {
+      setTimeout(() => loadDashboard(true), 11000);
+    }
   } catch {
     showToast('Sync failed');
   } finally {

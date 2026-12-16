@@ -1,0 +1,276 @@
+@model IEnumerable<HRAttendanceMVC.Application.Interfaces.AppraisalWorkflowItemDto>
+@using HRAttendanceMVC.Application.Services
+@using HRAttendanceMVC.Domain.Enities
+@{
+    ViewData["Title"] = "Performance Appraisals";
+    bool isEmployeeView = ViewBag.IsEmployeeView == true;
+    bool employeeNotFound = ViewBag.EmployeeNotFound == true;
+    var empProfile = ViewBag.EmployeeProfile as Employee;
+    string filter = ViewBag.StatusFilter as string ?? "all";
+    int totalCount = ViewBag.TotalCount ?? (Model?.Count() ?? 0);
+    int pendingCount = ViewBag.PendingSubmissionCount ?? 0;
+    int submittedCount = ViewBag.SubmittedCount ?? 0;
+    int underReviewCount = ViewBag.UnderReviewCount ?? 0;
+    int completedCount = ViewBag.CompletedCount ?? 0;
+
+    static string StatusBadgeClass(string status) => status switch
+    {
+        PerformanceAppraisalService.StatusCompleted => "bg-success",
+        PerformanceAppraisalService.StatusUnderReview => "bg-info text-dark",
+        PerformanceAppraisalService.StatusSubmitted => "bg-primary",
+        PerformanceAppraisalService.StatusDraft => "bg-secondary",
+        _ => "bg-warning text-dark"
+    };
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+    <div>
+        <h2 class="mb-1"><i class="fa-solid fa-clipboard-check text-primary me-2"></i>Performance Appraisals</h2>
+        <p class="text-muted mb-0 small">
+            @(isEmployeeView
+                ? "Fill and submit your Self-Appraisal Form once your 365-day appraisal notification triggers, and track HR review status."
+                : "Review employee Self-Appraisal submissions, provide ratings & feedback, and track appraisal status.")
+        </p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a class="btn btn-outline-warning text-dark btn-sm" asp-controller="AppraisalNotification" asp-action="Index">
+            <i class="fa-solid fa-bell me-1"></i>Appraisal Notifications
+        </a>
+        <a class="btn btn-secondary btn-sm" asp-controller="Dashboard" asp-action="Index">Back to Dashboard</a>
+    </div>
+</div>
+
+@if (isEmployeeView)
+{
+    @if (employeeNotFound || empProfile == null)
+    {
+        <div class="alert alert-warning">
+            Your logged-in account is not linked to an Employee profile yet. Please contact HR to link your employee record.
+        </div>
+    }
+    else if (!(Model?.Any() ?? false))
+    {
+        <div class="card border-0 shadow-sm p-5 text-center" style="border-radius: 16px;">
+            <i class="fa-regular fa-hourglass-half fs-1 text-muted mb-3"></i>
+            <h5 class="fw-bold">No Appraisal Cycle Unlocked Yet</h5>
+            <p class="text-muted mb-0">
+                Your Self-Appraisal Form becomes available automatically once you complete 365 days in the organization and receive your Appraisal Notification.
+            </p>
+        </div>
+    }
+    else
+    {
+        <div class="d-flex flex-column gap-4">
+            @foreach (var item in Model)
+            {
+                var n = item.Notification;
+                var a = item.Appraisal;
+                <div class="card border-0 shadow-sm" style="border-radius: 16px;">
+                    <div class="card-header bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <h5 class="mb-0 fw-bold text-dark">@n.Title</h5>
+                            <small class="text-muted">
+                                Joined: <strong>@item.JoiningDate.ToString("dd-MM-yyyy")</strong> &bull;
+                                Milestone: <strong>@n.MilestoneDate.ToString("dd-MM-yyyy")</strong> (@n.DaysCompleted Days)
+                            </small>
+                        </div>
+                        <span class="badge @StatusBadgeClass(item.EffectiveStatus) px-3 py-2">@item.EffectiveStatus</span>
+                    </div>
+                    <div class="card-body px-4 py-3">
+                        <!-- 4-Step Appraisal Status Tracker -->
+                        <div class="row g-2 text-center mb-3">
+                            <div class="col-6 col-md-3">
+                                <div class="p-2 rounded border bg-success-subtle text-success small fw-semibold">
+                                    <i class="fa-solid fa-check-circle me-1"></i>1. Notification Triggered
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <div class="p-2 rounded border small fw-semibold @(item.IsSubmitted ? "bg-success-subtle text-success" : (a?.Status == "Draft" ? "bg-secondary-subtle text-dark" : "bg-light text-muted"))">
+                                    <i class="fa-solid @(item.IsSubmitted ? "fa-check-circle" : "fa-pen-to-square") me-1"></i>2. Self-Appraisal @(a?.Status == "Draft" ? "(Draft)" : (item.IsSubmitted ? "Submitted" : "Pending"))
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <div class="p-2 rounded border small fw-semibold @((item.IsUnderReview || item.IsCompleted) ? "bg-info-subtle text-info" : "bg-light text-muted")">
+                                    <i class="fa-solid fa-magnifying-glass me-1"></i>3. HR Review @(item.IsUnderReview ? "In Progress" : (item.IsCompleted ? "Reviewed" : "Waiting"))
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <div class="p-2 rounded border small fw-semibold @(item.IsCompleted ? "bg-success text-white" : "bg-light text-muted")">
+                                    <i class="fa-solid fa-award me-1"></i>4. @(item.IsCompleted ? "Completed" : "Finalized Pending")
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2 border-top">
+                            <div class="small text-muted">
+                                @if (a == null)
+                                {
+                                    <span>Your 365-day appraisal cycle is unlocked. Fill and submit your Self-Appraisal Form for HR review.</span>
+                                }
+                                else if (a.Status == PerformanceAppraisalService.StatusDraft)
+                                {
+                                    <span>Saved as draft. Review your answers and submit to send to HR.</span>
+                                }
+                                else if (a.Status == PerformanceAppraisalService.StatusCompleted)
+                                {
+                                    <span>
+                                        HR Rating: <strong class="text-success">@(a.HrRating)/5</strong>
+                                        @if (!string.IsNullOrWhiteSpace(a.AppraisalOutcome))
+                                        {
+                                            <span> &bull; Outcome: <strong>@a.AppraisalOutcome</strong></span>
+                                        }
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span>Submitted on <strong>@(a.SubmittedAtUtc?.ToLocalTime().ToString("dd-MM-yyyy hh:mm tt") ?? "-")</strong> &bull; Self-Rating: <strong>@a.SelfRating/5</strong></span>
+                                }
+                            </div>
+                            <div class="d-flex gap-2">
+                                @if (a == null || a.Status == PerformanceAppraisalService.StatusDraft)
+                                {
+                                    <a asp-action="Submit" asp-route-notificationId="@n.Id" class="btn btn-primary btn-sm fw-semibold">
+                                        <i class="fa-solid fa-pen-to-square me-1"></i>@(a == null ? "Fill Self-Appraisal Form" : "Continue Draft & Submit")
+                                    </a>
+                                }
+                                @if (a != null)
+                                {
+                                    <a asp-action="Details" asp-route-id="@a.Id" class="btn btn-outline-secondary btn-sm">
+                                        <i class="fa-regular fa-eye me-1"></i>Track Status &amp; View
+                                    </a>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+}
+else
+{
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm p-3">
+                <div class="small text-muted">Total Appraisal Cycles</div>
+                <div class="fs-3 fw-bold text-dark">@totalCount</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm p-3">
+                <div class="small text-muted">Awaiting Employee</div>
+                <div class="fs-3 fw-bold text-warning">@pendingCount</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm p-3">
+                <div class="small text-muted">Submitted / Under Review</div>
+                <div class="fs-3 fw-bold text-primary">@(submittedCount + underReviewCount)</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm p-3">
+                <div class="small text-muted">Completed</div>
+                <div class="fs-3 fw-bold text-success">@completedCount</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="mb-3 d-flex flex-wrap gap-2">
+        <a asp-action="Index" asp-route-status="all" class="btn btn-sm @(filter == "all" ? "btn-primary" : "btn-outline-primary")">All (@totalCount)</a>
+        <a asp-action="Index" asp-route-status="pending" class="btn btn-sm @(filter == "pending" ? "btn-warning" : "btn-outline-warning")">Pending Employee (@pendingCount)</a>
+        <a asp-action="Index" asp-route-status="review" class="btn btn-sm @(filter == "review" ? "btn-info text-dark" : "btn-outline-info")">Ready for HR Review (@(submittedCount + underReviewCount))</a>
+        <a asp-action="Index" asp-route-status="completed" class="btn btn-sm @(filter == "completed" ? "btn-success" : "btn-outline-success")">Completed (@completedCount)</a>
+    </div>
+
+    <div class="card border-0 shadow-sm" style="border-radius: 14px;">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Employee</th>
+                        <th>Department</th>
+                        <th>Milestone</th>
+                        <th>Self Rating</th>
+                        <th>HR Rating / Outcome</th>
+                        <th>Status</th>
+                        <th class="text-end">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!(Model?.Any() ?? false))
+                    {
+                        <tr>
+                            <td colspan="7" class="text-center text-muted py-5">
+                                No performance appraisals match this filter yet.
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var item in Model)
+                        {
+                            var n = item.Notification;
+                            var a = item.Appraisal;
+                            <tr>
+                                <td>
+                                    <div class="fw-semibold text-dark">@item.EmployeeName</div>
+                                    <div class="small text-muted">@item.EmployeeCode</div>
+                                </td>
+                                <td>
+                                    <div>@item.Department</div>
+                                    <div class="small text-muted">@item.Designation</div>
+                                </td>
+                                <td>
+                                    <span class="badge bg-light text-dark border">Year @n.AppraisalYear (@n.DaysCompleted d)</span>
+                                    <div class="small text-muted mt-1">@n.MilestoneDate.ToString("dd-MM-yyyy")</div>
+                                </td>
+                                <td>
+                                    @if (a != null && item.IsSubmitted)
+                                    {
+                                        <strong>@a.SelfRating / 5</strong>
+                                        <div class="small text-muted">@(a.SubmittedAtUtc?.ToLocalTime().ToString("dd-MM-yyyy") ?? "")</div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted small">-</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (a?.HrRating != null)
+                                    {
+                                        <strong class="text-success">@a.HrRating / 5</strong>
+                                        <div class="small text-muted">@(a.AppraisalOutcome ?? "-")</div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted small">Pending HR</span>
+                                    }
+                                </td>
+                                <td>
+                                    <span class="badge @StatusBadgeClass(item.EffectiveStatus)">@item.EffectiveStatus</span>
+                                </td>
+                                <td class="text-end text-nowrap">
+                                    @if (a != null && (a.Status == PerformanceAppraisalService.StatusSubmitted || a.Status == PerformanceAppraisalService.StatusUnderReview))
+                                    {
+                                        <a asp-action="Review" asp-route-id="@a.Id" class="btn btn-sm btn-primary">
+                                            <i class="fa-solid fa-clipboard-check me-1"></i>Review Appraisal
+                                        </a>
+                                    }
+                                    else if (a != null && a.Status == PerformanceAppraisalService.StatusCompleted)
+                                    {
+                                        <a asp-action="Details" asp-route-id="@a.Id" class="btn btn-sm btn-outline-success">View Details</a>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted small">Waiting on Employee</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}

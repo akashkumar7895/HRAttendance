@@ -176,7 +176,7 @@ public static class RealtimeSdkClient
         return string.Join(".", parts.Select(p => int.TryParse(p, out var n) ? n.ToString() : p));
     }
 
-    public static RealtimePullResult PullLogs(string ip, int port = 5005, int machineNo = 1, bool includeUsers = true, int maxLogs = 2000)
+    public static RealtimePullResult PullLogs(string ip, int port = 5005, int machineNo = 1, bool includeUsers = true, int maxLogs = 5000)
     {
         var cleanIp = NormalizeIp(ip);
         if (string.IsNullOrWhiteSpace(cleanIp))
@@ -249,7 +249,7 @@ public static class RealtimeSdkClient
                     }
 
                     int totalCount = 0;
-                    var ring = new List<RealtimeDeviceLog>(Math.Min(maxLogs, 4096));
+                    var allLogs = new List<RealtimeDeviceLog>(4096);
                     bool readLogsOk = _use64BitDll ? Native64.ReadAllGLogData(machineNo) : Native32.ReadAllGLogData(machineNo);
                     if (readLogsOk)
                     {
@@ -259,23 +259,24 @@ public static class RealtimeSdkClient
                             : Native32.GetAllGLogData(machineNo, out _, out en, out _, out vm, out ly, out lm, out ld, out lh, out lmin, out ls))
                         {
                             totalCount++;
-                            ring.Add(new RealtimeDeviceLog
+                            allLogs.Add(new RealtimeDeviceLog
                             {
                                 UserId = en.ToString(),
                                 PunchTime = $"{ly:D4}-{lm:D2}-{ld:D2} {lh:D2}:{lmin:D2}:{ls:D2}",
                                 Inout = ((vm & 1) == 1 && vm < 10) ? "OUT" : "IN"
                             });
-                            if (ring.Count > maxLogs * 2)
+                            if (allLogs.Count >= 100000)
                             {
-                                ring.RemoveRange(0, ring.Count - maxLogs);
+                                break;
                             }
                         }
                     }
 
-                    if (ring.Count > maxLogs)
-                    {
-                        ring = ring.GetRange(ring.Count - maxLogs, maxLogs);
-                    }
+                    // Sort chronologically before keeping the newest window so ring-wrap device ordering never drops recent punches
+                    allLogs.Sort((a, b) => string.Compare(a.PunchTime, b.PunchTime, StringComparison.Ordinal));
+                    var ring = allLogs.Count > maxLogs
+                        ? allLogs.GetRange(allLogs.Count - maxLogs, maxLogs)
+                        : allLogs;
 
                     return new RealtimePullResult
                     {

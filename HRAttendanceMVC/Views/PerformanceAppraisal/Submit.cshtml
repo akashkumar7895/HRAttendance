@@ -1,0 +1,96 @@
+@model HRAttendanceMVC.Domain.Entities.PerformanceAppraisal
+@{
+    ViewData["Title"] = "Self-Appraisal Form";
+    var notif = Model.AppraisalNotification;
+    var emp = Model.Employee;
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+        <h2 class="mb-1"><i class="fa-solid fa-pen-to-square text-primary me-2"></i>Employee Self-Appraisal Form</h2>
+        <p class="text-muted small mb-0">
+            @(notif?.Title ?? $"Year {Model.AppraisalYear} Appraisal") &bull;
+            @(emp?.FullName ?? "") (@(emp?.EmployeeCode ?? "")) &bull;
+            Joined: <strong>@(emp?.JoiningDate.ToString("dd-MM-yyyy") ?? notif?.JoiningDateSnapshot.ToString("dd-MM-yyyy") ?? "-")</strong>
+        </p>
+    </div>
+    <a asp-action="Index" class="btn btn-secondary btn-sm">Back to Appraisals</a>
+</div>
+
+<div class="card border-0 shadow-sm p-4" style="border-radius: 16px;">
+    <form asp-action="Submit" asp-route-notificationId="@Model.AppraisalNotificationId" method="post">
+        @Html.AntiForgeryToken()
+        <input type="hidden" asp-for="AppraisalNotificationId" />
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger py-2"></div>
+
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label asp-for="SelfRating" class="form-label fw-semibold"></label>
+                <select asp-for="SelfRating" class="form-select">
+                    <option value="1">1 - Needs Improvement</option>
+                    <option value="2">2 - Developing</option>
+                    <option value="3">3 - Meets Expectations</option>
+                    <option value="4">4 - Exceeds Expectations</option>
+                    <option value="5">5 - Outstanding</option>
+                </select>
+                <span asp-validation-for="SelfRating" class="text-danger small"></span>
+            </div>
+            <div class="col-md-6 d-flex align-items-end">
+                <div class="alert alert-info py-2 px-3 mb-0 w-100 small">
+                    <i class="fa-solid fa-circle-info me-1"></i>
+                    Once you click <strong>Submit Self-Appraisal</strong>, your form is sent to HR for review and locked from further edits.
+                </div>
+            </div>
+
+            <div class="col-12">
+                <label asp-for="KeyAchievements" class="form-label fw-semibold"></label>
+                <textarea asp-for="KeyAchievements" rows="3" class="form-control" placeholder="Highlight your biggest achievements, projects delivered, and impact over the past 365 days..."></textarea>
+                <span asp-validation-for="KeyAchievements" class="text-danger small"></span>
+            </div>
+
+            <div class="col-12">
+                <label asp-for="GoalsCompleted" class="form-label fw-semibold"></label>
+                <textarea asp-for="GoalsCompleted" rows="3" class="form-control" placeholder="Describe the goals and key responsibilities you accomplished this year..."></textarea>
+                <span asp-validation-for="GoalsCompleted" class="text-danger small"></span>
+            </div>
+
+            <div class="col-md-6">
+                <label asp-for="Strengths" class="form-label fw-semibold"></label>
+                <textarea asp-for="Strengths" rows="3" class="form-control" placeholder="Core technical or leadership strengths..."></textarea>
+                <span asp-validation-for="Strengths" class="text-danger small"></span>
+            </div>
+
+            <div class="col-md-6">
+                <label asp-for="AreasForImprovement" class="form-label fw-semibold"></label>
+                <textarea asp-for="AreasForImprovement" rows="3" class="form-control" placeholder="Skills to improve or training you would find helpful..."></textarea>
+                <span asp-validation-for="AreasForImprovement" class="text-danger small"></span>
+            </div>
+
+            <div class="col-md-6">
+                <label asp-for="FutureGoals" class="form-label fw-semibold"></label>
+                <textarea asp-for="FutureGoals" rows="3" class="form-control" placeholder="Your targets and growth goals for the next year..."></textarea>
+                <span asp-validation-for="FutureGoals" class="text-danger small"></span>
+            </div>
+
+            <div class="col-md-6">
+                <label asp-for="EmployeeComments" class="form-label fw-semibold"></label>
+                <textarea asp-for="EmployeeComments" rows="3" class="form-control" placeholder="Any additional comments or feedback for HR..."></textarea>
+                <span asp-validation-for="EmployeeComments" class="text-danger small"></span>
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 mt-4">
+            <button type="submit" name="actionType" value="submit" class="btn btn-primary fw-semibold px-4">
+                <i class="fa-solid fa-paper-plane me-1"></i>Submit Self-Appraisal
+            </button>
+            <button type="submit" name="actionType" value="draft" class="btn btn-outline-secondary">
+                <i class="fa-regular fa-floppy-disk me-1"></i>Save as Draft
+            </button>
+            <a asp-action="Index" class="btn btn-light border">Cancel</a>
+        </div>
+    </form>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

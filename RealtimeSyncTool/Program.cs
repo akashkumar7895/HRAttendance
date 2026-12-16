@@ -31,6 +31,7 @@ internal sealed class CloudMachineDto
     public string SerialNo { get; set; } = "";
     public string Ip { get; set; } = "";
     public int Port { get; set; } = 5005;
+    public string ResyncToken { get; set; } = "";
 }
 
 internal sealed class CloudMachinesResponse
@@ -48,9 +49,12 @@ internal class Program
         PropertyNameCaseInsensitive = true
     };
 
-    private static readonly HttpClient HttpClient = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private static readonly HttpClient HttpClient = new() { Timeout = TimeSpan.FromSeconds(45) };
     private static readonly string CacheFile = Path.Combine(AppContext.BaseDirectory, "synced_logs.json");
     private static readonly Dictionary<string, DateTime> LastUsersSyncUtc = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, string> LastHandledResyncToken = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> StartupReconciledMachines = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, Dictionary<string, string>> CachedUsersByMachine = new(StringComparer.OrdinalIgnoreCase);
     private static HashSet<string> _syncedKeys = new(StringComparer.OrdinalIgnoreCase);
 
     private static async Task Main(string[] args)
@@ -221,7 +225,13 @@ internal class Program
             || Regex.IsMatch($"{machine.Brand} {machine.Model}", @"realtime|rs9|fk|ebkn", RegexOptions.IgnoreCase);
         int targetPort = machine.Port > 0 ? machine.Port : (isRealtime ? 5005 : 4370);
 
-        bool needUsers = !LastUsersSyncUtc.TryGetValue(machine.MachineId, out var lastUsersAt)
+        bool forceWebResync = !string.IsNullOrWhiteSpace(machine.ResyncToken)
+            && (!LastHandledResyncToken.TryGetValue(machine.MachineId, out var seenTok)
+                || !string.Equals(seenTok, machine.ResyncToken, StringComparison.Ordinal));
+        bool initialStartupReconcile = !StartupReconciledMachines.Contains(machine.MachineId);
+
+        bool needUsers = forceWebResync || initialStartupReconcile
+            || !LastUsersSyncUtc.TryGetValue(machine.MachineId, out var lastUsersAt)
             || (DateTime.UtcNow - lastUsersAt).TotalMinutes >= 10;
 
         bool deviceConnected = false;
@@ -232,7 +242,8 @@ internal class Program
 
         if (isRealtime)
         {
-            var pull = RealtimeSdkClient.PullLogs(targetIp, targetPort, settings.MachineNumber, includeUsers: needUsers);
+            int maxPull = forceWebResync ? 10000 : 5000;
+            var pull = RealtimeSdkClient.PullLogs(targetIp, targetPort, settings.MachineNumber, includeUsers: needUsers, maxLogs: maxPull);
             if (pull.Ok)
             {
                 deviceConnected = true;
@@ -282,11 +293,39 @@ internal class Program
             return;
         }
 
+        if (users.Count > 0)
+        {
+            var uMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var u in users)
+            {
+                if (!string.IsNullOrWhiteSpace(u.UserId) && !string.IsNullOrWhiteSpace(u.Name))
+                    uMap[u.UserId.Trim()] = u.Name.Trim();
+            }
+            CachedUsersByMachine[machine.MachineId] = uMap;
+        }
+        CachedUsersByMachine.TryGetValue(machine.MachineId, out var nameByUserId);
+
+        // On Web "Sync Now" (forceWebResync), re-upload last 30 days bypassing local cache.
+        // On first bridge startup cycle, automatically reconcile last 3 days to catch any missed punches.
+        string? resyncCutoff = null;
+        if (forceWebResync)
+        {
+            resyncCutoff = DateTime.Now.Date.AddDays(-30).ToString("yyyy-MM-dd");
+            Console.ForegroundColor = ConsoleColor.Cyan;
+            Console.WriteLine($"[{DateTime.Now:hh:mm:ss tt}] [FORCE RESYNC] Web Sync Now requested for {machine.Name} ({machine.SerialNo}) — verifying last 30 days...");
+            Console.ResetColor();
+        }
+        else if (initialStartupReconcile)
+        {
+            resyncCutoff = DateTime.Now.Date.AddDays(-3).ToString("yyyy-MM-dd");
+        }
+
         var unsentLogs = new List<(string Key, RealtimeDeviceLog Log)>();
         foreach (var log in rawLogs)
         {
             var key = $"{machine.SerialNo}_{log.UserId}_{log.PunchTime}";
-            if (!_syncedKeys.Contains(key))
+            bool inResyncWindow = resyncCutoff != null && string.Compare(log.PunchTime, resyncCutoff, StringComparison.Ordinal) >= 0;
+            if (inResyncWindow || !_syncedKeys.Contains(key))
             {
                 unsentLogs.Add((key, log));
             }
@@ -295,7 +334,12 @@ internal class Program
         const int batchSize = 400;
         if (unsentLogs.Count == 0)
         {
-            var ok = await PostBridgeSyncAsync(settings, machine, connected: true, null, deviceTime, users, null);
+            var ok = await PostBridgeSyncAsync(settings, machine, connected: true, null, deviceTime, users, null, nameByUserId);
+            if (ok)
+            {
+                StartupReconciledMachines.Add(machine.MachineId);
+                if (forceWebResync) LastHandledResyncToken[machine.MachineId] = machine.ResyncToken;
+            }
             if (ok && cycle % 6 == 1)
             {
                 Console.ForegroundColor = ConsoleColor.DarkGreen;
@@ -306,6 +350,7 @@ internal class Program
         }
 
         int totalSentOk = 0;
+        bool allBatchesOk = true;
         for (int i = 0; i < unsentLogs.Count; i += batchSize)
         {
             var chunk = unsentLogs.Skip(i).Take(batchSize).ToList();
@@ -316,10 +361,12 @@ internal class Program
                 statusMsg: null,
                 deviceTime: deviceTime,
                 users: i == 0 ? users : null,
-                punches: chunk.Select(c => c.Log).ToList());
+                punches: chunk.Select(c => c.Log).ToList(),
+                nameByUserId: nameByUserId);
 
             if (!ok)
             {
+                allBatchesOk = false;
                 break;
             }
 
@@ -328,6 +375,12 @@ internal class Program
                 _syncedKeys.Add(c.Key);
             }
             totalSentOk += chunk.Count;
+        }
+
+        if (allBatchesOk)
+        {
+            StartupReconciledMachines.Add(machine.MachineId);
+            if (forceWebResync) LastHandledResyncToken[machine.MachineId] = machine.ResyncToken;
         }
 
         if (totalSentOk > 0)
@@ -346,7 +399,8 @@ internal class Program
         string? statusMsg,
         string deviceTime,
         List<RealtimeDeviceUser>? users,
-        List<RealtimeDeviceLog>? punches)
+        List<RealtimeDeviceLog>? punches,
+        Dictionary<string, string>? nameByUserId = null)
     {
         try
         {
@@ -359,7 +413,14 @@ internal class Program
                 statusMessage = statusMsg,
                 deviceTime,
                 users = users?.Select(u => new { u.UserId, u.CardNo, u.Name }).ToList(),
-                punches = punches?.Select(p => new { p.UserId, CardNo = "", p.PunchTime, p.Inout }).ToList()
+                punches = punches?.Select(p => new
+                {
+                    p.UserId,
+                    CardNo = "",
+                    UserName = (nameByUserId != null && nameByUserId.TryGetValue(p.UserId.Trim(), out var un)) ? un : "",
+                    p.PunchTime,
+                    p.Inout
+                }).ToList()
             };
 
             var json = JsonSerializer.Serialize(payload, JsonOpts);

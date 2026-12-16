@@ -8,6 +8,7 @@ using HRAttendanceMVC.Domain.Helpers;
 using HRAttendanceMVC.Infrastructure.Data;
 using HRAttendanceMVC.Infrastructure.Repositories;
 using HRAttendanceMVC.Middleware;
+using HRAttendanceMVC.Services.Appraisal;
 using HRAttendanceMVC.Services.Biometric;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -186,6 +187,8 @@ builder.Services.AddScoped<IContactRepository, ContactRepository>();
 builder.Services.AddScoped<ISystemSettingRepository, SystemSettingRepository>();
 builder.Services.AddScoped<IAuditLogRepository, AuditLogRepository>();
 builder.Services.AddScoped<IHrInvitationRepository, HrInvitationRepository>();
+builder.Services.AddScoped<IAppraisalNotificationRepository, AppraisalNotificationRepository>();
+builder.Services.AddScoped<IPerformanceAppraisalRepository, PerformanceAppraisalRepository>();
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 
 // Application Services
@@ -200,10 +203,13 @@ builder.Services.AddScoped<IPayrollService, PayrollService>();
 builder.Services.AddScoped<ISystemSettingService, SystemSettingService>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
 builder.Services.AddScoped<IHrInvitationService, HrInvitationService>();
+builder.Services.AddScoped<IAppraisalNotificationService, AppraisalNotificationService>();
+builder.Services.AddScoped<IPerformanceAppraisalService, PerformanceAppraisalService>();
 
-// Biometric Live Sync Services
+// Biometric Live Sync & Automatic Appraisal Services
 builder.Services.AddSingleton<BiometricLiveService>();
 builder.Services.AddHostedService<BiometricLanSyncHostedService>();
+builder.Services.AddHostedService<AppraisalNotificationHostedService>();
 
 var app = builder.Build();
 

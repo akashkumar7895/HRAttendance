@@ -1149,6 +1149,105 @@ public class BiometricLiveTests : IDisposable
     }
 
     [Fact]
+    public async Task SyncNow_QueuesBridgeResyncToken_AndReconcilesLatePreviousDayCheckOut()
+    {
+        var dbName = "BioBridgeResync_" + Guid.NewGuid().ToString("N");
+        using var sp = BuildTestServices(dbName);
+
+        int adminId, sarojId;
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var admin = TestDbFactory.CreateUser("admin.resync@test.local", DomainStatusNames.RoleAdmin);
+            db.Users.Add(admin);
+            await db.SaveChangesAsync();
+            adminId = admin.Id;
+
+            var saroj = new Employee
+            {
+                EmployeeCode = "EMP-023",
+                EmployeeSerialNumber = "00000023",
+                FirstName = "Saroj",
+                LastName = "Kargeti",
+                Email = "saroj.k@test.local",
+                Department = "HR",
+                Designation = "Exec",
+                JoiningDate = new DateTime(2026, 1, 1),
+                HrUserId = adminId,
+                IsActive = true
+            };
+            db.Employees.Add(saroj);
+            await db.SaveChangesAsync();
+            sarojId = saroj.Id;
+        }
+
+        // Next afternoon: 2026-12-16 14:26 IST
+        var nowTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 16, 8, 56, 0, TimeSpan.Zero));
+        var env = new StubWebHostEnvironment { ContentRootPath = _tempRoot };
+        var bioSvc = new BiometricLiveService(env, NullLogger<BiometricLiveService>.Instance, nowTime);
+
+        await bioSvc.SaveOrUpdateMachineAsync(adminId, new BiometricMachineRequest
+        {
+            Name = "Realtime RS9W",
+            Brand = "Realtime",
+            Model = "RS9W",
+            SerialNo = "RSS1800022061092",
+            Ip = "192.168.29.158",
+            Port = 5005,
+            Location = "Noida"
+        }, sp);
+
+        // Bridge sends morning-only punches on Dec 15 (missing 19:02:09)
+        await bioSvc.ApplyBridgeSyncAsync(new BiometricBridgeSyncRequest
+        {
+            OrgId = adminId,
+            SerialNo = "RSS1800022061092",
+            Connected = true,
+            Users = new List<BiometricBridgeUserDto>
+            {
+                new() { UserId = "23", CardNo = "00000023", Name = "Saroj Kargeti" }
+            },
+            Punches = new List<BiometricBridgePunchDto>
+            {
+                new() { UserId = "23", PunchTime = "2026-12-15 10:47:48", Inout = "OUT" },
+                new() { UserId = "23", PunchTime = "2026-12-15 13:26:33", Inout = "IN" }
+            }
+        }, sp);
+
+        // User clicks "Sync Now" on web -> queues ResyncToken on bridged machine
+        var syncPayload = await bioSvc.SyncOrgMachinesAsync(adminId, 5000, sp);
+        Assert.Contains("Bridge resync", syncPayload.SyncNote ?? "", StringComparison.OrdinalIgnoreCase);
+
+        var bridgeMachine = Assert.Single(bioSvc.GetBridgeMachines(), m => m.OrgId == adminId);
+        Assert.False(string.IsNullOrWhiteSpace(bridgeMachine.ResyncToken));
+
+        // Bridge subsequently pushes the recovered missed 19:02:09 punch from Dec 15
+        var lateSync = await bioSvc.ApplyBridgeSyncAsync(new BiometricBridgeSyncRequest
+        {
+            OrgId = adminId,
+            SerialNo = "RSS1800022061092",
+            Connected = true,
+            Punches = new List<BiometricBridgePunchDto>
+            {
+                new() { UserId = "23", UserName = "Saroj Kargeti", PunchTime = "2026-12-15 19:02:09", Inout = "IN" }
+            }
+        }, sp);
+
+        Assert.True(lateSync.Ok);
+        Assert.Equal(1, lateSync.Added);
+
+        // Force-reconcile on Sync Now also updates yesterday's CheckOut to 19:02:09 in Attendance DB
+        using (var scope = sp.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var att = await db.Attendances.FirstOrDefaultAsync(a => a.EmployeeId == sarojId && a.AttendanceDate == new DateTime(2026, 12, 15));
+            Assert.NotNull(att);
+            Assert.Equal(new TimeSpan(10, 47, 48), att!.CheckIn);
+            Assert.Equal(new TimeSpan(19, 2, 9), att.CheckOut);
+        }
+    }
+
+    [Fact]
     public void AppDbContext_SqlServerModel_HasNoPendingModelChanges()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()

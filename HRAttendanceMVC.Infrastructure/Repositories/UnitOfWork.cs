@@ -11,6 +11,8 @@ public class UnitOfWork : IUnitOfWork
     private ILeaveRequestRepository? _leaveRequests;
     private ILeaveTypeRepository? _leaveTypes;
     private IPayrollRepository? _payrolls;
+    private IAppraisalNotificationRepository? _appraisalNotifications;
+    private IPerformanceAppraisalRepository? _performanceAppraisals;
     private bool _disposed;
 
     public UnitOfWork(AppDbContext context)
@@ -32,6 +34,12 @@ public class UnitOfWork : IUnitOfWork
 
     public IPayrollRepository Payrolls =>
         _payrolls ??= new PayrollRepository(_context);
+
+    public IAppraisalNotificationRepository AppraisalNotifications =>
+        _appraisalNotifications ??= new AppraisalNotificationRepository(_context);
+
+    public IPerformanceAppraisalRepository PerformanceAppraisals =>
+        _performanceAppraisals ??= new PerformanceAppraisalRepository(_context);
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {

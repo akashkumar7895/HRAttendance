@@ -20,6 +20,7 @@ public sealed class BiometricMachineConfig
     public string LastSeen { get; set; } = "";
     public int PunchCount { get; set; }
     public string? LastPunch { get; set; }
+    public string ResyncToken { get; set; } = "";
 }
 
 public sealed class BiometricStoredPunch
@@ -138,6 +139,7 @@ public sealed class BiometricDashboardPayload
     public List<BiometricPunchView> Punches { get; set; } = new();
     public List<BiometricPacketLog> PacketLogs { get; set; } = new();
     public List<BiometricPendingDevice> PendingDevices { get; set; } = new();
+    public string? SyncNote { get; set; }
 }
 
 public sealed class BiometricMachineRequest
@@ -205,6 +207,7 @@ public sealed class BiometricBridgeMachineItem
     public string SerialNo { get; set; } = "";
     public string Ip { get; set; } = "";
     public int Port { get; set; } = 5005;
+    public string ResyncToken { get; set; } = "";
 }
 
 public sealed class BiometricBridgeUserDto

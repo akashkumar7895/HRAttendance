@@ -1,0 +1,140 @@
+@model HRAttendanceMVC.Domain.Entities.PerformanceAppraisal
+@{
+    ViewData["Title"] = "Review Performance Appraisal";
+    var emp = Model.Employee;
+    var notif = Model.AppraisalNotification;
+    var outcomes = ViewBag.OutcomeOptions as IReadOnlyList<string> ?? Array.Empty<string>();
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+        <h2 class="mb-1"><i class="fa-solid fa-clipboard-check text-primary me-2"></i>HR Appraisal Review</h2>
+        <p class="text-muted small mb-0">
+            <strong>@(emp?.FullName ?? "")</strong> (@(emp?.EmployeeCode ?? "")) &bull;
+            @(emp?.Department ?? "-") - @(emp?.Designation ?? "-") &bull;
+            @(notif?.Title ?? $"Year {Model.AppraisalYear}")
+        </p>
+    </div>
+    <a asp-action="Index" class="btn btn-secondary btn-sm">Back to Appraisals</a>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card border-0 shadow-sm h-100 p-4" style="border-radius: 16px;">
+            <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                <h5 class="mb-0 fw-bold">Employee Self-Appraisal Submission</h5>
+                <span class="badge bg-primary">Self-Rating: @Model.SelfRating / 5</span>
+            </div>
+
+            <div class="mb-3">
+                <div class="small text-muted fw-semibold">Key Achievements &amp; Contributions</div>
+                <div class="p-2 bg-light rounded border mt-1">@Model.KeyAchievements</div>
+            </div>
+            <div class="mb-3">
+                <div class="small text-muted fw-semibold">Goals &amp; Responsibilities Accomplished</div>
+                <div class="p-2 bg-light rounded border mt-1">@Model.GoalsCompleted</div>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(Model.Strengths))
+            {
+                <div class="mb-3">
+                    <div class="small text-muted fw-semibold">Strengths &amp; Skills</div>
+                    <div class="p-2 bg-light rounded border mt-1">@Model.Strengths</div>
+                </div>
+            }
+            @if (!string.IsNullOrWhiteSpace(Model.AreasForImprovement))
+            {
+                <div class="mb-3">
+                    <div class="small text-muted fw-semibold">Areas for Improvement</div>
+                    <div class="p-2 bg-light rounded border mt-1">@Model.AreasForImprovement</div>
+                </div>
+            }
+            @if (!string.IsNullOrWhiteSpace(Model.FutureGoals))
+            {
+                <div class="mb-3">
+                    <div class="small text-muted fw-semibold">Goals for Upcoming Year</div>
+                    <div class="p-2 bg-light rounded border mt-1">@Model.FutureGoals</div>
+                </div>
+            }
+            @if (!string.IsNullOrWhiteSpace(Model.EmployeeComments))
+            {
+                <div class="mb-0">
+                    <div class="small text-muted fw-semibold">Additional Employee Comments</div>
+                    <div class="p-2 bg-light rounded border mt-1">@Model.EmployeeComments</div>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card border-0 shadow-sm h-100 p-4" style="border-radius: 16px;">
+            <h5 class="fw-bold mb-3 pb-2 border-bottom">HR Evaluation &amp; Decision</h5>
+            <form asp-action="Review" asp-route-id="@Model.Id" method="post">
+                @Html.AntiForgeryToken()
+                <div asp-validation-summary="ModelOnly" class="alert alert-danger py-2"></div>
+
+                <div class="mb-3">
+                    <label for="hrRating" class="form-label fw-semibold">HR Rating (1 to 5)</label>
+                    <select id="hrRating" name="hrRating" class="form-select" required>
+                        @for (int r = 1; r <= 5; r++)
+                        {
+                            string lbl = r switch
+                            {
+                                1 => "1 - Needs Improvement",
+                                2 => "2 - Developing",
+                                3 => "3 - Meets Expectations",
+                                4 => "4 - Exceeds Expectations",
+                                _ => "5 - Outstanding"
+                            };
+                            if ((Model.HrRating ?? Model.SelfRating) == r)
+                            {
+                                <option value="@r" selected>@lbl</option>
+                            }
+                            else
+                            {
+                                <option value="@r">@lbl</option>
+                            }
+                        }
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label for="appraisalOutcome" class="form-label fw-semibold">Appraisal Outcome</label>
+                    <select id="appraisalOutcome" name="appraisalOutcome" class="form-select">
+                        <option value="">-- Select Outcome --</option>
+                        @foreach (var opt in outcomes)
+                        {
+                            if (string.Equals(Model.AppraisalOutcome, opt, StringComparison.OrdinalIgnoreCase))
+                            {
+                                <option value="@opt" selected>@opt</option>
+                            }
+                            else
+                            {
+                                <option value="@opt">@opt</option>
+                            }
+                        }
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label for="recommendedIncrementPercent" class="form-label fw-semibold">Recommended Increment (% Optional)</label>
+                    <input id="recommendedIncrementPercent" name="recommendedIncrementPercent" type="number" step="0.5" min="0" max="100" value="@Model.RecommendedIncrementPercent" class="form-control" placeholder="e.g. 10" />
+                </div>
+
+                <div class="mb-4">
+                    <label for="hrReviewComments" class="form-label fw-semibold">HR Review Comments &amp; Feedback</label>
+                    <textarea id="hrReviewComments" name="hrReviewComments" rows="5" class="form-control" placeholder="Enter your evaluation comments, feedback, and next steps for the employee...">@Model.HrReviewComments</textarea>
+                </div>
+
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="submit" name="actionType" value="complete" class="btn btn-success fw-semibold px-4">
+                        <i class="fa-solid fa-check-circle me-1"></i>Complete Appraisal Review
+                    </button>
+                    <button type="submit" name="actionType" value="save" class="btn btn-outline-primary">
+                        Save as Under Review
+                    </button>
+                    <a asp-action="Index" class="btn btn-light border">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

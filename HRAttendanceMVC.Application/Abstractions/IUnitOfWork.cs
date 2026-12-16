@@ -7,6 +7,8 @@ public interface IUnitOfWork : IDisposable
     ILeaveRequestRepository LeaveRequests { get; }
     ILeaveTypeRepository LeaveTypes { get; }
     IPayrollRepository Payrolls { get; }
+    IAppraisalNotificationRepository AppraisalNotifications { get; }
+    IPerformanceAppraisalRepository PerformanceAppraisals { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

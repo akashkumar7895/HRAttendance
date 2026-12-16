@@ -456,7 +456,149 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
             </div>
         </div>
     }
-</section>
+    </section>
+
+    @{
+        var hrAppraisals = ViewBag.HrAppraisalNotifications as IReadOnlyList<HRAttendanceMVC.Domain.Entities.AppraisalNotification>
+            ?? new List<HRAttendanceMVC.Domain.Entities.AppraisalNotification>();
+        int hrAppraisalUnread = ViewBag.HrAppraisalUnreadCount ?? 0;
+        var empAppraisals = ViewBag.EmployeeAppraisalNotifications as IReadOnlyList<HRAttendanceMVC.Domain.Entities.AppraisalNotification>
+            ?? new List<HRAttendanceMVC.Domain.Entities.AppraisalNotification>();
+        int empAppraisalUnread = ViewBag.EmployeeAppraisalUnreadCount ?? 0;
+    }
+
+    @if (User.IsInRole("Employee") && empAppraisals.Count > 0)
+    {
+        <section class="mb-4" id="employeeAppraisalAlertSection">
+            <div class="card border-0 shadow-sm border-start border-4 border-warning" style="border-radius: 16px;">
+                <div class="card-header bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="avatar-circle" style="width: 42px; height: 42px; background: #fff7ed;">
+                            <i class="fa-solid fa-award fs-5 text-warning"></i>
+                        </div>
+                        <div>
+                            <h5 class="mb-0 fw-bold">
+                                Automatic Appraisal Notification
+                                @if (empAppraisalUnread > 0)
+                                {
+                                    <span class="badge bg-danger ms-1">@empAppraisalUnread New</span>
+                                }
+                            </h5>
+                            <p class="text-muted mb-0 small">Triggered automatically upon completing 365 days in the organization</p>
+                        </div>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <a asp-controller="PerformanceAppraisal" asp-action="Index" class="btn btn-sm btn-warning text-dark fw-semibold">
+                            Self-Appraisal &amp; Status
+                        </a>
+                        <a asp-controller="AppraisalNotification" asp-action="Index" class="btn btn-sm btn-outline-warning text-dark fw-semibold">
+                            View All
+                        </a>
+                    </div>
+                </div>
+                <div class="list-group list-group-flush">
+                    @foreach (var n in empAppraisals)
+                    {
+                        <div class="list-group-item px-4 py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <div>
+                                <div class="fw-semibold text-dark">
+                                    @n.Title
+                                    @if (!n.IsReadByEmployee)
+                                    {
+                                        <span class="badge bg-danger ms-1">New</span>
+                                    }
+                                </div>
+                                <div class="small text-muted mt-1">@n.EmployeeMessage</div>
+                            </div>
+                            <div class="d-flex gap-2">
+                                <a asp-controller="PerformanceAppraisal" asp-action="Submit" asp-route-notificationId="@n.Id" class="btn btn-sm btn-primary">
+                                    Self-Appraisal Form
+                                </a>
+                                @if (!n.IsReadByEmployee)
+                                {
+                                    <form asp-controller="AppraisalNotification" asp-action="MarkRead" asp-route-id="@n.Id" method="post" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="returnUrl" value="@Url.Action("Index", "Dashboard")" />
+                                        <button type="submit" class="btn btn-sm btn-outline-primary">Mark Read</button>
+                                    </form>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </section>
+    }
+
+    @if ((User.IsInRole("Admin") || User.IsInRole("HR")) && hrAppraisals.Count > 0)
+    {
+        <section class="mb-4" id="hrAppraisalAlertSection">
+            <div class="card border-0 shadow-sm border-start border-4 border-primary" style="border-radius: 16px;">
+                <div class="card-header bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="avatar-circle" style="width: 42px; height: 42px; background: #eff6ff;">
+                            <i class="fa-solid fa-bell fs-5 text-primary"></i>
+                        </div>
+                        <div>
+                            <h5 class="mb-0 fw-bold">
+                                Appraisal Notifications (365 Days Completed)
+                                @if (hrAppraisalUnread > 0)
+                                {
+                                    <span class="badge bg-danger ms-1">@hrAppraisalUnread Unread</span>
+                                }
+                            </h5>
+                            <p class="text-muted mb-0 small">Employees automatically flagged for appraisal based on Joining Date</p>
+                        </div>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <a asp-controller="PerformanceAppraisal" asp-action="Index" class="btn btn-sm btn-primary fw-semibold">
+                            Review Appraisals
+                        </a>
+                        <a asp-controller="AppraisalNotification" asp-action="Index" class="btn btn-sm btn-outline-primary fw-semibold">
+                            Manage Appraisals
+                        </a>
+                    </div>
+                </div>
+                <div class="list-group list-group-flush">
+                    @foreach (var n in hrAppraisals)
+                    {
+                        <div class="list-group-item px-4 py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <div>
+                                <div class="fw-semibold text-dark">
+                                    @(n.Employee?.FullName ?? $"Employee #{n.EmployeeId}")
+                                    <span class="badge bg-light text-dark border ms-1">@(n.Employee?.EmployeeCode ?? "")</span>
+                                    <span class="badge bg-info-subtle text-info border border-info-subtle ms-1">@n.DaysCompleted Days</span>
+                                    @if (!n.IsReadByHr)
+                                    {
+                                        <span class="badge bg-danger ms-1">New</span>
+                                    }
+                                </div>
+                                <div class="small text-muted mt-1">@n.HrMessage</div>
+                            </div>
+                            <div class="d-flex gap-2">
+                                @if (!n.IsReadByHr)
+                                {
+                                    <form asp-controller="AppraisalNotification" asp-action="MarkRead" asp-route-id="@n.Id" method="post" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="returnUrl" value="@Url.Action("Index", "Dashboard")" />
+                                        <button type="submit" class="btn btn-sm btn-outline-primary">Mark Read</button>
+                                    </form>
+                                }
+                                @if (n.Status != "Completed")
+                                {
+                                    <form asp-controller="AppraisalNotification" asp-action="MarkCompleted" asp-route-id="@n.Id" method="post" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="returnUrl" value="@Url.Action("Index", "Dashboard")" />
+                                        <button type="submit" class="btn btn-sm btn-outline-success">Complete</button>
+                                    </form>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </section>
+    }
 
     @if (User.IsInRole("Employee") && empDto != null && empDto.IsFound)
     {

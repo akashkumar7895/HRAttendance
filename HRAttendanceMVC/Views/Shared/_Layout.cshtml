@@ -68,6 +68,8 @@
                                 {
                                     <li><a class="dropdown-item" asp-controller="Payroll" asp-action="Index">Payroll</a></li>
                                 }
+                                <li><a class="dropdown-item" asp-controller="AppraisalNotification" asp-action="Index">Appraisal Notifications</a></li>
+                                <li><a class="dropdown-item" asp-controller="PerformanceAppraisal" asp-action="Index">Performance Appraisals</a></li>
                             }
                             else if (User.IsInRole("Employee"))
                             {
@@ -80,6 +82,8 @@
                                     <li><a class="dropdown-item" asp-controller="LeaveRequest" asp-action="Index">Leave Requests</a></li>
                                 }
                                 <li><a class="dropdown-item" asp-controller="MyPayslip" asp-action="Index">My Payslips</a></li>
+                                <li><a class="dropdown-item" asp-controller="AppraisalNotification" asp-action="Index">Appraisal Notifications</a></li>
+                                <li><a class="dropdown-item" asp-controller="PerformanceAppraisal" asp-action="Index">Performance Appraisals</a></li>
                             }
                             
                         </ul>
@@ -164,9 +168,27 @@
                 </ul>
 
                 <!-- Right-side Auth Buttons (Login / Logout Toggle) -->
-                <ul class="navbar-nav ms-auto">
+                <ul class="navbar-nav ms-auto align-items-lg-center">
                     @if (User.Identity != null && User.Identity.IsAuthenticated)
                     {
+                        @if (User.IsInRole("Admin") || User.IsInRole("HR") || User.IsInRole("Employee"))
+                        {
+                            <li class="nav-item dropdown me-2" id="appraisalBellNavItem">
+                                <a class="nav-link dropdown-toggle color_pink position-relative px-2" href="javascript:void(0);" role="button" aria-expanded="false" title="Appraisal Notifications">
+                                    <i class="bi bi-bell-fill fs-5"></i>
+                                    <span id="appraisalBellBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none" style="font-size: 0.65rem;">0</span>
+                                </a>
+                                <div class="dropdown-menu dropdown-menu-end shadow border-0 p-0" id="appraisalBellDropdown" style="min-width: 320px; max-width: 380px;">
+                                    <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom bg-light">
+                                        <span class="fw-bold small text-dark">Appraisal Notifications</span>
+                                        <a class="small text-decoration-none" asp-controller="AppraisalNotification" asp-action="Index">View All</a>
+                                    </div>
+                                    <div id="appraisalBellList" class="list-group list-group-flush" style="max-height: 300px; overflow-y: auto;">
+                                        <div class="px-3 py-3 text-center text-muted small">Loading...</div>
+                                    </div>
+                                </div>
+                            </li>
+                        }
                         <li class="nav-item d-flex align-items-center me-2">
                             <span class="fw-bold color_pink me-2">@User.Identity.Name</span>
                             @if (User.IsInRole("SuperAdmin"))
@@ -584,6 +606,49 @@
                     });
                 }
             });
+
+            const bellList = document.getElementById('appraisalBellList');
+            const bellBadge = document.getElementById('appraisalBellBadge');
+            if (bellList && bellBadge) {
+                fetch('/AppraisalNotification/Summary', { credentials: 'same-origin' })
+                    .then(function (r) { return r.ok ? r.json() : null; })
+                    .then(function (data) {
+                        if (!data) return;
+                        const count = Number(data.unreadCount || 0);
+                        if (count > 0) {
+                            bellBadge.textContent = count > 99 ? '99+' : String(count);
+                            bellBadge.classList.remove('d-none');
+                        } else {
+                            bellBadge.classList.add('d-none');
+                        }
+
+                        const items = Array.isArray(data.items) ? data.items : [];
+                        if (items.length === 0) {
+                            bellList.innerHTML = '<div class="px-3 py-3 text-center text-muted small">No 365-day appraisal notifications yet.</div>';
+                            return;
+                        }
+
+                        bellList.innerHTML = items.map(function (it) {
+                            const unreadCls = it.isRead ? '' : 'bg-warning-subtle';
+                            const esc = function (s) {
+                                return String(s || '')
+                                    .replace(/&/g, '&amp;')
+                                    .replace(/</g, '&lt;')
+                                    .replace(/>/g, '&gt;');
+                            };
+                            return '<a href="/AppraisalNotification/Index" class="list-group-item list-group-item-action py-2 px-3 ' + unreadCls + '">' +
+                                '<div class="d-flex justify-content-between align-items-center">' +
+                                '<strong class="small text-dark">' + esc(it.title) + '</strong>' +
+                                (!it.isRead ? '<span class="badge bg-danger ms-1" style="font-size:10px;">New</span>' : '') +
+                                '</div>' +
+                                '<div class="small text-muted mt-1">' + esc(it.message) + '</div>' +
+                                '</a>';
+                        }).join('');
+                    })
+                    .catch(function () {
+                        bellList.innerHTML = '<div class="px-3 py-2 text-muted small">Unable to load notifications.</div>';
+                    });
+            }
         });
     </script>
     @await RenderSectionAsync("Scripts", required: false)
