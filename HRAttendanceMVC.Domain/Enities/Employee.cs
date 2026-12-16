@@ -46,6 +46,14 @@ public class Employee
     [Display(Name = "Joining Date")]
     public DateTime JoiningDate { get; set; } = DateTime.Today;
 
+    [DataType(DataType.Date)]
+    [Display(Name = "Last Appraisal Date")]
+    public DateTime? LastAppraisalDate { get; set; }
+
+    [DataType(DataType.Date)]
+    [Display(Name = "Appraisal Date")]
+    public DateTime? NextAppraisalDate { get; set; }
+
     [Display(Name = "Active")]
     public bool IsActive { get; set; } = true;
 

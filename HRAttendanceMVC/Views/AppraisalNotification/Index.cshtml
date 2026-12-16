@@ -16,8 +16,10 @@
     int dueCount = ViewBag.DueCount ?? 0;
     int completedCount = ViewBag.CompletedCount ?? 0;
     var upcoming = ViewBag.UpcomingMilestones as IReadOnlyList<AppraisalUpcomingDto> ?? new List<AppraisalUpcomingDto>();
+    var employeeSchedule = ViewBag.EmployeeSchedule as IReadOnlyList<AppraisalUpcomingDto> ?? new List<AppraisalUpcomingDto>();
     var appraisalMap = ViewBag.AppraisalMap as Dictionary<int, HRAttendanceMVC.Domain.Entities.PerformanceAppraisal>
         ?? new Dictionary<int, HRAttendanceMVC.Domain.Entities.PerformanceAppraisal>();
+    bool canEditEmployees = HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasEditPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Employees);
     var returnUrl = Context.Request.Path + Context.Request.QueryString;
 }
 
@@ -277,11 +279,107 @@ else
         </div>
     </div>
 
+    @if (employeeSchedule.Count > 0)
+    {
+        <div class="card border-0 shadow-sm mb-4" style="border-radius: 14px;">
+            <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <h5 class="mb-0 fw-bold"><i class="fa-solid fa-calendar-day text-primary me-2"></i>Employee Appraisal Dates (Increase / Decrease Schedule)</h5>
+                    <small class="text-muted">Update Last Appraisal Date or Increase/Decrease Appraisal Date for any employee; notifications update automatically.</small>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Employee</th>
+                            <th>Joining Date</th>
+                            <th>Last Appraisal Date</th>
+                            <th>Next Appraisal Date</th>
+                            <th>Status</th>
+                            @if (canEditEmployees)
+                            {
+                                <th>Increase / Decrease Appraisal Date</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var s in employeeSchedule)
+                        {
+                            <tr>
+                                <td>
+                                    <strong>@s.EmployeeName</strong>
+                                    <div class="small text-muted">@s.EmployeeCode &bull; @s.Department</div>
+                                </td>
+                                <td>@s.JoiningDate.ToString("dd-MM-yyyy")</td>
+                                <td>
+                                    @if (canEditEmployees)
+                                    {
+                                        <form asp-controller="Employee" asp-action="AdjustAppraisalDate" asp-route-id="@s.EmployeeId" method="post" class="d-flex align-items-center gap-1">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                            <input type="date" name="lastAppraisalDate" value="@(s.LastAppraisalDate?.ToString("yyyy-MM-dd") ?? "")" class="form-control form-control-sm" style="width: 140px;" />
+                                            <button type="submit" class="btn btn-sm btn-outline-secondary">Save</button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        @(s.LastAppraisalDate?.ToString("dd-MM-yyyy") ?? "-")
+                                    }
+                                </td>
+                                <td>
+                                    <strong class="@(s.IsDueNow ? "text-danger" : "text-dark")">@s.NextMilestoneDate.ToString("dd-MM-yyyy")</strong>
+                                    @if (s.NextAppraisalDateOverride.HasValue)
+                                    {
+                                        <span class="badge bg-info-subtle text-info border ms-1" style="font-size: 10px;">Custom</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (s.IsDueNow)
+                                    {
+                                        <span class="badge bg-danger">Due Now</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-primary-subtle text-primary">@s.DaysRemaining days left</span>
+                                    }
+                                </td>
+                                @if (canEditEmployees)
+                                {
+                                    <td>
+                                        <div class="d-flex flex-wrap align-items-center gap-1">
+                                            @foreach (var (lbl, dDelta, mDelta) in new[] { ("-1M", 0, -1), ("-7d", -7, 0), ("-1d", -1, 0), ("+1d", 1, 0), ("+7d", 7, 0), ("+1M", 0, 1) })
+                                            {
+                                                <form asp-controller="Employee" asp-action="AdjustAppraisalDate" asp-route-id="@s.EmployeeId" method="post" class="d-inline">
+                                                    @Html.AntiForgeryToken()
+                                                    <input type="hidden" name="daysDelta" value="@dDelta" />
+                                                    <input type="hidden" name="monthsDelta" value="@mDelta" />
+                                                    <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                                    <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2">@lbl</button>
+                                                </form>
+                                            }
+                                            <form asp-controller="Employee" asp-action="AdjustAppraisalDate" asp-route-id="@s.EmployeeId" method="post" class="d-inline-flex align-items-center gap-1 ms-1">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                                <input type="date" name="customAppraisalDate" value="@s.NextMilestoneDate.ToString("yyyy-MM-dd")" class="form-control form-control-sm" style="width: 138px;" />
+                                                <button type="submit" class="btn btn-sm btn-outline-primary">Set</button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
     @if (upcoming.Count > 0)
     {
         <div class="card border-0 shadow-sm" style="border-radius: 14px;">
             <div class="card-header bg-white py-3">
-                <h5 class="mb-0 fw-bold"><i class="fa-regular fa-clock text-primary me-2"></i>Upcoming 365-Day Milestones (Next 30 Days)</h5>
+                <h5 class="mb-0 fw-bold"><i class="fa-regular fa-clock text-primary me-2"></i>Upcoming Milestones (Next 30 Days)</h5>
             </div>
             <div class="table-responsive">
                 <table class="table table-sm align-middle mb-0">

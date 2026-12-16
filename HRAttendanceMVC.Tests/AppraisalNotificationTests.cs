@@ -6,6 +6,7 @@ using HRAttendanceMVC.Controllers;
 using HRAttendanceMVC.Domain.Enities;
 using HRAttendanceMVC.Domain.Entities;
 using HRAttendanceMVC.Domain.Enums;
+using HRAttendanceMVC.Domain.Helpers;
 using HRAttendanceMVC.Infrastructure.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -419,5 +420,91 @@ public class AppraisalNotificationTests
             .GetCustomAttribute<AuthorizeAttribute>();
         Assert.NotNull(reviewAttr);
         Assert.Equal("Admin,HR", reviewAttr!.Roles);
+    }
+
+    [Fact]
+    public async Task AppraisalService_UsesLastAppraisalDate_AndSupportsHrIncreaseDecreaseSchedule()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr1 = TestDbFactory.CreateUser("hr1.adj@test.local", DomainStatusNames.RoleHR);
+        var hr2 = TestDbFactory.CreateUser("hr2.adj@test.local", DomainStatusNames.RoleHR);
+        db.Users.AddRange(hr1, hr2);
+        await db.SaveChangesAsync();
+
+        // Employee joined in 2023, but had LastAppraisalDate on 2026-06-01 (only 198 days ago on 2026-12-16)
+        var emp1 = new Employee
+        {
+            EmployeeCode = "ADJ-1",
+            FirstName = "Ritu",
+            LastName = "Verma",
+            Email = "ritu@test.local",
+            Department = "Finance",
+            Designation = "Analyst",
+            JoiningDate = new DateTime(2023, 1, 10),
+            LastAppraisalDate = new DateTime(2026, 6, 1),
+            HrUserId = hr1.Id,
+            IsActive = true
+        };
+        var emp2 = new Employee
+        {
+            EmployeeCode = "ADJ-2",
+            FirstName = "Kunal",
+            LastName = "Shah",
+            Email = "kunal@test.local",
+            Department = "IT",
+            Designation = "Dev",
+            JoiningDate = new DateTime(2025, 1, 1),
+            HrUserId = hr2.Id,
+            IsActive = true
+        };
+        db.Employees.AddRange(emp1, emp2);
+        await db.SaveChangesAsync();
+
+        var fixedTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 16, 6, 30, 0, TimeSpan.Zero));
+        var uow = new UnitOfWork(db);
+        var notifSvc = new AppraisalNotificationService(uow, fixedTime);
+        var empSvc = new EmployeeService(uow);
+        var auditSvc = new AuditLogService(new AuditLogRepository(db), fixedTime);
+
+        // 1. LastAppraisalDate 2026-06-01 -> next milestone is 2027-06-01, NOT due on 2026-12-16
+        await notifSvc.EnsureDueAppraisalNotificationsAsync(hr1.Id);
+        Assert.Empty(await notifSvc.GetNotificationsForHrAsync(hr1.Id));
+
+        var empCtrl = new EmployeeController(empSvc, auditSvc, null, notifSvc);
+        empCtrl.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+                {
+                    new Claim(ClaimTypes.NameIdentifier, hr1.Id.ToString()),
+                    new Claim(ClaimTypes.Email, hr1.Email),
+                    new Claim(ClaimTypes.Role, DomainStatusNames.RoleHR),
+                    new Claim("Permissions", PermissionConstants.GetDefaultPermissionsForRole(DomainStatusNames.RoleHR)),
+                    new Claim("OrgId", hr1.Id.ToString())
+                }, "TestAuth"))
+            }
+        };
+
+        // 2. HR decreases Appraisal Date to today (2026-12-16) -> notification triggers immediately!
+        await empCtrl.AdjustAppraisalDate(emp1.Id, customAppraisalDate: new DateTime(2026, 12, 16));
+        var triggeredNotes = await notifSvc.GetNotificationsForHrAsync(hr1.Id);
+        var note = Assert.Single(triggeredNotes);
+        Assert.Equal(new DateTime(2026, 12, 16), note.MilestoneDate);
+
+        // 3. HR increases Appraisal Date by +7 days (2026-12-23) -> pending Due notification is postponed/cleared
+        await empCtrl.AdjustAppraisalDate(emp1.Id, daysDelta: 7);
+        var afterIncreaseEmp = await empSvc.GetEmployeeByIdAsync(emp1.Id);
+        Assert.Equal(new DateTime(2026, 12, 23), afterIncreaseEmp!.NextAppraisalDate);
+        Assert.Empty(await notifSvc.GetNotificationsForHrAsync(hr1.Id));
+
+        // 4. HR decreases back by -7 days (2026-12-16) -> triggers again!
+        await empCtrl.AdjustAppraisalDate(emp1.Id, daysDelta: -7);
+        var reTriggered = await notifSvc.GetNotificationsForHrAsync(hr1.Id);
+        Assert.Single(reTriggered);
+
+        // 5. Cross-tenant HR1 cannot adjust Org 2 employee's appraisal date
+        var crossRes = await empCtrl.AdjustAppraisalDate(emp2.Id, daysDelta: -5);
+        Assert.IsType<NotFoundResult>(crossRes);
     }
 }

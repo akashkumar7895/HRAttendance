@@ -1,5 +1,6 @@
 using HRAttendanceMVC.Application.Abstractions;
 using HRAttendanceMVC.Application.Interfaces;
+using HRAttendanceMVC.Application.Services;
 using HRAttendanceMVC.Domain.Enities;
 using HRAttendanceMVC.Domain.Enums;
 using HRAttendanceMVC.Domain.Helpers;
@@ -137,7 +138,7 @@ public class EmployeeController : Controller
 
     [HttpPost, ValidateAntiForgeryToken]
     [RequirePermission(PermissionConstants.Employees, PermissionConstants.PermissionAccess.Edit)]
-    public async Task<IActionResult> Create([Bind("EmployeeCode,EmployeeSerialNumber,FirstName,LastName,Email,Phone,Department,Designation,EmployeeCategory,JoiningDate,IsActive")] Employee employee)
+    public async Task<IActionResult> Create([Bind("EmployeeCode,EmployeeSerialNumber,FirstName,LastName,Email,Phone,Department,Designation,EmployeeCategory,JoiningDate,LastAppraisalDate,NextAppraisalDate,IsActive")] Employee employee)
     {
         if (!IsSuperAdmin && CurrentHrUserId <= 0) return Challenge();
         employee.HrUserId = CurrentHrUserId > 0 ? CurrentHrUserId : 1;
@@ -235,6 +236,73 @@ public class EmployeeController : Controller
             details: $"Updated employee {employee.EmployeeCode} ({employee.Email}).");
 
         TempData["Success"] = result.Message;
+        return RedirectToReturnOrIndex(returnUrl);
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    [RequirePermission(PermissionConstants.Employees, PermissionConstants.PermissionAccess.Edit)]
+    public async Task<IActionResult> AdjustAppraisalDate(
+        int id,
+        int? daysDelta = null,
+        int? monthsDelta = null,
+        DateTime? customAppraisalDate = null,
+        DateTime? lastAppraisalDate = null,
+        bool clearCustomAppraisalDate = false,
+        string? returnUrl = null)
+    {
+        var employee = await GetAuthorizedEmployeeAsync(id);
+        if (employee == null) return NotFound();
+
+        if (lastAppraisalDate.HasValue)
+        {
+            employee.LastAppraisalDate = lastAppraisalDate.Value.Date;
+        }
+
+        if (clearCustomAppraisalDate)
+        {
+            employee.NextAppraisalDate = null;
+        }
+        else if (customAppraisalDate.HasValue)
+        {
+            employee.NextAppraisalDate = customAppraisalDate.Value.Date;
+        }
+        else if (daysDelta.HasValue || monthsDelta.HasValue)
+        {
+            var baseTarget = employee.NextAppraisalDate?.Date
+                ?? (employee.LastAppraisalDate ?? employee.JoiningDate).Date.AddDays(AppraisalNotificationService.AppraisalCycleDays);
+            employee.NextAppraisalDate = baseTarget
+                .AddMonths(monthsDelta ?? 0)
+                .AddDays(daysDelta ?? 0);
+        }
+
+        var result = await _employeeService.UpdateEmployeeAsync(id, employee);
+        if (!result.Success)
+        {
+            if (TempData != null) TempData["Error"] = result.Message;
+            return RedirectToReturnOrIndex(returnUrl);
+        }
+
+        if (_appraisalNotificationService != null)
+        {
+            await _appraisalNotificationService.EnsureDueAppraisalNotificationsAsync(employee.HrUserId);
+        }
+
+        await _auditLogService.LogAsync(
+            "EmployeeAppraisalDateAdjusted",
+            userId: CurrentActorUserId > 0 ? CurrentActorUserId : null,
+            actorEmail: User.FindFirst(ClaimTypes.Email)?.Value,
+            actorRole: User.FindFirst(ClaimTypes.Role)?.Value,
+            entityType: "Employee",
+            entityId: id.ToString(),
+            details: $"Updated appraisal dates for {employee.EmployeeCode}: Last={employee.LastAppraisalDate:yyyy-MM-dd}, Next={employee.NextAppraisalDate:yyyy-MM-dd}.");
+
+        if (TempData != null)
+        {
+            var effectiveNext = (employee.NextAppraisalDate
+                ?? (employee.LastAppraisalDate ?? employee.JoiningDate).AddDays(AppraisalNotificationService.AppraisalCycleDays)).Date;
+            TempData["Success"] = $"Appraisal date for {employee.FullName} updated to {effectiveNext:dd-MM-yyyy}.";
+        }
+
         return RedirectToReturnOrIndex(returnUrl);
     }
 

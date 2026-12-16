@@ -34,12 +34,12 @@
 
 <div class="table-responsive card">
     <table class="table table-hover align-middle mb-0">
-        <thead><tr><th>Code</th><th>Serial No.</th><th>Name</th><th>Email</th><th>Department</th><th>Designation</th><th>Category</th><th>Joining Date</th><th>Status</th><th>Action</th></tr></thead>
+        <thead><tr><th>Code</th><th>Serial No.</th><th>Name</th><th>Email</th><th>Department</th><th>Designation</th><th>Category</th><th>Joining Date</th><th>Last Appraisal</th><th>Appraisal Date</th><th>Status</th><th>Action</th></tr></thead>
         <tbody>
             @if (!(Model?.Any() ?? false))
             {
                 <tr>
-                    <td colspan="10" class="text-center text-muted py-4">
+                    <td colspan="12" class="text-center text-muted py-4">
                         @(showArchived ? "No archived / inactive employees found." : "No active employees found.")
                     </td>
                 </tr>
@@ -48,6 +48,10 @@
             {
                 @foreach (var x in Model)
                 {
+                    var anchorDate = (x.LastAppraisalDate ?? x.JoiningDate).Date;
+                    var daysSinceAnchor = (HRAttendanceMVC.Domain.Helpers.TimeHelper.Today - anchorDate).Days;
+                    var nextAppraisal = (x.NextAppraisalDate ?? anchorDate.AddDays(365)).Date;
+                    bool isAppraisalDue = x.IsActive && HRAttendanceMVC.Domain.Helpers.TimeHelper.Today >= nextAppraisal;
                     <tr>
                         <td>@x.EmployeeCode</td>
                         <td>@(string.IsNullOrWhiteSpace(x.EmployeeSerialNumber) ? "-" : x.EmployeeSerialNumber)</td>
@@ -58,15 +62,51 @@
                         <td><span class="badge bg-light text-dark border">@x.EmployeeCategory</span></td>
                         <td>
                             @x.JoiningDate.ToString("dd-MM-yyyy")
-                            @{
-                                var daysWithOrg = (HRAttendanceMVC.Domain.Helpers.TimeHelper.Today - x.JoiningDate.Date).Days;
-                            }
-                            @if (x.IsActive && daysWithOrg >= 365)
+                            @if (x.IsActive && daysSinceAnchor >= 365)
                             {
                                 <div class="mt-1">
                                     <span class="badge bg-warning-subtle text-dark border border-warning-subtle" style="font-size: 10px;" title="Eligible for 365-day appraisal notification">
-                                        @(daysWithOrg / 365) Yr+ (@daysWithOrg d)
+                                        @(daysSinceAnchor / 365) Yr+ (@daysSinceAnchor d)
                                     </span>
+                                </div>
+                            }
+                        </td>
+                        <td class="text-nowrap">
+                            @(x.LastAppraisalDate.HasValue ? x.LastAppraisalDate.Value.ToString("dd-MM-yyyy") : "-")
+                        </td>
+                        <td class="text-nowrap">
+                            <span class="fw-semibold @(isAppraisalDue ? "text-danger" : "text-dark")">@nextAppraisal.ToString("dd-MM-yyyy")</span>
+                            @if (isAppraisalDue)
+                            {
+                                <span class="badge bg-danger ms-1" style="font-size: 10px;">Due</span>
+                            }
+                            @if (canEditEmployees && x.IsActive)
+                            {
+                                <div class="d-flex gap-1 mt-1">
+                                    <form asp-action="AdjustAppraisalDate" asp-route-id="@x.Id" method="post" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="daysDelta" value="-7" />
+                                        <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                        <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 10px;" title="Decrease appraisal date by 7 days">-7d</button>
+                                    </form>
+                                    <form asp-action="AdjustAppraisalDate" asp-route-id="@x.Id" method="post" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="daysDelta" value="-1" />
+                                        <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                        <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 10px;" title="Decrease appraisal date by 1 day">-1d</button>
+                                    </form>
+                                    <form asp-action="AdjustAppraisalDate" asp-route-id="@x.Id" method="post" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="daysDelta" value="1" />
+                                        <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                        <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 10px;" title="Increase appraisal date by 1 day">+1d</button>
+                                    </form>
+                                    <form asp-action="AdjustAppraisalDate" asp-route-id="@x.Id" method="post" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="daysDelta" value="7" />
+                                        <input type="hidden" name="returnUrl" value="@returnUrl" />
+                                        <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 10px;" title="Increase appraisal date by 7 days">+7d</button>
+                                    </form>
                                 </div>
                             }
                         </td>

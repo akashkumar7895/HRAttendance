@@ -312,6 +312,14 @@ public class PerformanceAppraisalService : IPerformanceAppraisalService
                 notification.EmployeeMessage = $"Your Year {item.AppraisalYear} appraisal review has been completed by HR (Rating: {hrRating}/5"
                     + (!string.IsNullOrWhiteSpace(item.AppraisalOutcome) ? $", Outcome: {item.AppraisalOutcome}" : "")
                     + "). Open Performance Appraisals to view HR feedback.";
+
+                var emp = await _unitOfWork.Employees.GetByIdAsync(item.EmployeeId, cancellationToken);
+                if (emp != null)
+                {
+                    emp.LastAppraisalDate = notification.MilestoneDate.Date;
+                    emp.NextAppraisalDate = null;
+                    _unitOfWork.Employees.Update(emp);
+                }
             }
             _unitOfWork.AppraisalNotifications.Update(notification);
         }

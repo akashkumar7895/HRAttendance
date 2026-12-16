@@ -67,7 +67,27 @@
             <span asp-validation-for="EmployeeCategory" class="text-danger"></span>
         </div>
         <div class="col-md-6 mb-3"><label asp-for="JoiningDate"></label><input asp-for="JoiningDate" type="date" class="form-control" /><span asp-validation-for="JoiningDate" class="text-danger"></span></div>
-        <div class="col-md-6 mb-3 form-check ms-2"><input asp-for="IsActive" class="form-check-input" /><label asp-for="IsActive" class="form-check-label"></label></div>
+        <div class="col-md-6 mb-3">
+            <label asp-for="LastAppraisalDate"></label>
+            <input asp-for="LastAppraisalDate" type="date" class="form-control" />
+            <small class="text-muted">Optional. If set, 365-day appraisal notification calculates from this date.</small>
+            <span asp-validation-for="LastAppraisalDate" class="text-danger"></span>
+        </div>
+        <div class="col-md-6 mb-3">
+            <label asp-for="NextAppraisalDate"></label>
+            <input asp-for="NextAppraisalDate" type="date" id="nextAppraisalDateInput" class="form-control" />
+            <div class="d-flex flex-wrap gap-1 mt-1">
+                <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 bio-adjust-date" data-months="-1">-1M</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 bio-adjust-date" data-days="-7">-7d</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 bio-adjust-date" data-days="-1">-1d</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 bio-adjust-date" data-days="1">+1d</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 bio-adjust-date" data-days="7">+7d</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 bio-adjust-date" data-months="1">+1M</button>
+                <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" id="btnClearAppraisalDate">Auto (365d)</button>
+            </div>
+            <span asp-validation-for="NextAppraisalDate" class="text-danger"></span>
+        </div>
+        <div class="col-md-6 mb-3 form-check ms-2 d-flex align-items-center"><input asp-for="IsActive" class="form-check-input me-2" /><label asp-for="IsActive" class="form-check-label"></label></div>
     </div>
     <div class="d-flex flex-wrap gap-2">
         <button type="submit" class="btn btn-primary">Save</button>
@@ -76,4 +96,34 @@
 </form>
 @section Scripts {
 <partial name="_ValidationScriptsPartial" />
+<script>
+    (function () {
+        const nextInput = document.getElementById('nextAppraisalDateInput');
+        const lastInput = document.getElementById('LastAppraisalDate');
+        const joinInput = document.getElementById('JoiningDate');
+        function computeBaseDate() {
+            if (nextInput && nextInput.value) return new Date(nextInput.value + 'T00:00:00');
+            const src = (lastInput && lastInput.value) ? lastInput.value : (joinInput && joinInput.value ? joinInput.value : '');
+            const d = src ? new Date(src + 'T00:00:00') : new Date();
+            d.setDate(d.getDate() + 365);
+            return d;
+        }
+        function fmtIso(d) {
+            return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        }
+        document.querySelectorAll('.bio-adjust-date').forEach(btn => {
+            btn.addEventListener('click', function () {
+                if (!nextInput) return;
+                const d = computeBaseDate();
+                const days = parseInt(this.dataset.days || '0', 10);
+                const months = parseInt(this.dataset.months || '0', 10);
+                if (months) d.setMonth(d.getMonth() + months);
+                if (days) d.setDate(d.getDate() + days);
+                nextInput.value = fmtIso(d);
+            });
+        });
+        const clr = document.getElementById('btnClearAppraisalDate');
+        if (clr && nextInput) clr.addEventListener('click', () => { nextInput.value = ''; });
+    })();
+</script>
  }

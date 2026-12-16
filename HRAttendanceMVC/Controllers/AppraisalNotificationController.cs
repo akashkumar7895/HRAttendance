@@ -57,15 +57,17 @@ public class AppraisalNotificationController : Controller
             }
 
             var items = await _appraisalService.GetNotificationsForEmployeeAsync(emp.Id);
-            var daysInOrg = Math.Max(0, (today - emp.JoiningDate.Date).Days);
-            var nextYear = (daysInOrg / 365) + 1;
+            var anchor = (emp.LastAppraisalDate ?? emp.JoiningDate).Date;
+            var daysSinceAnchor = Math.Max(0, (today - anchor).Days);
+            var nextYear = (daysSinceAnchor / 365) + 1;
             var nextMilestoneDays = nextYear * 365;
+            var effectiveNextDate = emp.NextAppraisalDate?.Date ?? anchor.AddDays(nextMilestoneDays);
 
             ViewBag.IsEmployeeView = true;
             ViewBag.EmployeeProfile = emp;
-            ViewBag.DaysInOrg = daysInOrg;
-            ViewBag.DaysRemaining = Math.Max(0, nextMilestoneDays - daysInOrg);
-            ViewBag.NextMilestoneDate = emp.JoiningDate.Date.AddDays(nextMilestoneDays);
+            ViewBag.DaysInOrg = Math.Max(0, (today - emp.JoiningDate.Date).Days);
+            ViewBag.DaysRemaining = Math.Max(0, (effectiveNextDate - today).Days);
+            ViewBag.NextMilestoneDate = effectiveNextDate;
             ViewBag.NextAppraisalYear = nextYear;
             ViewBag.UnreadCount = items.Count(x => !x.IsReadByEmployee);
             ViewBag.Filter = filter ?? "all";
@@ -95,6 +97,7 @@ public class AppraisalNotificationController : Controller
         };
 
         var upcoming = await _appraisalService.GetUpcomingMilestonesForHrAsync(scopeId, withinDays: 30);
+        var schedule = await _appraisalService.GetEmployeeAppraisalScheduleForHrAsync(scopeId);
 
         ViewBag.IsEmployeeView = false;
         ViewBag.Filter = normalizedFilter;
@@ -103,6 +106,7 @@ public class AppraisalNotificationController : Controller
         ViewBag.DueCount = allHrNotifications.Count(x => string.Equals(x.Status, "Due", StringComparison.OrdinalIgnoreCase));
         ViewBag.CompletedCount = allHrNotifications.Count(x => string.Equals(x.Status, "Completed", StringComparison.OrdinalIgnoreCase));
         ViewBag.UpcomingMilestones = upcoming;
+        ViewBag.EmployeeSchedule = schedule;
         if (_performanceAppraisalService != null)
         {
             var hrWf = await _performanceAppraisalService.GetHrWorkflowAsync(scopeId);

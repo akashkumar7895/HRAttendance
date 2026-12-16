@@ -11,10 +11,13 @@ public sealed class AppraisalUpcomingDto
     public string Department { get; set; } = string.Empty;
     public string Designation { get; set; } = string.Empty;
     public DateTime JoiningDate { get; set; }
+    public DateTime? LastAppraisalDate { get; set; }
+    public DateTime? NextAppraisalDateOverride { get; set; }
     public DateTime NextMilestoneDate { get; set; }
     public int DaysCompleted { get; set; }
     public int DaysRemaining { get; set; }
     public int UpcomingYear { get; set; }
+    public bool IsDueNow { get; set; }
 }
 
 public interface IAppraisalNotificationService
@@ -23,6 +26,7 @@ public interface IAppraisalNotificationService
     Task<IReadOnlyList<AppraisalNotification>> GetNotificationsForHrAsync(int? hrUserId, bool unreadOnly = false, string? status = null, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<AppraisalNotification>> GetNotificationsForEmployeeAsync(int employeeId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<AppraisalUpcomingDto>> GetUpcomingMilestonesForHrAsync(int? hrUserId, int withinDays = 30, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<AppraisalUpcomingDto>> GetEmployeeAppraisalScheduleForHrAsync(int? hrUserId, CancellationToken cancellationToken = default);
     Task<int> GetUnreadCountForHrAsync(int? hrUserId, CancellationToken cancellationToken = default);
     Task<int> GetUnreadCountForEmployeeAsync(int employeeId, CancellationToken cancellationToken = default);
     Task<ServiceResult> MarkAsReadByHrAsync(int notificationId, int? hrUserId, CancellationToken cancellationToken = default);

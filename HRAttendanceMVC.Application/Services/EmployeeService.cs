@@ -181,6 +181,8 @@ public class EmployeeService : IEmployeeService
         employee.EmployeeSerialNumber = serialCheck.NormalizedSerialNumber;
         employee.Email = employee.Email.Trim();
         employee.Phone = phoneCheck.NormalizedPhone;
+        employee.LastAppraisalDate = employee.LastAppraisalDate?.Date;
+        employee.NextAppraisalDate = employee.NextAppraisalDate?.Date;
         await _unitOfWork.Employees.AddAsync(employee);
         await _unitOfWork.SaveChangesAsync();
 
@@ -240,6 +242,8 @@ public class EmployeeService : IEmployeeService
         existing.Designation = employee.Designation.Trim();
         existing.EmployeeCategory = normalizedCategory;
         existing.JoiningDate = employee.JoiningDate;
+        existing.LastAppraisalDate = employee.LastAppraisalDate?.Date;
+        existing.NextAppraisalDate = employee.NextAppraisalDate?.Date;
         existing.IsActive = employee.IsActive;
 
         _unitOfWork.Employees.Update(existing);

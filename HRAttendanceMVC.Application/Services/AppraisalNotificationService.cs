@@ -37,56 +37,132 @@ public class AppraisalNotificationService : IAppraisalNotificationService
 
         foreach (var emp in activeEmployees)
         {
-            var joiningDate = emp.JoiningDate.Date;
-            var daysCompleted = (today - joiningDate).Days;
-            var completedYears = daysCompleted >= AppraisalCycleDays ? (daysCompleted / AppraisalCycleDays) : 0;
-
+            var anchorDate = (emp.LastAppraisalDate ?? emp.JoiningDate).Date;
+            var anchorLabel = emp.LastAppraisalDate.HasValue ? "last appraisal" : "joining date";
             existingByEmployee.TryGetValue(emp.Id, out var empNotes);
 
-            // If HR corrected JoiningDate forward and a pending "Due" notification is no longer earned, clean it up
-            if (empNotes != null)
+            bool isDue = false;
+            DateTime targetMilestoneDate;
+            int targetYearNumber;
+            int displayDays;
+
+            if (emp.NextAppraisalDate.HasValue)
             {
-                foreach (var oldNote in empNotes)
+                var overrideDate = emp.NextAppraisalDate.Value.Date;
+                if (today >= overrideDate)
                 {
-                    if (string.Equals(oldNote.Status, StatusDue, StringComparison.OrdinalIgnoreCase)
-                        && (oldNote.AppraisalYear > completedYears || oldNote.JoiningDateSnapshot.Date != joiningDate))
+                    bool completedThisDate = empNotes != null && empNotes.Any(n =>
+                        n.MilestoneDate.Date == overrideDate &&
+                        string.Equals(n.Status, StatusCompleted, StringComparison.OrdinalIgnoreCase));
+
+                    if (!completedThisDate)
                     {
-                        _unitOfWork.AppraisalNotifications.Delete(oldNote);
+                        isDue = true;
+                    }
+                }
+                targetMilestoneDate = overrideDate;
+                displayDays = Math.Max(0, (overrideDate - anchorDate).Days);
+                var completedMax = empNotes?.Where(n => string.Equals(n.Status, StatusCompleted, StringComparison.OrdinalIgnoreCase))
+                    .Select(n => n.AppraisalYear)
+                    .DefaultIfEmpty(0)
+                    .Max() ?? 0;
+                targetYearNumber = completedMax + 1;
+            }
+            else
+            {
+                var daysSinceAnchor = (today - anchorDate).Days;
+                var completedCycles = daysSinceAnchor >= AppraisalCycleDays ? (daysSinceAnchor / AppraisalCycleDays) : 0;
+
+                if (completedCycles < 1)
+                {
+                    // Remove any stale "Due" notifications since anchor moved or 365 days not reached yet
+                    if (empNotes != null)
+                    {
+                        foreach (var stale in empNotes.Where(n => string.Equals(n.Status, StatusDue, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            _unitOfWork.AppraisalNotifications.Delete(stale);
+                            dirty = true;
+                        }
+                    }
+                    continue;
+                }
+
+                targetMilestoneDate = anchorDate.AddDays(AppraisalCycleDays * completedCycles);
+                displayDays = AppraisalCycleDays * completedCycles;
+
+                // Determine cycle year cleanly without colliding with already completed years when LastAppraisalDate changed
+                var completedMax = empNotes?.Where(n => string.Equals(n.Status, StatusCompleted, StringComparison.OrdinalIgnoreCase))
+                    .Select(n => n.AppraisalYear)
+                    .DefaultIfEmpty(0)
+                    .Max() ?? 0;
+
+                targetYearNumber = completedCycles > completedMax ? completedCycles : completedMax + 1;
+
+                bool completedThisDate = empNotes != null && empNotes.Any(n =>
+                    n.MilestoneDate.Date == targetMilestoneDate &&
+                    string.Equals(n.Status, StatusCompleted, StringComparison.OrdinalIgnoreCase));
+
+                isDue = !completedThisDate;
+            }
+
+            if (!isDue)
+            {
+                if (empNotes != null)
+                {
+                    foreach (var stale in empNotes.Where(n => string.Equals(n.Status, StatusDue, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        _unitOfWork.AppraisalNotifications.Delete(stale);
                         dirty = true;
                     }
                 }
-            }
-
-            if (completedYears < 1)
-            {
                 continue;
             }
 
-            bool alreadyExistsForCurrentCycle = empNotes != null && empNotes.Any(n =>
-                n.AppraisalYear == completedYears &&
-                n.JoiningDateSnapshot.Date == joiningDate);
+            // Check if a "Due" notification already exists for this employee
+            var existingDue = empNotes?.FirstOrDefault(n => string.Equals(n.Status, StatusDue, StringComparison.OrdinalIgnoreCase));
+            var yearOrdinal = FormatOrdinal(targetYearNumber);
+            var yearLabel = targetYearNumber == 1 ? "year" : "years";
+            var title = emp.NextAppraisalDate.HasValue
+                ? $"Appraisal Due ({targetMilestoneDate:dd-MM-yyyy})"
+                : $"{yearOrdinal} Year Appraisal Milestone ({displayDays} Days)";
+            var empMessage = emp.NextAppraisalDate.HasValue
+                ? $"Hello {emp.FirstName}! Your appraisal date ({targetMilestoneDate:dd-MM-yyyy}) has arrived ({displayDays} days since {anchorLabel} on {anchorDate:dd-MM-yyyy}). Please complete your self-appraisal."
+                : $"Congratulations {emp.FirstName}! You have completed {targetYearNumber} {yearLabel} ({displayDays} days) since your {anchorLabel} ({anchorDate:dd-MM-yyyy}). Your automatic appraisal notification has been triggered.";
+            var hrMessage = $"Appraisal Due: {emp.FullName} ({emp.EmployeeCode}, {emp.Department}) reached appraisal date {targetMilestoneDate:dd-MM-yyyy} ({displayDays} days since {anchorLabel} {anchorDate:dd-MM-yyyy}). Please review and conduct their appraisal.";
 
-            if (alreadyExistsForCurrentCycle)
+            if (existingDue != null)
             {
+                if (existingDue.MilestoneDate.Date != targetMilestoneDate || existingDue.JoiningDateSnapshot.Date != anchorDate)
+                {
+                    existingDue.AppraisalYear = targetYearNumber;
+                    existingDue.DaysCompleted = displayDays;
+                    existingDue.JoiningDateSnapshot = anchorDate;
+                    existingDue.MilestoneDate = targetMilestoneDate;
+                    existingDue.Title = title;
+                    existingDue.EmployeeMessage = empMessage;
+                    existingDue.HrMessage = hrMessage;
+                    existingDue.IsReadByEmployee = false;
+                    existingDue.ReadByEmployeeAtUtc = null;
+                    existingDue.IsReadByHr = false;
+                    existingDue.ReadByHrAtUtc = null;
+                    _unitOfWork.AppraisalNotifications.Update(existingDue);
+                    createdCount++;
+                    dirty = true;
+                }
                 continue;
             }
-
-            var milestoneDays = AppraisalCycleDays * completedYears;
-            var milestoneDate = joiningDate.AddDays(milestoneDays);
-            var yearOrdinal = FormatOrdinal(completedYears);
-            var yearLabel = completedYears == 1 ? "year" : "years";
 
             var notification = new AppraisalNotification
             {
                 EmployeeId = emp.Id,
                 HrUserId = emp.HrUserId,
-                AppraisalYear = completedYears,
-                DaysCompleted = milestoneDays,
-                JoiningDateSnapshot = joiningDate,
-                MilestoneDate = milestoneDate,
-                Title = $"{yearOrdinal} Year Appraisal Milestone ({milestoneDays} Days)",
-                EmployeeMessage = $"Congratulations {emp.FirstName}! You have completed {completedYears} {yearLabel} ({milestoneDays} days) in the organization since {joiningDate:dd-MM-yyyy}. Your automatic appraisal notification has been triggered.",
-                HrMessage = $"Appraisal Due: {emp.FullName} ({emp.EmployeeCode}, {emp.Department}) has completed {milestoneDays} days ({completedYears} {yearLabel}) in the organization since {joiningDate:dd-MM-yyyy}. Please review and conduct their appraisal.",
+                AppraisalYear = targetYearNumber,
+                DaysCompleted = displayDays,
+                JoiningDateSnapshot = anchorDate,
+                MilestoneDate = targetMilestoneDate,
+                Title = title,
+                EmployeeMessage = empMessage,
+                HrMessage = hrMessage,
                 IsReadByEmployee = false,
                 IsReadByHr = false,
                 Status = StatusDue,
@@ -146,37 +222,81 @@ public class AppraisalNotificationService : IAppraisalNotificationService
         int withinDays = 30,
         CancellationToken cancellationToken = default)
     {
+        var all = await GetEmployeeAppraisalScheduleForHrAsync(hrUserId, cancellationToken);
+        return all
+            .Where(x => x.DaysRemaining > 0 && x.DaysRemaining <= withinDays)
+            .OrderBy(x => x.DaysRemaining)
+            .ThenBy(x => x.EmployeeName)
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<AppraisalUpcomingDto>> GetEmployeeAppraisalScheduleForHrAsync(
+        int? hrUserId,
+        CancellationToken cancellationToken = default)
+    {
         var today = TimeHelper.NowFrom(_timeProvider).Date;
         var activeEmployees = await _unitOfWork.Employees.GetActiveEmployeesOrderedByNameAsync(hrUserId, cancellationToken);
+        var existingAll = await _unitOfWork.AppraisalNotifications.GetByHrUserAsync(hrUserId, cancellationToken);
+        var existingByEmployee = existingAll
+            .GroupBy(x => x.EmployeeId)
+            .ToDictionary(g => g.Key, g => g.ToList());
 
-        var upcoming = new List<AppraisalUpcomingDto>();
+        var schedule = new List<AppraisalUpcomingDto>();
         foreach (var emp in activeEmployees)
         {
-            var joining = emp.JoiningDate.Date;
-            var daysCompleted = Math.Max(0, (today - joining).Days);
-            var nextYear = (daysCompleted / AppraisalCycleDays) + 1;
-            var nextMilestoneDays = AppraisalCycleDays * nextYear;
-            var daysRemaining = nextMilestoneDays - daysCompleted;
+            var anchor = (emp.LastAppraisalDate ?? emp.JoiningDate).Date;
+            var daysCompleted = Math.Max(0, (today - anchor).Days);
+            existingByEmployee.TryGetValue(emp.Id, out var notes);
+            var completedCount = notes?.Count(n => string.Equals(n.Status, StatusCompleted, StringComparison.OrdinalIgnoreCase)) ?? 0;
 
-            if (daysRemaining > 0 && daysRemaining <= withinDays)
+            DateTime effectiveNextDate;
+            int upcomingYear;
+            if (emp.NextAppraisalDate.HasValue)
             {
-                upcoming.Add(new AppraisalUpcomingDto
-                {
-                    EmployeeId = emp.Id,
-                    EmployeeName = emp.FullName,
-                    EmployeeCode = emp.EmployeeCode,
-                    Department = emp.Department,
-                    Designation = emp.Designation,
-                    JoiningDate = joining,
-                    NextMilestoneDate = joining.AddDays(nextMilestoneDays),
-                    DaysCompleted = daysCompleted,
-                    DaysRemaining = daysRemaining,
-                    UpcomingYear = nextYear
-                });
+                effectiveNextDate = emp.NextAppraisalDate.Value.Date;
+                upcomingYear = completedCount + 1;
             }
+            else
+            {
+                var nextCycle = Math.Max(1, (daysCompleted / AppraisalCycleDays) + 1);
+                // If an earlier cycle is still Due (already passed), highlight that or next milestone
+                var hasDue = notes?.FirstOrDefault(n => string.Equals(n.Status, StatusDue, StringComparison.OrdinalIgnoreCase));
+                if (hasDue != null)
+                {
+                    effectiveNextDate = hasDue.MilestoneDate.Date;
+                    upcomingYear = hasDue.AppraisalYear;
+                }
+                else
+                {
+                    effectiveNextDate = anchor.AddDays(AppraisalCycleDays * nextCycle);
+                    upcomingYear = Math.Max(completedCount + 1, nextCycle);
+                }
+            }
+
+            var daysRemaining = (effectiveNextDate - today).Days;
+            schedule.Add(new AppraisalUpcomingDto
+            {
+                EmployeeId = emp.Id,
+                EmployeeName = emp.FullName,
+                EmployeeCode = emp.EmployeeCode,
+                Department = emp.Department,
+                Designation = emp.Designation,
+                JoiningDate = emp.JoiningDate.Date,
+                LastAppraisalDate = emp.LastAppraisalDate?.Date,
+                NextAppraisalDateOverride = emp.NextAppraisalDate?.Date,
+                NextMilestoneDate = effectiveNextDate,
+                DaysCompleted = daysCompleted,
+                DaysRemaining = Math.Max(0, daysRemaining),
+                UpcomingYear = upcomingYear,
+                IsDueNow = daysRemaining <= 0
+            });
         }
 
-        return upcoming.OrderBy(x => x.DaysRemaining).ThenBy(x => x.EmployeeName).ToList();
+        return schedule
+            .OrderByDescending(x => x.IsDueNow)
+            .ThenBy(x => x.DaysRemaining)
+            .ThenBy(x => x.EmployeeName)
+            .ToList();
     }
 
     public async Task<int> GetUnreadCountForHrAsync(int? hrUserId, CancellationToken cancellationToken = default)
@@ -294,8 +414,16 @@ public class AppraisalNotificationService : IAppraisalNotificationService
             item.IsReadByHr = true;
             item.ReadByHrAtUtc = nowUtc;
         }
-
         _unitOfWork.AppraisalNotifications.Update(item);
+
+        var emp = await _unitOfWork.Employees.GetByIdAsync(item.EmployeeId, cancellationToken);
+        if (emp != null)
+        {
+            emp.LastAppraisalDate = item.MilestoneDate.Date;
+            emp.NextAppraisalDate = null;
+            _unitOfWork.Employees.Update(emp);
+        }
+
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         return ServiceResult.Ok("Appraisal marked as completed.");
