@@ -7,7 +7,65 @@
     int archivedCount = ViewBag.ArchivedCount ?? (Model?.Count(x => !x.IsActive) ?? 0);
     var returnUrl = Context.Request.Path + Context.Request.QueryString;
     bool canEditEmployees = PermissionConstants.HasEditPermission(User, PermissionConstants.Employees);
+
+    var gridFields = new (string Key, string Label, bool DefaultVisible)[]
+    {
+        ("code", "Code", true),
+        ("serial", "Serial No.", true),
+        ("name", "Name", true),
+        ("email", "Email", true),
+        ("phone", "Phone", false),
+        ("department", "Department", true),
+        ("designation", "Designation", true),
+        ("category", "Category", true),
+        ("joining", "Joining Date", true),
+        ("lastAppraisal", "Last Appraisal", true),
+        ("appraisalDate", "Appraisal Date", true),
+        ("status", "Status", true)
+    };
 }
+<style>
+    .emp-cols-menu {
+        width: 340px;
+        border-radius: 12px;
+        overflow: hidden;
+    }
+    .emp-cols-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+        padding: 10px 12px;
+    }
+    .emp-field-option {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 8px;
+        border-radius: 8px;
+        border: 1px solid #eef0f4;
+        background: #fff;
+        cursor: pointer;
+        margin: 0;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+        user-select: none;
+    }
+    .emp-field-option:hover {
+        background-color: #f8f9fa;
+        border-color: #d0d7de;
+    }
+    .emp-field-option .form-check-input {
+        margin: 0;
+        flex-shrink: 0;
+        cursor: pointer;
+    }
+    .emp-field-option span {
+        font-size: 0.8125rem;
+        color: #212529;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+</style>
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
     <div>
         <h2 class="mb-1">Employees</h2>
@@ -20,7 +78,40 @@
             </a>
         </div>
     </div>
-    <div class="d-flex gap-2 flex-wrap">
+    <div class="d-flex gap-2 flex-wrap align-items-center">
+        <div class="dropdown">
+            <button class="btn btn-outline-primary dropdown-toggle"
+                    type="button"
+                    id="empColumnsDropdownBtn"
+                    data-bs-toggle="dropdown"
+                    data-bs-auto-close="outside"
+                    aria-expanded="false">
+                <i class="fa-solid fa-table-columns me-1"></i>Fields (<span id="empColCount">@gridFields.Count(f => f.DefaultVisible)</span>)
+            </button>
+            <div class="dropdown-menu dropdown-menu-end shadow-lg border p-0 emp-cols-menu" aria-labelledby="empColumnsDropdownBtn">
+                <div class="d-flex justify-content-between align-items-center px-3 py-2 bg-light border-bottom gap-2">
+                    <span class="fw-semibold small text-dark text-nowrap">Visible Columns</span>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Column Presets">
+                        <button type="button" class="btn btn-outline-secondary py-0 px-2" style="font-size: 11px;" id="btnEmpColsAll">All</button>
+                        <button type="button" class="btn btn-outline-secondary py-0 px-2" style="font-size: 11px;" id="btnEmpColsCompact">Compact</button>
+                        <button type="button" class="btn btn-outline-secondary py-0 px-2" style="font-size: 11px;" id="btnEmpColsReset">Default</button>
+                    </div>
+                </div>
+                <div class="emp-cols-grid">
+                    @foreach (var f in gridFields)
+                    {
+                        <label class="emp-field-option">
+                            <input type="checkbox"
+                                   class="form-check-input emp-col-toggle"
+                                   value="@f.Key"
+                                   data-default="@(f.DefaultVisible ? "true" : "false")"
+                                   @(f.DefaultVisible ? "checked" : "") />
+                            <span>@f.Label</span>
+                        </label>
+                    }
+                </div>
+            </div>
+        </div>
         <a class="btn btn-outline-warning text-dark" asp-controller="AppraisalNotification" asp-action="Index">
             <i class="fa-solid fa-award me-1"></i>Appraisal Notifications
         </a>
@@ -33,13 +124,29 @@
 </div>
 
 <div class="table-responsive card">
-    <table class="table table-hover align-middle mb-0">
-        <thead><tr><th>Code</th><th>Serial No.</th><th>Name</th><th>Email</th><th>Department</th><th>Designation</th><th>Category</th><th>Joining Date</th><th>Last Appraisal</th><th>Appraisal Date</th><th>Status</th><th>Action</th></tr></thead>
+    <table class="table table-hover align-middle mb-0" id="employeeGridTable">
+        <thead class="text-nowrap">
+            <tr>
+                <th data-col="code">Code</th>
+                <th data-col="serial">Serial No.</th>
+                <th data-col="name">Name</th>
+                <th data-col="email">Email</th>
+                <th data-col="phone" class="d-none">Phone</th>
+                <th data-col="department">Department</th>
+                <th data-col="designation">Designation</th>
+                <th data-col="category">Category</th>
+                <th data-col="joining">Joining Date</th>
+                <th data-col="lastAppraisal">Last Appraisal</th>
+                <th data-col="appraisalDate">Appraisal Date</th>
+                <th data-col="status">Status</th>
+                <th data-col="action">Action</th>
+            </tr>
+        </thead>
         <tbody>
             @if (!(Model?.Any() ?? false))
             {
                 <tr>
-                    <td colspan="12" class="text-center text-muted py-4">
+                    <td id="empEmptyCell" colspan="12" class="text-center text-muted py-4">
                         @(showArchived ? "No archived / inactive employees found." : "No active employees found.")
                     </td>
                 </tr>
@@ -53,14 +160,15 @@
                     var nextAppraisal = (x.NextAppraisalDate ?? anchorDate.AddDays(365)).Date;
                     bool isAppraisalDue = x.IsActive && HRAttendanceMVC.Domain.Helpers.TimeHelper.Today >= nextAppraisal;
                     <tr>
-                        <td>@x.EmployeeCode</td>
-                        <td>@(string.IsNullOrWhiteSpace(x.EmployeeSerialNumber) ? "-" : x.EmployeeSerialNumber)</td>
-                        <td>@x.FullName</td>
-                        <td>@x.Email</td>
-                        <td>@x.Department</td>
-                        <td>@x.Designation</td>
-                        <td><span class="badge bg-light text-dark border">@x.EmployeeCategory</span></td>
-                        <td>
+                        <td data-col="code">@x.EmployeeCode</td>
+                        <td data-col="serial">@(string.IsNullOrWhiteSpace(x.EmployeeSerialNumber) ? "-" : x.EmployeeSerialNumber)</td>
+                        <td data-col="name">@x.FullName</td>
+                        <td data-col="email">@x.Email</td>
+                        <td data-col="phone" class="d-none">@(string.IsNullOrWhiteSpace(x.Phone) ? "-" : x.Phone)</td>
+                        <td data-col="department">@x.Department</td>
+                        <td data-col="designation">@x.Designation</td>
+                        <td data-col="category"><span class="badge bg-light text-dark border">@x.EmployeeCategory</span></td>
+                        <td data-col="joining">
                             @x.JoiningDate.ToString("dd-MM-yyyy")
                             @if (x.IsActive && daysSinceAnchor >= 365)
                             {
@@ -71,10 +179,10 @@
                                 </div>
                             }
                         </td>
-                        <td class="text-nowrap">
+                        <td data-col="lastAppraisal" class="text-nowrap">
                             @(x.LastAppraisalDate.HasValue ? x.LastAppraisalDate.Value.ToString("dd-MM-yyyy") : "-")
                         </td>
-                        <td class="text-nowrap">
+                        <td data-col="appraisalDate" class="text-nowrap">
                             <span class="fw-semibold @(isAppraisalDue ? "text-danger" : "text-dark")">@nextAppraisal.ToString("dd-MM-yyyy")</span>
                             @if (isAppraisalDue)
                             {
@@ -110,12 +218,12 @@
                                 </div>
                             }
                         </td>
-                        <td>
+                        <td data-col="status">
                             <span class="badge @(x.IsActive ? "bg-success" : "bg-secondary")">
                                 @(x.IsActive ? "Active" : "Inactive")
                             </span>
                         </td>
-                        <td class="text-nowrap">
+                        <td data-col="action" class="text-nowrap">
                             @if (canEditEmployees)
                             {
                                 <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl">Edit</a>
@@ -146,3 +254,94 @@
         </tbody>
     </table>
 </div>
+
+@section Scripts {
+<script>
+    (function () {
+        const storageKey = 'hr_emp_grid_cols_v1';
+        const checkboxes = Array.from(document.querySelectorAll('.emp-col-toggle'));
+        const countEl = document.getElementById('empColCount');
+        const emptyCell = document.getElementById('empEmptyCell');
+        const table = document.getElementById('employeeGridTable');
+        const compactKeys = new Set(['code', 'name', 'department', 'designation', 'joining', 'appraisalDate', 'status']);
+
+        function applyVisibility(visibleSet, save) {
+            let selectedCount = 0;
+            checkboxes.forEach(cb => {
+                const key = cb.value;
+                const show = visibleSet.has(key);
+                cb.checked = show;
+                if (show) selectedCount++;
+                if (table) {
+                    table.querySelectorAll('[data-col="' + key + '"]').forEach(cell => {
+                        cell.classList.toggle('d-none', !show);
+                    });
+                }
+            });
+
+            if (countEl) countEl.textContent = String(selectedCount);
+            if (emptyCell) emptyCell.setAttribute('colspan', String(selectedCount + 1));
+
+            if (save) {
+                try {
+                    localStorage.setItem(storageKey, JSON.stringify(Array.from(visibleSet)));
+                } catch { }
+            }
+        }
+
+        function loadInitialSet() {
+            try {
+                const raw = localStorage.getItem(storageKey);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        return new Set(parsed);
+                    }
+                }
+            } catch { }
+            return new Set(checkboxes.filter(cb => cb.dataset.default === 'true').map(cb => cb.value));
+        }
+
+        let currentSet = loadInitialSet();
+        applyVisibility(currentSet, false);
+
+        checkboxes.forEach(cb => {
+            cb.addEventListener('change', function () {
+                if (this.checked) {
+                    currentSet.add(this.value);
+                } else {
+                    if (currentSet.size <= 1) {
+                        this.checked = true;
+                        return;
+                    }
+                    currentSet.delete(this.value);
+                }
+                applyVisibility(currentSet, true);
+            });
+        });
+
+        const btnAll = document.getElementById('btnEmpColsAll');
+        const btnCompact = document.getElementById('btnEmpColsCompact');
+        const btnReset = document.getElementById('btnEmpColsReset');
+
+        if (btnAll) {
+            btnAll.addEventListener('click', function () {
+                currentSet = new Set(checkboxes.map(cb => cb.value));
+                applyVisibility(currentSet, true);
+            });
+        }
+        if (btnCompact) {
+            btnCompact.addEventListener('click', function () {
+                currentSet = new Set(compactKeys);
+                applyVisibility(currentSet, true);
+            });
+        }
+        if (btnReset) {
+            btnReset.addEventListener('click', function () {
+                currentSet = new Set(checkboxes.filter(cb => cb.dataset.default === 'true').map(cb => cb.value));
+                applyVisibility(currentSet, true);
+            });
+        }
+    })();
+</script>
+}
