@@ -5,6 +5,8 @@
     var leaveTypes = ViewBag.LeaveTypes as IEnumerable<LeaveType> ?? Enumerable.Empty<LeaveType>();
     var approvedLeaveDays = ViewBag.ApprovedLeaveDays as Dictionary<int, Dictionary<int, int>>
         ?? new Dictionary<int, Dictionary<int, int>>();
+    var leaveBalanceDetails = ViewBag.LeaveBalanceDetails as Dictionary<int, Dictionary<int, object>>
+        ?? new Dictionary<int, Dictionary<int, object>>();
     Dictionary<int, int>? selectedEmployeeApproved = null;
     if (Model != null && Model.EmployeeId > 0)
     {
@@ -46,6 +48,25 @@
         <div class="col-md-6 mb-3"><label asp-for="FromDate"></label><input asp-for="FromDate" type="date" class="form-control" /></div>
         <div class="col-md-6 mb-3"><label asp-for="ToDate"></label><input asp-for="ToDate" type="date" class="form-control" /></div>
     </div>
+
+    <!-- Live Leave Balance Impact Card -->
+    <div id="liveLeaveBalanceCard" class="rounded-3 p-3 mb-3 border bg-light d-none">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <div class="small text-muted fw-semibold" id="balCardPolicyLabel">Selected Policy Balance</div>
+                <div class="d-flex flex-wrap gap-3 mt-1 small">
+                    <span>Accrued / Entitled: <strong id="balCardAccrued">0</strong></span>
+                    <span>Taken: <strong id="balCardUsed" class="text-danger">0</strong></span>
+                    <span>Available Now: <strong id="balCardAvailable" class="text-success">0</strong></span>
+                </div>
+            </div>
+            <div class="text-md-end">
+                <div class="small text-muted">Requested: <strong id="balCardRequested">1 day(s)</strong></div>
+                <div class="small fw-bold" id="balCardProjected">After Approval: --</div>
+            </div>
+        </div>
+    </div>
+
     <div class="mb-3"><label asp-for="Reason"></label><textarea asp-for="Reason" rows="3" class="form-control leave-reason-textarea"></textarea><span asp-validation-for="Reason" class="text-danger"></span></div>
     <div class="d-flex flex-wrap gap-2">
         <button type="submit" class="btn btn-warning">Submit Leave</button>
@@ -57,16 +78,84 @@
 <script>
     (function () {
         const approvedMap = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(approvedLeaveDays));
+        const balanceDetailsMap = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(leaveBalanceDetails));
         const empSelect = document.getElementById('EmployeeId');
         const leaveTypeSelect = document.getElementById('LeaveTypeId');
+        const fromInput = document.getElementById('FromDate');
+        const toInput = document.getElementById('ToDate');
         const categoryHint = document.getElementById('leavePolicyCategoryHint');
+        const balCard = document.getElementById('liveLeaveBalanceCard');
         if (!empSelect || !leaveTypeSelect) return;
+
+        function getRequestedDays() {
+            if (!fromInput || !toInput || !fromInput.value || !toInput.value) return 0;
+            const f = new Date(fromInput.value + 'T00:00:00');
+            const t = new Date(toInput.value + 'T00:00:00');
+            if (t < f) return 0;
+            return Math.round((t - f) / (1000 * 60 * 60 * 24)) + 1;
+        }
+
+        function updateLiveBalanceCard() {
+            if (!balCard) return;
+            const empId = empSelect.value;
+            const ltId = leaveTypeSelect.value;
+            if (!empId || !ltId) {
+                balCard.classList.add('d-none');
+                return;
+            }
+            const opt = leaveTypeSelect.options[leaveTypeSelect.selectedIndex];
+            const name = opt ? (opt.getAttribute('data-name') || 'Leave') : 'Leave';
+            const total = parseFloat(opt ? (opt.getAttribute('data-total') || '0') : '0');
+            const empBal = balanceDetailsMap[empId] && balanceDetailsMap[empId][ltId];
+            const empApproved = approvedMap[empId] || {};
+
+            const requested = getRequestedDays();
+            document.getElementById('balCardPolicyLabel').textContent = `${name} — Live Balance Impact`;
+            document.getElementById('balCardRequested').textContent = `${requested} day(s)`;
+
+            let available = 0;
+            let accrued = total;
+            let used = parseFloat(empApproved[ltId] || '0');
+            let isUnlimited = total <= 0;
+
+            if (empBal) {
+                isUnlimited = !!empBal.isUnlimited;
+                accrued = empBal.autoAccrual && empBal.monthlyRate > 0
+                    ? (empBal.accrued + empBal.carriedForward + empBal.manual)
+                    : empBal.annual;
+                used = empBal.used;
+                available = empBal.available;
+            } else {
+                available = isUnlimited ? 0 : Math.max(0, total - used);
+            }
+
+            document.getElementById('balCardAccrued').textContent = isUnlimited ? 'Unlimited' : `${Number(accrued).toFixed(2)} d`;
+            document.getElementById('balCardUsed').textContent = `${Number(used).toFixed(2)} d`;
+            document.getElementById('balCardAvailable').textContent = isUnlimited ? 'Unlimited' : `${Number(available).toFixed(2)} d`;
+
+            const projEl = document.getElementById('balCardProjected');
+            if (isUnlimited) {
+                projEl.textContent = 'Unlimited policy';
+                projEl.className = 'small fw-bold text-primary';
+            } else {
+                const after = available - requested;
+                if (after < 0) {
+                    projEl.textContent = `Insufficient (${after.toFixed(2)} d shortfall)`;
+                    projEl.className = 'small fw-bold text-danger';
+                } else {
+                    projEl.textContent = `After Approval: ${after.toFixed(2)} d remaining`;
+                    projEl.className = 'small fw-bold text-success';
+                }
+            }
+            balCard.classList.remove('d-none');
+        }
 
         function updateLeaveTypeBalances() {
             const empId = empSelect.value;
             const selectedEmpOpt = empSelect.options[empSelect.selectedIndex];
             const empCategory = empId && selectedEmpOpt ? (selectedEmpOpt.getAttribute('data-category') || '') : '';
             const empApproved = empId ? (approvedMap[empId] || {}) : null;
+            const empDetails = empId ? (balanceDetailsMap[empId] || {}) : null;
             let visibleCount = 0;
 
             Array.from(leaveTypeSelect.options).forEach(function (opt) {
@@ -93,23 +182,32 @@
                     visibleCount++;
                 }
 
-                const taken = parseInt((empApproved && empApproved[opt.value]) || '0', 10);
-                const remaining = Math.max(0, total - taken);
-                opt.text = `${name} (Remaining: ${remaining} / ${total} days | Taken: ${taken})`;
+                const detail = empDetails && empDetails[opt.value];
+                if (detail && detail.autoAccrual && detail.monthlyRate > 0) {
+                    opt.text = `${name} (Available: ${Number(detail.available).toFixed(2)} d | Accrued: ${Number(detail.accrued + detail.carriedForward + detail.manual).toFixed(2)} | Taken: ${Number(detail.used).toFixed(2)})`;
+                } else {
+                    const taken = parseInt((empApproved && empApproved[opt.value]) || '0', 10);
+                    const remaining = Math.max(0, total - taken);
+                    opt.text = `${name} (Remaining: ${remaining} / ${total} days | Taken: ${taken})`;
+                }
             });
 
             if (categoryHint) {
                 if (!empId || !empCategory) {
                     categoryHint.textContent = '';
                 } else if (visibleCount === 0) {
-                    categoryHint.textContent = `No leave policies found for ${empCategory}. Please create one under Leave Policies.`;
+                    categoryHint.textContent = `No active leave policies found for ${empCategory}. Please create one under Leave Policies.`;
                 } else {
-                    categoryHint.textContent = `Showing leave policies for ${empCategory}.`;
+                    categoryHint.textContent = `Showing active leave policies for ${empCategory}.`;
                 }
             }
+            updateLiveBalanceCard();
         }
 
         empSelect.addEventListener('change', updateLeaveTypeBalances);
+        leaveTypeSelect.addEventListener('change', updateLiveBalanceCard);
+        if (fromInput) fromInput.addEventListener('change', updateLiveBalanceCard);
+        if (toInput) toInput.addEventListener('change', updateLiveBalanceCard);
         updateLeaveTypeBalances();
     })();
 </script>

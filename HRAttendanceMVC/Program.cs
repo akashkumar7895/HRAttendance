@@ -10,6 +10,7 @@ using HRAttendanceMVC.Infrastructure.Repositories;
 using HRAttendanceMVC.Middleware;
 using HRAttendanceMVC.Services.Appraisal;
 using HRAttendanceMVC.Services.Biometric;
+using HRAttendanceMVC.Services.Leave;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
@@ -181,6 +182,7 @@ builder.Services.AddScoped<IEmployeeRepository, EmployeeRepository>();
 builder.Services.AddScoped<IAttendanceRepository, AttendanceRepository>();
 builder.Services.AddScoped<ILeaveRequestRepository, LeaveRequestRepository>();
 builder.Services.AddScoped<ILeaveTypeRepository, LeaveTypeRepository>();
+builder.Services.AddScoped<ILeaveBalanceRepository, LeaveBalanceRepository>();
 builder.Services.AddScoped<IPayrollRepository, PayrollRepository>();
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IContactRepository, ContactRepository>();
@@ -196,6 +198,7 @@ builder.Services.AddScoped<IEmployeeService, EmployeeService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();
 builder.Services.AddScoped<ILeaveRequestService, LeaveRequestService>();
 builder.Services.AddScoped<ILeaveTypeService, LeaveTypeService>();
+builder.Services.AddScoped<ILeaveBalanceService, LeaveBalanceService>();
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IContactService, ContactService>();
@@ -210,6 +213,7 @@ builder.Services.AddScoped<IPerformanceAppraisalService, PerformanceAppraisalSer
 builder.Services.AddSingleton<BiometricLiveService>();
 builder.Services.AddHostedService<BiometricLanSyncHostedService>();
 builder.Services.AddHostedService<AppraisalNotificationHostedService>();
+builder.Services.AddHostedService<LeaveAccrualHostedService>();
 
 var app = builder.Build();
 

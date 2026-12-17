@@ -3,27 +3,220 @@
 @{
     ViewData["Title"] = "Create Leave Policy";
 }
-<h2>Create Leave Policy</h2>
-<form asp-action="Create" method="post" class="card p-4 mt-3">
-    @Html.AntiForgeryToken()<div asp-validation-summary="ModelOnly" class="text-danger"></div>
-    <div class="mb-3">
-        <label asp-for="EmployeeCategory" class="form-label"></label>
-        <select asp-for="EmployeeCategory" class="form-select">
-            <option value="">-- Select Employee Category --</option>
-            @foreach (var cat in DomainStatusNames.EmployeeCategories)
-            {
-                <option value="@cat">@cat</option>
-            }
-        </select>
-        <span asp-validation-for="EmployeeCategory" class="text-danger"></span>
+
+<div class="mb-2 small text-muted">
+    <span>Leave</span> <span class="mx-1">/</span>
+    <a asp-action="Index" class="text-decoration-none text-muted">Leave Policies</a>
+    <span class="mx-1">/</span>
+    <span class="text-dark fw-semibold">Create Policy</span>
+</div>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h2 class="fw-bold mb-1">Create Leave Policy</h2>
+        <p class="text-muted small mb-0">Define annual entitlement and automatic monthly accrual for an employee type.</p>
     </div>
-    <div class="mb-3"><label asp-for="Name" class="form-label"></label><input asp-for="Name" class="form-control" placeholder="e.g. Casual Leave, Sick Leave, Earned Leave" /><span asp-validation-for="Name" class="text-danger"></span></div>
-    <div class="mb-3"><label asp-for="TotalDays" class="form-label"></label><input asp-for="TotalDays" class="form-control" /><span asp-validation-for="TotalDays" class="text-danger"></span></div>
-    <div class="d-flex flex-wrap gap-2">
-        <button type="submit" class="btn btn-primary">Save</button>
-        <a class="btn btn-secondary" asp-action="Index">Back</a>
+    <a class="btn btn-secondary" asp-action="Index">Back</a>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-8">
+        <form asp-action="Create" method="post" class="leave-ui-card p-4">
+            @Html.AntiForgeryToken()
+            <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label asp-for="EmployeeCategory" class="form-label"></label>
+                    <select asp-for="EmployeeCategory" class="form-select">
+                        <option value="">-- Select Employee Category --</option>
+                        @foreach (var cat in DomainStatusNames.EmployeeCategories)
+                        {
+                            <option value="@cat">@cat</option>
+                        }
+                    </select>
+                    <span asp-validation-for="EmployeeCategory" class="text-danger small"></span>
+                </div>
+
+                <div class="col-md-4">
+                    <label asp-for="Name" class="form-label"></label>
+                    <input asp-for="Name" id="PolicyNameInput" class="form-control" placeholder="e.g. Casual Leave, Sick Leave" />
+                    <span asp-validation-for="Name" class="text-danger small"></span>
+                </div>
+
+                <div class="col-md-2">
+                    <label asp-for="Code" class="form-label">Code <span class="text-muted fw-normal small">(Optional)</span></label>
+                    <input asp-for="Code" id="PolicyCodeInput" class="form-control text-uppercase" placeholder="e.g. CL" maxlength="10" />
+                    <span asp-validation-for="Code" class="text-danger small"></span>
+                </div>
+
+                <div class="col-md-6">
+                    <label asp-for="TotalDays" class="form-label"></label>
+                    <input asp-for="TotalDays" id="TotalDaysInput" type="number" min="0" max="365" class="form-control" />
+                    <div class="form-text">Set 0 for unlimited / custom tracking.</div>
+                    <span asp-validation-for="TotalDays" class="text-danger small"></span>
+                </div>
+
+                <div class="col-md-6">
+                    <label asp-for="MonthlyAccrualDays" class="form-label"></label>
+                    <input asp-for="MonthlyAccrualDays" id="MonthlyAccrualInput" type="number" step="0.25" min="0" max="31" class="form-control" />
+                    <div class="d-flex flex-wrap gap-1 mt-1">
+                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 accrual-preset" data-val="0.50">0.50/mo</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 accrual-preset" data-val="1.00">1.00/mo</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 accrual-preset" data-val="1.50">1.50/mo</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 accrual-preset" data-val="2.00">2.00/mo</button>
+                    </div>
+                    <span asp-validation-for="MonthlyAccrualDays" class="text-danger small"></span>
+                </div>
+
+                <div class="col-md-6">
+                    <label asp-for="AccrualFrequency" class="form-label"></label>
+                    <select asp-for="AccrualFrequency" id="AccrualFreqInput" class="form-select">
+                        <option value="@DomainStatusNames.AccrualFrequencyMonthly">Monthly</option>
+                        <option value="@DomainStatusNames.AccrualFrequencyAnnual">Annual (Full Year)</option>
+                    </select>
+                </div>
+
+                <div class="col-md-6">
+                    <label asp-for="AccrualStart" class="form-label"></label>
+                    <select asp-for="AccrualStart" class="form-select">
+                        <option value="@DomainStatusNames.AccrualStartFromJoiningDate">From Joining Date</option>
+                        <option value="@DomainStatusNames.AccrualStartCalendarYear">Start of Calendar Year</option>
+                    </select>
+                </div>
+
+                <div class="col-12">
+                    <div class="row g-2 p-3 rounded-3 bg-light border">
+                        <div class="col-sm-6 col-md-3">
+                            <div class="form-check form-switch">
+                                <input asp-for="AutoAccrual" id="AutoAccrualInput" class="form-check-input" />
+                                <label asp-for="AutoAccrual" class="form-check-label small fw-semibold"></label>
+                            </div>
+                        </div>
+                        <div class="col-sm-6 col-md-3">
+                            <div class="form-check form-switch">
+                                <input asp-for="AdjustOnLeaveTaken" class="form-check-input" />
+                                <label asp-for="AdjustOnLeaveTaken" class="form-check-label small fw-semibold"></label>
+                            </div>
+                        </div>
+                        <div class="col-sm-6 col-md-3">
+                            <div class="form-check form-switch">
+                                <input asp-for="CarryForward" class="form-check-input" />
+                                <label asp-for="CarryForward" class="form-check-label small fw-semibold"></label>
+                            </div>
+                        </div>
+                        <div class="col-sm-6 col-md-3">
+                            <div class="form-check form-switch">
+                                <input asp-for="IsActive" class="form-check-input" />
+                                <label asp-for="IsActive" class="form-check-label small fw-semibold"></label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2 mt-4">
+                <button type="submit" class="btn btn-purple px-4">Save Policy</button>
+                <a class="btn btn-secondary" asp-action="Index">Cancel</a>
+            </div>
+        </form>
     </div>
-</form>
+
+    <div class="col-lg-4">
+        <div class="how-it-works-banner p-4">
+            <h6 class="fw-bold mb-2"><i class="fa-solid fa-wand-magic-sparkles text-purple me-1"></i> Live Accrual Preview</h6>
+            <p class="text-muted small mb-3">Preview how leaves accumulate each month for an employee under this policy.</p>
+            <div class="bg-white rounded-3 p-3 border mb-3">
+                <div class="small text-muted">Estimated Monthly Credit</div>
+                <div class="fs-4 fw-bold text-purple" id="previewMonthlyRate">0.00 Days / month</div>
+                <div class="small text-muted mt-1" id="previewAnnualText">Up to 0 days/year</div>
+            </div>
+            <div class="small text-muted" id="previewMilestones">
+                <div><strong>Month 1:</strong> <span id="m1">0.00</span> days</div>
+                <div><strong>Month 3:</strong> <span id="m3">0.00</span> days</div>
+                <div><strong>Month 6:</strong> <span id="m6">0.00</span> days</div>
+                <div><strong>Month 12:</strong> <span id="m12">0.00</span> days</div>
+            </div>
+        </div>
+    </div>
+</div>
+
 @section Scripts {
-<partial name="_ValidationScriptsPartial" />
- }
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        (function () {
+            const nameInput = document.getElementById('PolicyNameInput');
+            const codeInput = document.getElementById('PolicyCodeInput');
+            const totalInput = document.getElementById('TotalDaysInput');
+            const monthlyInput = document.getElementById('MonthlyAccrualInput');
+            const autoSwitch = document.getElementById('AutoAccrualInput');
+            let userEditedMonthly = false;
+            let userEditedCode = false;
+
+            if (codeInput) {
+                codeInput.addEventListener('input', () => { userEditedCode = codeInput.value.trim().length > 0; });
+            }
+            if (nameInput && codeInput) {
+                nameInput.addEventListener('input', function () {
+                    if (userEditedCode) return;
+                    const words = this.value.trim().split(/\s+/).filter(Boolean);
+                    if (words.length >= 2) {
+                        codeInput.value = words.slice(0, 3).map(w => w[0].toUpperCase()).join('');
+                    } else if (words.length === 1) {
+                        codeInput.value = words[0].substring(0, 2).toUpperCase();
+                    } else {
+                        codeInput.value = '';
+                    }
+                });
+            }
+
+            function updatePreview() {
+                const total = parseFloat(totalInput?.value || '0') || 0;
+                const monthly = parseFloat(monthlyInput?.value || '0') || 0;
+                const isAuto = autoSwitch ? autoSwitch.checked : true;
+
+                const rateEl = document.getElementById('previewMonthlyRate');
+                const annualEl = document.getElementById('previewAnnualText');
+                if (rateEl) rateEl.textContent = isAuto && monthly > 0 ? `+${monthly.toFixed(2)} Days / month` : `Fixed ${total} Days`;
+                if (annualEl) annualEl.textContent = total > 0 ? `Annual Entitlement Cap: ${total} days/year` : 'No annual cap (unlimited accrual)';
+
+                const calc = (months) => {
+                    if (!isAuto || monthly <= 0) return total;
+                    const raw = months * monthly;
+                    return total > 0 ? Math.min(total, raw) : raw;
+                };
+                document.getElementById('m1').textContent = calc(1).toFixed(2);
+                document.getElementById('m3').textContent = calc(3).toFixed(2);
+                document.getElementById('m6').textContent = calc(6).toFixed(2);
+                document.getElementById('m12').textContent = calc(12).toFixed(2);
+            }
+
+            if (totalInput && monthlyInput) {
+                totalInput.addEventListener('input', function () {
+                    if (!userEditedMonthly) {
+                        const total = parseFloat(this.value || '0') || 0;
+                        monthlyInput.value = total > 0 ? (Math.round((total / 12) * 100) / 100).toFixed(2) : '0.00';
+                    }
+                    updatePreview();
+                });
+                monthlyInput.addEventListener('input', function () {
+                    userEditedMonthly = true;
+                    updatePreview();
+                });
+            }
+
+            if (autoSwitch) autoSwitch.addEventListener('change', updatePreview);
+
+            document.querySelectorAll('.accrual-preset').forEach(btn => {
+                btn.addEventListener('click', function () {
+                    if (!monthlyInput) return;
+                    userEditedMonthly = true;
+                    monthlyInput.value = this.dataset.val;
+                    updatePreview();
+                });
+            });
+
+            updatePreview();
+        })();
+    </script>
+}

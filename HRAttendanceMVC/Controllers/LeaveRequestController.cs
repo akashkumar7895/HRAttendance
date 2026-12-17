@@ -20,20 +20,23 @@ public class LeaveRequestController : Controller
     private readonly IEmployeeService _employeeService;
     private readonly ILeaveTypeService _leaveTypeService;
     private readonly IAuditLogService _auditLogService;
-    private readonly AppDbContext _db;              
+    private readonly AppDbContext _db;
+    private readonly ILeaveBalanceService? _leaveBalanceService;
 
     public LeaveRequestController(
         ILeaveRequestService leaveRequestService,
         IEmployeeService employeeService,
         ILeaveTypeService leaveTypeService,
         IAuditLogService auditLogService,
-        AppDbContext db)                            
+        AppDbContext db,
+        ILeaveBalanceService? leaveBalanceService = null)
     {
         _leaveRequestService = leaveRequestService;
         _employeeService = employeeService;
         _leaveTypeService = leaveTypeService;
         _auditLogService = auditLogService;
-        _db = db;                                   
+        _db = db;
+        _leaveBalanceService = leaveBalanceService;
     }
 
     // ---------- helpers ----------
@@ -377,19 +380,48 @@ public class LeaveRequestController : Controller
             employees = myEmp != null ? new List<Employee> { myEmp } : new List<Employee>();
             leaveTypes = myEmp != null
                 ? (await _leaveTypeService.GetAllLeaveTypesAsync(myEmp.HrUserId))
-                    .Where(t => string.Equals(t.EmployeeCategory, myEmp.EmployeeCategory, StringComparison.OrdinalIgnoreCase))
+                    .Where(t => t.IsActive && string.Equals(t.EmployeeCategory, myEmp.EmployeeCategory, StringComparison.OrdinalIgnoreCase))
                     .ToList()
                 : new List<LeaveType>();
         }
         else
         {
             employees = (await _employeeService.GetActiveEmployeesAsync(EffectiveHrScopeId)).ToList();
-            leaveTypes = await _leaveTypeService.GetAllLeaveTypesAsync(EffectiveHrScopeId);
+            leaveTypes = (await _leaveTypeService.GetAllLeaveTypesAsync(EffectiveHrScopeId))
+                .Where(t => t.IsActive)
+                .ToList();
         }
 
         ViewBag.Employees = employees;
         ViewBag.LeaveTypes = leaveTypes;
         ViewBag.ApprovedLeaveDays = await BuildApprovedLeaveDaysMapAsync(employees);
+
+        var balMap = new Dictionary<int, Dictionary<int, object>>();
+        if (_leaveBalanceService != null)
+        {
+            foreach (var emp in employees)
+            {
+                var summary = await _leaveBalanceService.GetEmployeeLeaveSummaryAsync(emp.Id);
+                if (summary != null)
+                {
+                    balMap[emp.Id] = summary.Balances.ToDictionary(
+                        b => b.LeaveTypeId,
+                        b => (object)new
+                        {
+                            accrued = b.AccruedDays,
+                            carriedForward = b.CarriedForwardDays,
+                            manual = b.ManualAdjustmentDays,
+                            used = b.UsedDays,
+                            available = b.AvailableDays,
+                            annual = b.AnnualEntitlementDays,
+                            monthlyRate = b.MonthlyAccrualRate,
+                            autoAccrual = b.AutoAccrual,
+                            isUnlimited = b.IsUnlimited
+                        });
+                }
+            }
+        }
+        ViewBag.LeaveBalanceDetails = balMap;
     }
 
     private async Task<Dictionary<int, Dictionary<int, int>>> BuildApprovedLeaveDaysMapAsync(IEnumerable<Employee> employees)

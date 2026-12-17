@@ -42,6 +42,94 @@ label { font-weight: 600; margin-bottom: 5px; }
     color: #ffffff !important;
 }
 
+.text-purple {
+    color: #9602cb !important;
+}
+
+.active-nav-pill {
+    color: #9602cb !important;
+    background-color: rgba(150, 2, 203, 0.12);
+    border-radius: 8px;
+    font-weight: 600 !important;
+}
+
+.badge-probational {
+    background-color: #f3e8ff;
+    color: #7e22ce;
+    border: 1px solid #d8b4fe;
+}
+
+.leave-ui-card {
+    border: 1px solid #eceaf4;
+    border-radius: 16px;
+    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+    background: #ffffff;
+}
+
+.leave-tab-bar {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 5px;
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+}
+
+.leave-tab-pill {
+    border-radius: 8px;
+    padding: 7px 14px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: #4b5563;
+    text-decoration: none;
+    transition: all 0.15s ease;
+    border: 1px solid transparent;
+}
+
+.leave-tab-pill:hover {
+    background: #f5f3ff;
+    color: #7e22ce;
+}
+
+.leave-tab-pill.active {
+    background: #7c3aed;
+    color: #ffffff;
+    box-shadow: 0 2px 8px rgba(124, 58, 237, 0.28);
+}
+
+.leave-code-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    height: 28px;
+    padding: 0 8px;
+    border-radius: 8px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+}
+
+.how-it-works-banner {
+    background: linear-gradient(135deg, #f5f3ff 0%, #faf5ff 100%);
+    border: 1px solid #ede9fe;
+    border-radius: 16px;
+}
+
+.how-step-icon {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    border-radius: 12px;
+    background: #ffffff;
+    color: #7c3aed;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 8px rgba(124, 58, 237, 0.1);
+}
+
 .btn-outline-purple {
     color: #9602cb;
     border-color: #9602cb;

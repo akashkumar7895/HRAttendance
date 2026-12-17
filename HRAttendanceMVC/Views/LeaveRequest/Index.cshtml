@@ -7,13 +7,19 @@
     var selectedStatus = ViewBag.SelectedStatus as string ?? "All";
     var returnUrl = Context.Request.Path + Context.Request.QueryString;
 }
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <h2>Leave Requests</h2>
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
     <div>
+        <div class="small text-muted mb-1">Leave / Leave Requests</div>
+        <h2 class="fw-bold mb-0">Leave Requests</h2>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-purple fw-semibold" asp-controller="LeaveBalance" asp-action="Index">
+            <i class="fa-solid fa-scale-balanced me-1"></i> @(isHr ? "Leave Balances" : "My Balances")
+        </a>
         <a class="btn btn-secondary" asp-controller="Dashboard" asp-action="Index">Back</a>
         @if (canEditLeaveRequests)
         {
-            <a class="btn btn-primary" asp-action="Create">+ Create Leave</a>
+            <a class="btn btn-purple" asp-action="Create">+ Create Leave</a>
         }
     </div>
 </div>

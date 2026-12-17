@@ -1,4 +1,5 @@
 @model IEnumerable<LeaveType>
+@using HRAttendanceMVC.Domain.Entities
 @using HRAttendanceMVC.Domain.Enums
 @using HRAttendanceMVC.Domain.Helpers
 @{
@@ -7,95 +8,386 @@
     var selectedCategory = ViewBag.SelectedCategory as string ?? "All";
     var categoryCounts = ViewBag.CategoryCounts as Dictionary<string, int>
         ?? DomainStatusNames.EmployeeCategories.ToDictionary(c => c, c => Model.Count(x => string.Equals(x.EmployeeCategory, c, StringComparison.OrdinalIgnoreCase)));
+    var empCounts = ViewBag.CategoryEmployeeCounts as Dictionary<string, int>
+        ?? DomainStatusNames.EmployeeCategories.ToDictionary(c => c, _ => 0);
+    var categorySettings = ViewBag.CategorySettings as Dictionary<string, LeaveCategoryPolicySetting>
+        ?? new Dictionary<string, LeaveCategoryPolicySetting>();
     int totalPolicyCount = ViewBag.TotalPolicyCount is int tc ? tc : Model.Count();
     var categoriesToDisplay = string.Equals(selectedCategory, "All", StringComparison.OrdinalIgnoreCase)
         ? DomainStatusNames.EmployeeCategories
         : new[] { selectedCategory };
+
+    var settingsCategory = string.Equals(selectedCategory, "All", StringComparison.OrdinalIgnoreCase)
+        ? DomainStatusNames.EmployeeCategoryProbational
+        : selectedCategory;
+
+    categorySettings.TryGetValue(settingsCategory, out var activeSetting);
+    activeSetting ??= new LeaveCategoryPolicySetting { EmployeeCategory = settingsCategory };
 }
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+
+<div class="mb-2 small text-muted">
+    <span>Leave</span> <span class="mx-1">/</span> <span class="text-dark fw-semibold">Leave Policies</span>
+</div>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
     <div>
-        <h2 class="mb-1">Leave Policies</h2>
-        <p class="text-muted small mb-0">Create and manage separate leave policies for each employee category.</p>
+        <h2 class="fw-bold mb-1">Leave Policies</h2>
+        <p class="text-muted small mb-0">Manage leave allocation, monthly accrual, and category rules for each employee type.</p>
     </div>
-    <div class="d-flex gap-2">
-        <a class="btn btn-secondary" asp-controller="Dashboard" asp-action="Index">Back</a>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-purple fw-semibold" asp-controller="LeaveBalance" asp-action="Index">
+            <i class="fa-solid fa-scale-balanced me-1"></i> Leave Balances
+        </a>
         @if (canEditLeaveTypes)
         {
-            <a class="btn btn-primary" asp-action="Create" asp-route-category="@(selectedCategory != "All" ? selectedCategory : null)">+ Create Leave Policy</a>
+            <a class="btn btn-purple" asp-action="Create" asp-route-category="@(selectedCategory != "All" ? selectedCategory : null)">
+                <i class="fa-solid fa-plus me-1"></i> Create Policy
+            </a>
         }
     </div>
 </div>
 
-<div class="d-flex flex-wrap gap-2 mb-4" role="group" aria-label="Employee Category Filter">
-    <a class="btn btn-sm @(selectedCategory == "All" ? "btn-primary" : "btn-outline-primary")" asp-action="Index">
-        All Categories (@totalPolicyCount)
-    </a>
-    @foreach (var cat in DomainStatusNames.EmployeeCategories)
-    {
-        var count = categoryCounts.TryGetValue(cat, out var c) ? c : 0;
-        var isActive = string.Equals(selectedCategory, cat, StringComparison.OrdinalIgnoreCase);
-        <a class="btn btn-sm @(isActive ? "btn-primary" : "btn-outline-primary")" asp-action="Index" asp-route-category="@cat">
-            @cat (@count)
+<!-- Category Pill Tabs -->
+<div class="mb-4">
+    <div class="leave-tab-bar" role="group" aria-label="Employee Category Filter">
+        <a class="leave-tab-pill @(selectedCategory == "All" ? "active" : "")" asp-action="Index">
+            All Categories <span class="badge rounded-pill ms-1 @(selectedCategory == "All" ? "bg-white text-dark" : "bg-light text-secondary border")">@totalPolicyCount</span>
         </a>
-    }
+        @foreach (var cat in DomainStatusNames.EmployeeCategories)
+        {
+            var count = categoryCounts.TryGetValue(cat, out var c) ? c : 0;
+            var isActive = string.Equals(selectedCategory, cat, StringComparison.OrdinalIgnoreCase);
+            var shortLabel = DomainStatusNames.GetShortCategoryLabel(cat);
+            <a class="leave-tab-pill @(isActive ? "active" : "")" asp-action="Index" asp-route-category="@cat">
+                @shortLabel <span class="badge rounded-pill ms-1 @(isActive ? "bg-white text-dark" : "bg-light text-secondary border")">@count</span>
+            </a>
+        }
+    </div>
 </div>
 
-@foreach (var cat in categoriesToDisplay)
-{
-    var items = Model.Where(x => string.Equals(x.EmployeeCategory, cat, StringComparison.OrdinalIgnoreCase)).ToList();
-    var badgeClass = cat switch
-    {
-        DomainStatusNames.EmployeeCategoryPermanent => "bg-success",
-        DomainStatusNames.EmployeeCategoryContractual => "bg-warning text-dark",
-        DomainStatusNames.EmployeeCategoryUnderTraining => "bg-info text-dark",
-        _ => "bg-secondary"
-    };
-    <div class="card mb-4">
-        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <div class="d-flex align-items-center gap-2">
-                <h5 class="mb-0">@cat</h5>
-                <span class="badge @badgeClass">@items.Count @(items.Count == 1 ? "Policy" : "Policies")</span>
-            </div>
-            @if (canEditLeaveTypes)
+<div class="row g-4 align-items-start">
+    <!-- Left Column: Category Policy Cards + How It Works -->
+    <div class="col-lg-8">
+        @foreach (var cat in categoriesToDisplay)
+        {
+            var items = Model.Where(x => string.Equals(x.EmployeeCategory, cat, StringComparison.OrdinalIgnoreCase)).ToList();
+            var empCount = empCounts.TryGetValue(cat, out var ec) ? ec : 0;
+            var badgeClass = cat switch
             {
-                <a class="btn btn-sm btn-outline-primary" asp-action="Create" asp-route-category="@cat">+ Add Policy</a>
-            }
-        </div>
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-                <thead><tr><th>Leave Policy Name</th><th>Total Days</th><th>Action</th></tr></thead>
-                <tbody>
-                    @if (items.Count == 0)
+                DomainStatusNames.EmployeeCategoryPermanent => "bg-success-subtle text-success border border-success-subtle",
+                DomainStatusNames.EmployeeCategoryProbational => "badge-probational",
+                DomainStatusNames.EmployeeCategoryContractual => "bg-warning-subtle text-warning-emphasis border border-warning-subtle",
+                DomainStatusNames.EmployeeCategoryUnderTraining => "bg-info-subtle text-info-emphasis border border-info-subtle",
+                _ => "bg-secondary-subtle text-secondary"
+            };
+            var iconBg = cat switch
+            {
+                DomainStatusNames.EmployeeCategoryPermanent => "#ecfdf5; color:#059669;",
+                DomainStatusNames.EmployeeCategoryProbational => "#f3e8ff; color:#7c3aed;",
+                DomainStatusNames.EmployeeCategoryContractual => "#fffbeb; color:#d97706;",
+                DomainStatusNames.EmployeeCategoryUnderTraining => "#ecfeff; color:#0891b2;",
+                _ => "#f3f4f6; color:#4b5563;"
+            };
+            var catDesc = cat switch
+            {
+                DomainStatusNames.EmployeeCategoryPermanent => "Leave configuration for permanent full-time employees.",
+                DomainStatusNames.EmployeeCategoryProbational => "Leave configuration for employees in probation period.",
+                DomainStatusNames.EmployeeCategoryContractual => "Leave configuration for fixed-term contractual staff.",
+                DomainStatusNames.EmployeeCategoryUnderTraining => "Leave configuration for trainees and interns.",
+                _ => "Leave configuration for this employee category."
+            };
+            <div class="leave-ui-card mb-4 overflow-hidden">
+                <div class="p-4 border-bottom bg-white d-flex flex-wrap justify-content-between align-items-center gap-3">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="rounded-3 d-flex align-items-center justify-content-center" style="width: 46px; height: 46px; background: @iconBg">
+                            <i class="fa-solid fa-users fs-5"></i>
+                        </div>
+                        <div>
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                <h5 class="fw-bold mb-0">@cat</h5>
+                                <span class="badge rounded-pill @badgeClass">@items.Count @(items.Count == 1 ? "Policy" : "Policies")</span>
+                                <span class="badge rounded-pill bg-light text-muted border">@empCount Active @(empCount == 1 ? "Employee" : "Employees")</span>
+                            </div>
+                            <p class="text-muted small mb-0 mt-1">@catDesc</p>
+                        </div>
+                    </div>
+                    @if (canEditLeaveTypes)
                     {
-                        <tr>
-                            <td colspan="3" class="text-center text-muted py-3">
-                                No leave policies configured for @cat yet.
-                            </td>
-                        </tr>
+                        <a class="btn btn-sm btn-outline-purple fw-semibold" asp-action="Create" asp-route-category="@cat">
+                            <i class="fa-solid fa-plus me-1"></i> Add Policy
+                        </a>
                     }
-                    else
-                    {
-                        @foreach (var x in items)
-                        {
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light small text-uppercase text-muted">
                             <tr>
-                                <td>@x.Name</td>
-                                <td>@x.TotalDays</td>
-                                <td>
-                                    @if (canEditLeaveTypes)
-                                    {
-                                        <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">Edit</a>
-                                        <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('@(User.IsInRole("SuperAdmin") || User.IsInRole("Admin") ? "Delete this leave type and any linked leave requests?" : "Delete this leave type?")');">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button></form>
-                                    }
-                                    else
-                                    {
-                                        <span class="badge bg-light text-secondary border">Read Only</span>
-                                    }
-                                </td>
+                                <th class="ps-4">Leave Type</th>
+                                <th>Annual Entitlement</th>
+                                <th>Monthly Accrual</th>
+                                <th>Carry Forward</th>
+                                <th>Status</th>
+                                <th class="text-end pe-4">Action</th>
                             </tr>
-                        }
-                    }
-                </tbody>
-            </table>
+                        </thead>
+                        <tbody>
+                            @if (items.Count == 0)
+                            {
+                                <tr>
+                                    <td colspan="6" class="text-center text-muted py-4">
+                                        <i class="fa-regular fa-folder-open fs-4 d-block mb-2 opacity-50"></i>
+                                        No leave policies configured for <strong>@cat</strong> yet.
+                                    </td>
+                                </tr>
+                            }
+                            else
+                            {
+                                @foreach (var x in items)
+                                {
+                                    var codeColor = x.EffectiveCode switch
+                                    {
+                                        "CL" => "background:#e0f2fe; color:#0369a1;",
+                                        "SL" => "background:#ffe4e6; color:#be123c;",
+                                        "EL" or "PL" => "background:#f3e8ff; color:#7e22ce;",
+                                        _ => "background:#eef2ff; color:#4338ca;"
+                                    };
+                                    <tr>
+                                        <td class="ps-4">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="leave-code-pill" style="@codeColor">@x.EffectiveCode</span>
+                                                <span class="fw-semibold text-dark">@x.Name</span>
+                                            </div>
+                                        </td>
+                                        <td>
+                                            @if (x.TotalDays > 0)
+                                            {
+                                                <span class="fw-semibold text-dark">@x.TotalDays @(x.TotalDays == 1 ? "Day" : "Days")</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-light text-secondary border">Unlimited / Custom</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            @if (x.AutoAccrual && x.MonthlyAccrualDays > 0)
+                                            {
+                                                <span class="badge rounded-pill bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">
+                                                    +@x.MonthlyAccrualDays.ToString("0.00") Day / mo
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted small">Fixed / Lump Sum</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            @if (x.CarryForward)
+                                            {
+                                                <span class="badge bg-success-subtle text-success border border-success-subtle">Yes</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted small">No</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            @if (canEditLeaveTypes)
+                                            {
+                                                <form asp-action="ToggleStatus" asp-route-id="@x.Id" asp-route-category="@selectedCategory" method="post" class="d-inline">
+                                                    @Html.AntiForgeryToken()
+                                                    <button type="submit" class="btn btn-sm border-0 p-0" title="Click to toggle status">
+                                                        @if (x.IsActive)
+                                                        {
+                                                            <span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle px-3 py-1">Active</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="badge rounded-pill bg-secondary-subtle text-secondary border px-3 py-1">Inactive</span>
+                                                        }
+                                                    </button>
+                                                </form>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge rounded-pill @(x.IsActive ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary")">
+                                                    @(x.IsActive ? "Active" : "Inactive")
+                                                </span>
+                                            }
+                                        </td>
+                                        <td class="text-end pe-4 text-nowrap">
+                                            @if (canEditLeaveTypes)
+                                            {
+                                                <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id">
+                                                    <i class="fa-regular fa-pen-to-square me-1"></i>Edit
+                                                </a>
+                                                <form asp-action="Delete" asp-route-id="@x.Id" method="post" class="d-inline" onsubmit="return confirm('@(User.IsInRole("SuperAdmin") || User.IsInRole("Admin") ? "Delete this leave policy and any linked leave requests?" : "Delete this leave policy?")');">
+                                                    @Html.AntiForgeryToken()
+                                                    <button class="btn btn-sm btn-outline-danger"><i class="fa-regular fa-trash-can"></i></button>
+                                                </form>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-light text-secondary border">Read Only</span>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+
+        <!-- How It Works? Visual Section -->
+        <div class="how-it-works-banner p-4">
+            <div class="d-flex align-items-center gap-2 mb-3">
+                <i class="fa-solid fa-circle-info text-purple"></i>
+                <h6 class="fw-bold mb-0 text-dark">How It Works?</h6>
+            </div>
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <div class="d-flex align-items-start gap-3">
+                        <div class="how-step-icon">
+                            <i class="fa-regular fa-calendar-plus fs-5"></i>
+                        </div>
+                        <div>
+                            <div class="fw-bold small text-dark">1. Accrual</div>
+                            <p class="text-muted small mb-0">System adds leave monthly as per employee type &amp; policy.</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="d-flex align-items-start gap-3">
+                        <div class="how-step-icon">
+                            <i class="fa-solid fa-arrows-rotate fs-5"></i>
+                        </div>
+                        <div>
+                            <div class="fw-bold small text-dark">2. Adjustment</div>
+                            <p class="text-muted small mb-0">Balance decreases when leave is approved, and restores if reversed.</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="d-flex align-items-start gap-3">
+                        <div class="how-step-icon">
+                            <i class="fa-solid fa-chart-column fs-5"></i>
+                        </div>
+                        <div>
+                            <div class="fw-bold small text-dark">3. Balance</div>
+                            <p class="text-muted small mb-0">Employees &amp; HR can view updated leave balances anytime.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
-}
+
+    <!-- Right Column: Policy Settings Panel -->
+    <div class="col-lg-4">
+        <div class="leave-ui-card p-4 mb-4">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <i class="fa-solid fa-gear text-purple fs-5"></i>
+                <h5 class="fw-bold mb-0">Policy Settings</h5>
+            </div>
+            <p class="text-muted small mb-3">
+                Configure monthly accrual rules for <strong class="text-dark">@settingsCategory</strong>.
+            </p>
+
+            @if (selectedCategory == "All")
+            {
+                <div class="mb-3">
+                    <label class="form-label small text-muted mb-1">Switch Category to Configure</label>
+                    <select class="form-select form-select-sm" onchange="if(this.value) window.location.href='@Url.Action("Index", "LeaveType")?category=' + encodeURIComponent(this.value);">
+                        @foreach (var cat in DomainStatusNames.EmployeeCategories)
+                        {
+                            <option value="@cat" selected="@(string.Equals(cat, settingsCategory, StringComparison.OrdinalIgnoreCase))">@cat</option>
+                        }
+                    </select>
+                </div>
+            }
+
+            <form asp-action="SavePolicySettings" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="employeeCategory" value="@settingsCategory" />
+                <input type="hidden" name="returnCategory" value="@selectedCategory" />
+
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Accrual Frequency</label>
+                        <select name="accrualFrequency" class="form-select form-select-sm" disabled="@(!canEditLeaveTypes)">
+                            <option value="@DomainStatusNames.AccrualFrequencyMonthly" selected="@(activeSetting.AccrualFrequency == DomainStatusNames.AccrualFrequencyMonthly)">Monthly</option>
+                            <option value="@DomainStatusNames.AccrualFrequencyAnnual" selected="@(activeSetting.AccrualFrequency == DomainStatusNames.AccrualFrequencyAnnual)">Annual</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Accrual Start</label>
+                        <select name="accrualStart" class="form-select form-select-sm" disabled="@(!canEditLeaveTypes)">
+                            <option value="@DomainStatusNames.AccrualStartFromJoiningDate" selected="@(activeSetting.AccrualStart == DomainStatusNames.AccrualStartFromJoiningDate)">From Joining Date</option>
+                            <option value="@DomainStatusNames.AccrualStartCalendarYear" selected="@(activeSetting.AccrualStart == DomainStatusNames.AccrualStartCalendarYear)">Start of Year</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="border-top pt-3 d-flex flex-column gap-3">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <div>
+                            <div class="fw-semibold small text-dark">Auto Accrual</div>
+                            <div class="text-muted" style="font-size: 0.76rem;">Automatically add leave every month.</div>
+                        </div>
+                        <div class="form-check form-switch m-0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="swAutoAccrual" name="autoAccrual" value="true" checked="@activeSetting.AutoAccrual" disabled="@(!canEditLeaveTypes)" />
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <div>
+                            <div class="fw-semibold small text-dark">Adjust on Leave Taken</div>
+                            <div class="text-muted" style="font-size: 0.76rem;">Decrease balance when leave is approved.</div>
+                        </div>
+                        <div class="form-check form-switch m-0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="swAdjustOnTaken" name="adjustOnLeaveTaken" value="true" checked="@activeSetting.AdjustOnLeaveTaken" disabled="@(!canEditLeaveTypes)" />
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <div>
+                            <div class="fw-semibold small text-dark">Carry Forward</div>
+                            <div class="text-muted" style="font-size: 0.76rem;">Allow unused leave to next year.</div>
+                        </div>
+                        <div class="form-check form-switch m-0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="swCarryForward" name="carryForward" value="true" checked="@activeSetting.CarryForward" disabled="@(!canEditLeaveTypes)" />
+                        </div>
+                    </div>
+                </div>
+
+                @if (canEditLeaveTypes)
+                {
+                    <button type="submit" class="btn btn-purple w-100 mt-4">
+                        <i class="fa-solid fa-floppy-disk me-1"></i> Save Policy Settings
+                    </button>
+                }
+            </form>
+        </div>
+
+        @if (PermissionConstants.HasEditPermission(User, PermissionConstants.LeaveRequests))
+        {
+            <div class="leave-ui-card p-4">
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <i class="fa-solid fa-bolt text-warning"></i>
+                    <h6 class="fw-bold mb-0">Monthly Accrual Engine</h6>
+                </div>
+                <p class="text-muted small mb-3">
+                    Credit pending monthly leaves immediately for all active employees up to the current month.
+                </p>
+                <form asp-controller="LeaveBalance" asp-action="RunMonthlyAccrual" method="post">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="btn btn-outline-purple btn-sm w-100 fw-semibold">
+                        <i class="fa-solid fa-rotate me-1"></i> Run Monthly Accrual Now
+                    </button>
+                </form>
+            </div>
+        }
+    </div>
+</div>
