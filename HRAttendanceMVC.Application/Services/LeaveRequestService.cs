@@ -18,15 +18,18 @@ public class LeaveRequestService : ILeaveRequestService
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISystemSettingRepository? _settingRepository;
     private readonly TimeProvider _timeProvider;
+    private readonly ILeaveBalanceService _leaveBalanceService;
 
     public LeaveRequestService(
         IUnitOfWork unitOfWork,
         ISystemSettingRepository? settingRepository = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ILeaveBalanceService? leaveBalanceService = null)
     {
         _unitOfWork = unitOfWork;
         _settingRepository = settingRepository;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _leaveBalanceService = leaveBalanceService ?? new LeaveBalanceService(unitOfWork, _timeProvider);
     }
 
     public async Task<IReadOnlyList<LeaveRequest>> GetAllLeaveRequestsAsync(int? hrUserId = null)
@@ -71,6 +74,13 @@ public class LeaveRequestService : ILeaveRequestService
             return ServiceResult<LeaveRequest>.Failed("Selected leave type does not exist.", nameof(request.LeaveTypeId));
         }
 
+        if (!leaveType.IsActive)
+        {
+            return ServiceResult<LeaveRequest>.Failed(
+                $"Leave policy '{leaveType.Name}' is currently inactive.",
+                nameof(request.LeaveTypeId));
+        }
+
         if (!string.Equals(employee.EmployeeCategory, leaveType.EmployeeCategory, StringComparison.OrdinalIgnoreCase))
         {
             return ServiceResult<LeaveRequest>.Failed(
@@ -78,7 +88,7 @@ public class LeaveRequestService : ILeaveRequestService
                 nameof(request.LeaveTypeId));
         }
 
-        var balanceCheck = await ValidateAvailableBalanceAsync(request.EmployeeId, leaveType, request.TotalDays);
+        var balanceCheck = await ValidateAvailableBalanceAsync(request.EmployeeId, leaveType, request.TotalDays, request.FromDate.Year);
         if (!balanceCheck.Success)
         {
             return ServiceResult<LeaveRequest>.Failed(balanceCheck.Message ?? "Insufficient leave balance.", nameof(request.LeaveTypeId));
@@ -148,14 +158,23 @@ public class LeaveRequestService : ILeaveRequestService
             ? request.Status.Trim()
             : existing.Status;
 
-        if (string.Equals(effectiveStatus, DomainStatusNames.LeaveApproved, StringComparison.OrdinalIgnoreCase))
+        bool wasApproved = string.Equals(existing.Status, DomainStatusNames.LeaveApproved, StringComparison.OrdinalIgnoreCase);
+        bool isNowApproved = string.Equals(effectiveStatus, DomainStatusNames.LeaveApproved, StringComparison.OrdinalIgnoreCase);
+
+        if (isNowApproved)
         {
-            var balanceCheck = await ValidateAvailableBalanceAsync(request.EmployeeId, leaveType, request.TotalDays, id);
+            var balanceCheck = await ValidateAvailableBalanceAsync(request.EmployeeId, leaveType, request.TotalDays, request.FromDate.Year, id);
             if (!balanceCheck.Success)
             {
                 return ServiceResult<LeaveRequest>.Failed(balanceCheck.Message ?? "Insufficient leave balance.", nameof(request.LeaveTypeId));
             }
         }
+
+        int oldEmployeeId = existing.EmployeeId;
+        int oldLeaveTypeId = existing.LeaveTypeId;
+        DateTime oldFromDate = existing.FromDate;
+        DateTime oldToDate = existing.ToDate;
+        int oldTotalDays = existing.TotalDays;
 
         existing.EmployeeId = request.EmployeeId;
         existing.LeaveTypeId = request.LeaveTypeId;
@@ -165,6 +184,36 @@ public class LeaveRequestService : ILeaveRequestService
         existing.Status = effectiveStatus;
 
         _unitOfWork.LeaveRequests.Update(existing);
+
+        bool impactChanged = wasApproved != isNowApproved
+            || oldEmployeeId != existing.EmployeeId
+            || oldLeaveTypeId != existing.LeaveTypeId
+            || oldFromDate.Year != existing.FromDate.Year
+            || oldTotalDays != existing.TotalDays;
+
+        if (impactChanged)
+        {
+            if (wasApproved)
+            {
+                await _leaveBalanceService.ApplyLeaveApprovalImpactAsync(
+                    new LeaveRequest
+                    {
+                        Id = existing.Id,
+                        EmployeeId = oldEmployeeId,
+                        LeaveTypeId = oldLeaveTypeId,
+                        FromDate = oldFromDate,
+                        ToDate = oldToDate
+                    },
+                    isApproved: false,
+                    customNote: $"Leave request #{existing.Id} updated ({effectiveStatus})");
+            }
+
+            if (isNowApproved)
+            {
+                await _leaveBalanceService.ApplyLeaveApprovalImpactAsync(existing, isApproved: true);
+            }
+        }
+
         await _unitOfWork.SaveChangesAsync();
 
         return ServiceResult<LeaveRequest>.Ok(existing, "Leave request updated successfully.");
@@ -176,6 +225,14 @@ public class LeaveRequestService : ILeaveRequestService
         if (existing == null)
         {
             return ServiceResult.Failed("Leave request not found.");
+        }
+
+        if (string.Equals(existing.Status, DomainStatusNames.LeaveApproved, StringComparison.OrdinalIgnoreCase))
+        {
+            await _leaveBalanceService.ApplyLeaveApprovalImpactAsync(
+                existing,
+                isApproved: false,
+                customNote: $"Approved leave #{existing.Id} deleted ({existing.FromDate:dd MMM} - {existing.ToDate:dd MMM yyyy})");
         }
 
         _unitOfWork.LeaveRequests.Delete(existing);
@@ -197,13 +254,15 @@ public class LeaveRequestService : ILeaveRequestService
             return ServiceResult.Failed("Leave request not found.");
         }
 
-        if (string.Equals(status, DomainStatusNames.LeaveApproved, StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(item.Status, DomainStatusNames.LeaveApproved, StringComparison.OrdinalIgnoreCase))
+        bool wasApproved = string.Equals(item.Status, DomainStatusNames.LeaveApproved, StringComparison.OrdinalIgnoreCase);
+        bool isNowApproved = string.Equals(status, DomainStatusNames.LeaveApproved, StringComparison.OrdinalIgnoreCase);
+
+        if (!wasApproved && isNowApproved)
         {
             var leaveType = await _unitOfWork.LeaveTypes.GetByIdAsync(item.LeaveTypeId);
             if (leaveType != null)
             {
-                var balanceCheck = await ValidateAvailableBalanceAsync(item.EmployeeId, leaveType, item.TotalDays, item.Id);
+                var balanceCheck = await ValidateAvailableBalanceAsync(item.EmployeeId, leaveType, item.TotalDays, item.FromDate.Year, item.Id);
                 if (!balanceCheck.Success)
                 {
                     return balanceCheck;
@@ -213,6 +272,19 @@ public class LeaveRequestService : ILeaveRequestService
 
         item.Status = status;
         _unitOfWork.LeaveRequests.Update(item);
+
+        if (!wasApproved && isNowApproved)
+        {
+            await _leaveBalanceService.ApplyLeaveApprovalImpactAsync(item, isApproved: true);
+        }
+        else if (wasApproved && !isNowApproved)
+        {
+            await _leaveBalanceService.ApplyLeaveApprovalImpactAsync(
+                item,
+                isApproved: false,
+                customNote: $"Leave #{item.Id} status changed to {status}");
+        }
+
         await _unitOfWork.SaveChangesAsync();
 
         return ServiceResult.Ok($"Leave request {status.ToLowerInvariant()}.");
@@ -222,27 +294,25 @@ public class LeaveRequestService : ILeaveRequestService
         int employeeId,
         LeaveType leaveType,
         int requestedDays,
+        int year,
         int? excludeRequestId = null)
     {
-        // Leave types with TotalDays == 0 have no configured cap (preserve existing behavior)
-        if (leaveType.TotalDays <= 0)
+        bool usesMonthlyAccrual = leaveType.AutoAccrual && leaveType.MonthlyAccrualDays > 0m;
+        if (!usesMonthlyAccrual && leaveType.TotalDays <= 0)
         {
             return ServiceResult.Ok();
         }
 
-        var approvedRequests = await _unitOfWork.LeaveRequests.FindAsync(x =>
-            x.EmployeeId == employeeId
-            && x.LeaveTypeId == leaveType.Id
-            && x.Status == DomainStatusNames.LeaveApproved
-            && (!excludeRequestId.HasValue || x.Id != excludeRequestId.Value));
-
-        var usedDays = approvedRequests.Sum(x => x.TotalDays);
-        var remainingDays = Math.Max(0, leaveType.TotalDays - usedDays);
+        var remainingDays = await _leaveBalanceService.GetAvailableBalanceAsync(employeeId, leaveType, year, excludeRequestId);
 
         if (requestedDays > remainingDays)
         {
+            var remainingText = remainingDays % 1m == 0m
+                ? ((int)remainingDays).ToString()
+                : remainingDays.ToString("0.##");
+
             return ServiceResult.Failed(
-                $"Insufficient {leaveType.Name} balance. Remaining: {remainingDays} day(s), Requested: {requestedDays} day(s).");
+                $"Insufficient {leaveType.Name} balance. Remaining: {remainingText} day(s), Requested: {requestedDays} day(s).");
         }
 
         return ServiceResult.Ok();

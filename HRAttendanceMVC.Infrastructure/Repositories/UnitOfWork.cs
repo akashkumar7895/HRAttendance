@@ -10,6 +10,7 @@ public class UnitOfWork : IUnitOfWork
     private IAttendanceRepository? _attendances;
     private ILeaveRequestRepository? _leaveRequests;
     private ILeaveTypeRepository? _leaveTypes;
+    private ILeaveBalanceRepository? _leaveBalances;
     private IPayrollRepository? _payrolls;
     private IAppraisalNotificationRepository? _appraisalNotifications;
     private IPerformanceAppraisalRepository? _performanceAppraisals;
@@ -31,6 +32,9 @@ public class UnitOfWork : IUnitOfWork
 
     public ILeaveTypeRepository LeaveTypes =>
         _leaveTypes ??= new LeaveTypeRepository(_context);
+
+    public ILeaveBalanceRepository LeaveBalances =>
+        _leaveBalances ??= new LeaveBalanceRepository(_context);
 
     public IPayrollRepository Payrolls =>
         _payrolls ??= new PayrollRepository(_context);

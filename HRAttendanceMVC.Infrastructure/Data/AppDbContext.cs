@@ -31,6 +31,9 @@ public class AppDbContext : DbContext
     public DbSet<DesktopWorkLog> DesktopWorkLogs => Set<DesktopWorkLog>();
     public DbSet<AppraisalNotification> AppraisalNotifications => Set<AppraisalNotification>();
     public DbSet<PerformanceAppraisal> PerformanceAppraisals => Set<PerformanceAppraisal>();
+    public DbSet<LeaveCategoryPolicySetting> LeaveCategoryPolicySettings => Set<LeaveCategoryPolicySetting>();
+    public DbSet<EmployeeLeaveBalance> EmployeeLeaveBalances => Set<EmployeeLeaveBalance>();
+    public DbSet<LeaveBalanceTransaction> LeaveBalanceTransactions => Set<LeaveBalanceTransaction>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -61,6 +64,14 @@ public class AppDbContext : DbContext
             entity.Property(x => x.EmployeeCategory)
                 .HasMaxLength(50)
                 .HasDefaultValue(DomainStatusNames.EmployeeCategoryPermanent);
+            entity.Property(x => x.Code).HasMaxLength(15).IsRequired().HasDefaultValue("");
+            entity.Property(x => x.MonthlyAccrualDays).HasColumnType("decimal(6,2)").HasDefaultValue(0m);
+            entity.Property(x => x.AccrualFrequency).HasMaxLength(20).HasDefaultValue(DomainStatusNames.AccrualFrequencyMonthly);
+            entity.Property(x => x.AccrualStart).HasMaxLength(30).HasDefaultValue(DomainStatusNames.AccrualStartFromJoiningDate);
+            entity.Property(x => x.AutoAccrual).HasDefaultValue(true);
+            entity.Property(x => x.AdjustOnLeaveTaken).HasDefaultValue(true);
+            entity.Property(x => x.CarryForward).HasDefaultValue(false);
+            entity.Property(x => x.IsActive).HasDefaultValue(true);
             entity.HasOne<User>()
                 .WithMany()
                 .HasForeignKey(x => x.HrUserId)
@@ -214,6 +225,58 @@ public class AppDbContext : DbContext
             entity.HasIndex(x => x.Status);
             entity.Property(x => x.Status).HasMaxLength(40).IsRequired();
             entity.Property(x => x.RecommendedIncrementPercent).HasColumnType("decimal(5,2)");
+        });
+
+        modelBuilder.Entity<LeaveCategoryPolicySetting>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.HrUserId, x.EmployeeCategory }).IsUnique();
+            entity.Property(x => x.EmployeeCategory).HasMaxLength(50).IsRequired();
+            entity.Property(x => x.AccrualFrequency).HasMaxLength(20).HasDefaultValue(DomainStatusNames.AccrualFrequencyMonthly);
+            entity.Property(x => x.AccrualStart).HasMaxLength(30).HasDefaultValue(DomainStatusNames.AccrualStartFromJoiningDate);
+            entity.Property(x => x.AutoAccrual).HasDefaultValue(true);
+            entity.Property(x => x.AdjustOnLeaveTaken).HasDefaultValue(true);
+            entity.Property(x => x.CarryForward).HasDefaultValue(false);
+        });
+
+        modelBuilder.Entity<EmployeeLeaveBalance>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.EmployeeId, x.LeaveTypeId, x.Year }).IsUnique();
+            entity.HasIndex(x => x.LeaveTypeId);
+            entity.Property(x => x.AccruedDays).HasColumnType("decimal(8,2)");
+            entity.Property(x => x.CarriedForwardDays).HasColumnType("decimal(8,2)");
+            entity.Property(x => x.ManualAdjustmentDays).HasColumnType("decimal(8,2)");
+            entity.Property(x => x.UsedDays).HasColumnType("decimal(8,2)");
+            entity.HasOne(x => x.Employee)
+                .WithMany()
+                .HasForeignKey(x => x.EmployeeId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(x => x.LeaveType)
+                .WithMany()
+                .HasForeignKey(x => x.LeaveTypeId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<LeaveBalanceTransaction>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.EmployeeId, x.LeaveTypeId, x.Year });
+            entity.HasIndex(x => new { x.EmployeeId, x.LeaveTypeId, x.Year, x.Month, x.TransactionType });
+            entity.HasIndex(x => x.LeaveRequestId);
+            entity.Property(x => x.TransactionType).HasMaxLength(40).IsRequired();
+            entity.Property(x => x.DaysDelta).HasColumnType("decimal(8,2)");
+            entity.Property(x => x.BalanceAfter).HasColumnType("decimal(8,2)");
+            entity.Property(x => x.Notes).HasMaxLength(300);
+            entity.Property(x => x.CreatedBy).HasMaxLength(120);
+            entity.HasOne(x => x.Employee)
+                .WithMany()
+                .HasForeignKey(x => x.EmployeeId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(x => x.LeaveType)
+                .WithMany()
+                .HasForeignKey(x => x.LeaveTypeId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

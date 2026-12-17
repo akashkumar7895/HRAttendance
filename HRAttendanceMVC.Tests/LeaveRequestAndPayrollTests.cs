@@ -1049,6 +1049,220 @@ public class LeaveRequestAndPayrollTests
         Assert.All(dto.RecentPayrolls, p => Assert.Equal(emp1.Id, p.EmployeeId));
     }
 
+    [Fact]
+    public async Task ProbationalEmployee_SupportsSeparatePolicies_MonthlyAccrual_AndDynamicBalanceIncreaseDecrease()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var hr = TestDbFactory.CreateUser("hr.prob@test.local", DomainStatusNames.RoleHR);
+        db.Users.Add(hr);
+        await db.SaveChangesAsync();
+
+        var probEmp = new Employee
+        {
+            EmployeeCode = "PRB01",
+            FirstName = "Ananya",
+            LastName = "Sen",
+            Email = "ananya.prob@test.local",
+            Department = "IT",
+            Designation = "Associate",
+            EmployeeCategory = DomainStatusNames.EmployeeCategoryProbational,
+            JoiningDate = new DateTime(2026, 1, 1),
+            HrUserId = hr.Id
+        };
+        var probCl = new LeaveType
+        {
+            EmployeeCategory = DomainStatusNames.EmployeeCategoryProbational,
+            Name = "Casual Leave",
+            Code = "CL",
+            TotalDays = 6,
+            MonthlyAccrualDays = 0.50m,
+            AccrualFrequency = DomainStatusNames.AccrualFrequencyMonthly,
+            AccrualStart = DomainStatusNames.AccrualStartFromJoiningDate,
+            AutoAccrual = true,
+            AdjustOnLeaveTaken = true,
+            CarryForward = false,
+            IsActive = true,
+            HrUserId = hr.Id
+        };
+        var permCl = new LeaveType
+        {
+            EmployeeCategory = DomainStatusNames.EmployeeCategoryPermanent,
+            Name = "Casual Leave",
+            Code = "CL",
+            TotalDays = 12,
+            MonthlyAccrualDays = 1.00m,
+            HrUserId = hr.Id
+        };
+        db.Employees.Add(probEmp);
+        db.LeaveTypes.AddRange(probCl, permCl);
+        await db.SaveChangesAsync();
+
+        var uow = new UnitOfWork(db);
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 6, 15, 5, 0, 0, TimeSpan.Zero));
+        var balanceService = new LeaveBalanceService(uow, time);
+        var leaveService = new LeaveRequestService(uow, new SystemSettingRepository(db), time, balanceService);
+
+        // 1. Run monthly accrual up to June (6 months * 0.50 = 3.00 days)
+        int credited = await balanceService.EnsureMonthlyAccrualAsync(hr.Id, probEmp.Id);
+        Assert.Equal(6, credited);
+
+        // Idempotent second call credits 0
+        int creditedAgain = await balanceService.EnsureMonthlyAccrualAsync(hr.Id, probEmp.Id);
+        Assert.Equal(0, creditedAgain);
+
+        var summary = await balanceService.GetEmployeeLeaveSummaryAsync(probEmp.Id, 2026);
+        Assert.NotNull(summary);
+        Assert.Single(summary!.Balances);
+        Assert.Equal(3.00m, summary.Balances[0].AccruedDays);
+        Assert.Equal(3.00m, summary.Balances[0].AvailableDays);
+
+        // 2. Reject mismatched permanent policy for probational employee
+        var mismatch = await leaveService.CreateLeaveRequestAsync(new LeaveRequest
+        {
+            EmployeeId = probEmp.Id,
+            LeaveTypeId = permCl.Id,
+            FromDate = new DateTime(2026, 6, 18),
+            ToDate = new DateTime(2026, 6, 18)
+        });
+        Assert.False(mismatch.Success);
+        Assert.Contains(DomainStatusNames.EmployeeCategoryProbational, mismatch.Message);
+
+        // 3. Overdrawing beyond 3.00 accrued days fails
+        var overdraw = await leaveService.CreateLeaveRequestAsync(new LeaveRequest
+        {
+            EmployeeId = probEmp.Id,
+            LeaveTypeId = probCl.Id,
+            FromDate = new DateTime(2026, 6, 20),
+            ToDate = new DateTime(2026, 6, 23) // 4 days > 3.00 accrued
+        });
+        Assert.False(overdraw.Success);
+        Assert.Contains("Remaining: 3", overdraw.Message);
+
+        // 4. Create 2-day leave request and approve -> balance decreases from 3.00 to 1.00
+        var validReq = await leaveService.CreateLeaveRequestAsync(new LeaveRequest
+        {
+            EmployeeId = probEmp.Id,
+            LeaveTypeId = probCl.Id,
+            FromDate = new DateTime(2026, 6, 20),
+            ToDate = new DateTime(2026, 6, 21),
+            Reason = "Family visit"
+        });
+        Assert.True(validReq.Success);
+
+        var approveRes = await leaveService.UpdateStatusAsync(validReq.Data!.Id, DomainStatusNames.LeaveApproved);
+        Assert.True(approveRes.Success);
+
+        var afterApprove = await balanceService.GetEmployeeLeaveSummaryAsync(probEmp.Id, 2026);
+        Assert.Equal(2.00m, afterApprove!.Balances[0].UsedDays);
+        Assert.Equal(1.00m, afterApprove.Balances[0].AvailableDays);
+
+        // 5. Advance clock to July -> monthly accrual adds +0.50 -> available becomes 1.50
+        time.Advance(TimeSpan.FromDays(17)); // July 2, 2026
+        int julyCredited = await balanceService.EnsureMonthlyAccrualAsync(hr.Id, probEmp.Id);
+        Assert.Equal(1, julyCredited);
+
+        var afterJuly = await balanceService.GetEmployeeLeaveSummaryAsync(probEmp.Id, 2026);
+        Assert.Equal(3.50m, afterJuly!.Balances[0].AccruedDays);
+        Assert.Equal(1.50m, afterJuly.Balances[0].AvailableDays);
+
+        // 6. Reverse approved leave (Reject) -> balance restores (+2.00) to 3.50
+        var reverseRes = await leaveService.UpdateStatusAsync(validReq.Data.Id, DomainStatusNames.LeaveRejected);
+        Assert.True(reverseRes.Success);
+
+        var afterReverse = await balanceService.GetEmployeeLeaveSummaryAsync(probEmp.Id, 2026);
+        Assert.Equal(0.00m, afterReverse!.Balances[0].UsedDays);
+        Assert.Equal(3.50m, afterReverse.Balances[0].AvailableDays);
+
+        // 7. Manual HR increase and decrease
+        var inc = await balanceService.AdjustBalanceManuallyAsync(probEmp.Id, probCl.Id, 1.50m, "Comp off", "HR Admin", 2026);
+        Assert.True(inc.Success);
+        Assert.Equal(5.00m, inc.Data!.RemainingDays);
+
+        var dec = await balanceService.AdjustBalanceManuallyAsync(probEmp.Id, probCl.Id, -0.50m, "Correction", "HR Admin", 2026);
+        Assert.True(dec.Success);
+        Assert.Equal(4.50m, dec.Data!.RemainingDays);
+
+        var ledger = await balanceService.GetTransactionsAsync(null, probEmp.Id, 2026, 50);
+        Assert.Contains(ledger, t => t.TransactionType == DomainStatusNames.LeaveTxMonthlyAccrual && t.DaysDelta == 0.50m);
+        Assert.Contains(ledger, t => t.TransactionType == DomainStatusNames.LeaveTxLeaveApproved && t.DaysDelta == -2.00m);
+        Assert.Contains(ledger, t => t.TransactionType == DomainStatusNames.LeaveTxLeaveReversed && t.DaysDelta == 2.00m);
+        Assert.Contains(ledger, t => t.TransactionType == DomainStatusNames.LeaveTxManualIncrease && t.DaysDelta == 1.50m);
+        Assert.Contains(ledger, t => t.TransactionType == DomainStatusNames.LeaveTxManualDecrease && t.DaysDelta == -0.50m);
+    }
+
+    [Fact]
+    public async Task LeaveTypeController_SavePolicySettingsAndToggleStatus_WorkForProbational()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var admin = TestDbFactory.CreateUser("admin.prob@test.local", DomainStatusNames.RoleAdmin);
+        db.Users.Add(admin);
+        await db.SaveChangesAsync();
+
+        var policy = new LeaveType
+        {
+            EmployeeCategory = DomainStatusNames.EmployeeCategoryProbational,
+            Name = "Sick Leave",
+            TotalDays = 6,
+            MonthlyAccrualDays = 0m,
+            AutoAccrual = false,
+            CarryForward = false,
+            IsActive = true,
+            HrUserId = admin.Id
+        };
+        db.LeaveTypes.Add(policy);
+        await db.SaveChangesAsync();
+
+        var uow = new UnitOfWork(db);
+        var controller = new HRAttendanceMVC.Controllers.LeaveTypeController(new LeaveTypeService(uow), new EmployeeService(uow));
+        var adminHttp = new Microsoft.AspNetCore.Http.DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+            {
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, admin.Id.ToString()),
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, DomainStatusNames.RoleAdmin)
+            }, "CookieAuth"))
+        };
+        controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = adminHttp };
+        controller.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(adminHttp, new NoOpTempDataProvider());
+
+        await controller.SavePolicySettings(
+            DomainStatusNames.EmployeeCategoryProbational,
+            DomainStatusNames.AccrualFrequencyMonthly,
+            DomainStatusNames.AccrualStartFromJoiningDate,
+            autoAccrual: true,
+            adjustOnLeaveTaken: true,
+            carryForward: true,
+            returnCategory: DomainStatusNames.EmployeeCategoryProbational);
+
+        var updatedPolicy = await db.LeaveTypes.FindAsync(policy.Id);
+        Assert.NotNull(updatedPolicy);
+        Assert.True(updatedPolicy!.AutoAccrual);
+        Assert.True(updatedPolicy.CarryForward);
+        Assert.Equal(0.50m, updatedPolicy.MonthlyAccrualDays);
+
+        await controller.ToggleStatus(policy.Id, DomainStatusNames.EmployeeCategoryProbational);
+        var toggled = await db.LeaveTypes.FindAsync(policy.Id);
+        Assert.False(toggled!.IsActive);
+
+        // Editing with empty/null Code must succeed cleanly
+        var editResult = await controller.Edit(policy.Id, new LeaveType
+        {
+            Id = policy.Id,
+            EmployeeCategory = DomainStatusNames.EmployeeCategoryProbational,
+            Name = "Sick Leave",
+            Code = null,
+            TotalDays = 6,
+            MonthlyAccrualDays = 0.50m,
+            AutoAccrual = true,
+            AdjustOnLeaveTaken = true,
+            CarryForward = true,
+            IsActive = true
+        });
+        Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectToActionResult>(editResult);
+        var editedPolicy = await db.LeaveTypes.FindAsync(policy.Id);
+        Assert.Equal("SL", editedPolicy!.EffectiveCode);
+    }
+
     private sealed class NoOpTempDataProvider : Microsoft.AspNetCore.Mvc.ViewFeatures.ITempDataProvider
     {
         public IDictionary<string, object> LoadTempData(Microsoft.AspNetCore.Http.HttpContext context) => new Dictionary<string, object>();

@@ -50,6 +50,12 @@ public class LeaveTypeRepository : Repository<LeaveType>, ILeaveTypeRepository
         var requests = await Context.LeaveRequests.Where(r => r.LeaveTypeId == leaveTypeId).ToListAsync(cancellationToken);
         if (requests.Count > 0) Context.LeaveRequests.RemoveRange(requests);
 
+        var balanceTx = await Context.LeaveBalanceTransactions.Where(t => t.LeaveTypeId == leaveTypeId).ToListAsync(cancellationToken);
+        if (balanceTx.Count > 0) Context.LeaveBalanceTransactions.RemoveRange(balanceTx);
+
+        var balances = await Context.EmployeeLeaveBalances.Where(b => b.LeaveTypeId == leaveTypeId).ToListAsync(cancellationToken);
+        if (balances.Count > 0) Context.EmployeeLeaveBalances.RemoveRange(balances);
+
         Context.LeaveTypes.Remove(leaveType);
         await Context.SaveChangesAsync(cancellationToken);
         return true;

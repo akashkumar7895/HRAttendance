@@ -1,0 +1,597 @@
+@model IReadOnlyList<HRAttendanceMVC.Application.DTOs.EmployeeLeaveSummaryDto>
+@using HRAttendanceMVC.Domain.Entities
+@using HRAttendanceMVC.Domain.Enums
+@using HRAttendanceMVC.Domain.Helpers
+@{
+    bool isEmployeeView = ViewBag.IsEmployeeView == true;
+    bool employeeNotFound = ViewBag.EmployeeNotFound == true;
+    ViewData["Title"] = isEmployeeView ? "My Leave Balances" : "Leave Balances & Monthly Accrual";
+    int selectedYear = ViewBag.SelectedYear is int sy ? sy : DateTime.Today.Year;
+    int currentYear = ViewBag.CurrentYear is int cy ? cy : DateTime.Today.Year;
+    var selectedCategory = ViewBag.SelectedCategory as string ?? "All";
+    var searchTerm = ViewBag.SearchTerm as string ?? string.Empty;
+    var transactions = ViewBag.Transactions as IReadOnlyList<LeaveBalanceTransaction> ?? Array.Empty<LeaveBalanceTransaction>();
+    bool canEditLeave = PermissionConstants.HasEditPermission(User, PermissionConstants.LeaveRequests);
+
+    string CategoryBadgeClass(string cat) => cat switch
+    {
+        DomainStatusNames.EmployeeCategoryPermanent => "bg-success-subtle text-success border border-success-subtle",
+        DomainStatusNames.EmployeeCategoryProbational => "badge-probational",
+        DomainStatusNames.EmployeeCategoryContractual => "bg-warning-subtle text-warning-emphasis border border-warning-subtle",
+        DomainStatusNames.EmployeeCategoryUnderTraining => "bg-info-subtle text-info-emphasis border border-info-subtle",
+        _ => "bg-light text-dark border"
+    };
+}
+
+<div class="mb-2 small text-muted">
+    <span>Leave</span> <span class="mx-1">/</span> <span class="text-dark fw-semibold">@ViewData["Title"]</span>
+</div>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
+    <div>
+        <h2 class="fw-bold mb-1">@ViewData["Title"]</h2>
+        <p class="text-muted small mb-0">
+            @(isEmployeeView
+                ? "Track your monthly leave accruals, taken leaves, and live available balances."
+                : "Automatic monthly leave accrual by employee type, dynamic leave deductions, and manual HR adjustments.")
+        </p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        @if (!isEmployeeView && PermissionConstants.HasReadPermission(User, PermissionConstants.LeaveTypes))
+        {
+            <a class="btn btn-outline-purple fw-semibold" asp-controller="LeaveType" asp-action="Index">
+                <i class="fa-solid fa-sliders me-1"></i> Leave Policies
+            </a>
+        }
+        @if (canEditLeave)
+        {
+            <a class="btn btn-outline-primary fw-semibold" asp-controller="LeaveRequest" asp-action="Create">
+                <i class="fa-solid fa-calendar-plus me-1"></i> Apply Leave
+            </a>
+        }
+        @if (!isEmployeeView && canEditLeave)
+        {
+            <form asp-action="RunMonthlyAccrual" method="post" class="d-inline">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="category" value="@selectedCategory" />
+                <input type="hidden" name="year" value="@selectedYear" />
+                <button type="submit" class="btn btn-purple fw-semibold">
+                    <i class="fa-solid fa-rotate me-1"></i> Run Monthly Accrual
+                </button>
+            </form>
+        }
+    </div>
+</div>
+
+@if (isEmployeeView)
+{
+    if (employeeNotFound || Model.Count == 0)
+    {
+        <div class="alert alert-warning leave-ui-card p-4">
+            <i class="fa-solid fa-triangle-exclamation me-2"></i>
+            Your user account is not linked to an employee profile yet. Please contact HR to link your employee record.
+        </div>
+    }
+    else
+    {
+        var me = Model[0];
+        <div class="leave-ui-card p-4 mb-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                <div>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <h4 class="fw-bold mb-0">@me.EmployeeName</h4>
+                        <span class="badge bg-light text-dark border">@me.EmployeeCode</span>
+                        <span class="badge rounded-pill @CategoryBadgeClass(me.EmployeeCategory)">@me.EmployeeCategory</span>
+                    </div>
+                    <div class="text-muted small mt-1">
+                        @me.Department &bull; @me.Designation &bull; Joined: @me.JoiningDate.ToString("dd MMM yyyy")
+                    </div>
+                </div>
+                <form method="get" asp-action="Index" class="d-flex align-items-center gap-2">
+                    <label class="small text-muted fw-semibold mb-0">Year:</label>
+                    <select name="year" class="form-select form-select-sm" style="width: 110px;" onchange="this.form.submit()">
+                        @for (int y = currentYear - 1; y <= currentYear + 1; y++)
+                        {
+                            <option value="@y" selected="@(y == selectedYear)">@y</option>
+                        }
+                    </select>
+                </form>
+            </div>
+        </div>
+
+        @if (me.Balances.Count == 0)
+        {
+            <div class="leave-ui-card p-5 text-center text-muted mb-4">
+                <i class="fa-regular fa-calendar-xmark fs-2 d-block mb-2 opacity-50"></i>
+                No active leave policies are configured for <strong>@me.EmployeeCategory</strong> yet.
+            </div>
+        }
+        else
+        {
+            <div class="row g-3 mb-4">
+                @foreach (var b in me.Balances)
+                {
+                    var totalPool = Math.Max(1m, b.AnnualEntitlementDays > 0 ? b.AnnualEntitlementDays : (b.AccruedDays + b.CarriedForwardDays + Math.Max(0m, b.ManualAdjustmentDays)));
+                    var pct = b.IsUnlimited ? 100 : (int)Math.Min(100, Math.Round((b.AvailableDays / totalPool) * 100m));
+                    <div class="col-md-6 col-xl-4">
+                        <div class="leave-ui-card p-4 h-100 d-flex flex-column justify-content-between">
+                            <div>
+                                <div class="d-flex justify-content-between align-items-start mb-3">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="leave-code-pill" style="background:#f3e8ff; color:#7e22ce;">@b.LeaveCode</span>
+                                        <div>
+                                            <h6 class="fw-bold mb-0">@b.LeaveTypeName</h6>
+                                            <span class="text-muted" style="font-size: 0.75rem;">
+                                                @(b.AutoAccrual && b.MonthlyAccrualRate > 0 ? $"+{b.MonthlyAccrualRate:0.##} day/month" : "Annual / Fixed policy")
+                                            </span>
+                                        </div>
+                                    </div>
+                                    @if (b.CarryForward)
+                                    {
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 11px;">Carry Forward</span>
+                                    }
+                                </div>
+
+                                <div class="d-flex align-items-baseline gap-2 mb-2">
+                                    @if (b.IsUnlimited)
+                                    {
+                                        <span class="fs-3 fw-bold text-purple">Unlimited</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="fs-2 fw-bold text-purple">@b.AvailableDays.ToString("0.##")</span>
+                                        <span class="text-muted small">days available</span>
+                                    }
+                                </div>
+
+                                @if (!b.IsUnlimited)
+                                {
+                                    <div class="progress mb-3" style="height: 8px; border-radius: 99px; background:#f3f4f6;">
+                                        <div class="progress-bar" role="progressbar" style="width: @pct%; background: linear-gradient(90deg,#7c3aed,#9602cb); border-radius: 99px;"></div>
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="d-flex flex-wrap gap-2 pt-2 border-top small">
+                                <span class="badge bg-light text-dark border">Accrued: +@b.AccruedDays.ToString("0.##")</span>
+                                @if (b.CarriedForwardDays > 0)
+                                {
+                                    <span class="badge bg-info-subtle text-info-emphasis border">Carry: +@b.CarriedForwardDays.ToString("0.##")</span>
+                                }
+                                @if (b.ManualAdjustmentDays != 0)
+                                {
+                                    <span class="badge bg-warning-subtle text-dark border">Adj: @(b.ManualAdjustmentDays > 0 ? "+" : "")@b.ManualAdjustmentDays.ToString("0.##")</span>
+                                }
+                                <span class="badge bg-danger-subtle text-danger border">Taken: -@b.UsedDays.ToString("0.##")</span>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    }
+}
+else
+{
+    <!-- Admin / HR KPI Summary -->
+    var totalAccruedAll = Model.Sum(m => m.TotalAccruedDays);
+    var totalUsedAll = Model.Sum(m => m.TotalUsedDays);
+    var totalAvailAll = Model.Sum(m => m.TotalAvailableDays);
+
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-lg-3">
+            <div class="leave-ui-card p-3 d-flex align-items-center gap-3">
+                <div class="rounded-3 d-flex align-items-center justify-content-center" style="width:46px;height:46px;background:#f3e8ff;color:#7c3aed;">
+                    <i class="fa-solid fa-users fs-5"></i>
+                </div>
+                <div>
+                    <div class="text-muted small">Active Employees</div>
+                    <div class="fs-4 fw-bold">@Model.Count</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <div class="leave-ui-card p-3 d-flex align-items-center gap-3">
+                <div class="rounded-3 d-flex align-items-center justify-content-center" style="width:46px;height:46px;background:#ecfdf5;color:#059669;">
+                    <i class="fa-solid fa-circle-plus fs-5"></i>
+                </div>
+                <div>
+                    <div class="text-muted small">Total Credited (@selectedYear)</div>
+                    <div class="fs-4 fw-bold text-success">@totalAccruedAll.ToString("0.##") d</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <div class="leave-ui-card p-3 d-flex align-items-center gap-3">
+                <div class="rounded-3 d-flex align-items-center justify-content-center" style="width:46px;height:46px;background:#fff1f2;color:#e11d48;">
+                    <i class="fa-solid fa-calendar-minus fs-5"></i>
+                </div>
+                <div>
+                    <div class="text-muted small">Total Leave Taken</div>
+                    <div class="fs-4 fw-bold text-danger">@totalUsedAll.ToString("0.##") d</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <div class="leave-ui-card p-3 d-flex align-items-center gap-3">
+                <div class="rounded-3 d-flex align-items-center justify-content-center" style="width:46px;height:46px;background:#eff6ff;color:#2563eb;">
+                    <i class="fa-solid fa-scale-balanced fs-5"></i>
+                </div>
+                <div>
+                    <div class="text-muted small">Net Available Pool</div>
+                    <div class="fs-4 fw-bold text-primary">@totalAvailAll.ToString("0.##") d</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filter Toolbar -->
+    <div class="leave-ui-card p-3 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div class="leave-tab-bar">
+                <a class="leave-tab-pill @(selectedCategory == "All" ? "active" : "")" asp-action="Index" asp-route-year="@selectedYear" asp-route-search="@searchTerm">All</a>
+                @foreach (var cat in DomainStatusNames.EmployeeCategories)
+                {
+                    var isActive = string.Equals(selectedCategory, cat, StringComparison.OrdinalIgnoreCase);
+                    <a class="leave-tab-pill @(isActive ? "active" : "")" asp-action="Index" asp-route-category="@cat" asp-route-year="@selectedYear" asp-route-search="@searchTerm">
+                        @DomainStatusNames.GetShortCategoryLabel(cat)
+                    </a>
+                }
+            </div>
+
+            <form method="get" asp-action="Index" class="d-flex flex-wrap align-items-center gap-2">
+                <input type="hidden" name="category" value="@selectedCategory" />
+                <select name="year" class="form-select form-select-sm" style="width: 100px;" onchange="this.form.submit()">
+                    @for (int y = currentYear - 1; y <= currentYear + 1; y++)
+                    {
+                        <option value="@y" selected="@(y == selectedYear)">@y</option>
+                    }
+                </select>
+                <div class="input-group input-group-sm" style="width: 230px;">
+                    <input type="text" name="search" value="@searchTerm" class="form-control" placeholder="Search employee or code..." />
+                    <button class="btn btn-outline-purple" type="submit"><i class="fa-solid fa-magnifying-glass"></i></button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Employee Leave Balances Table -->
+    <div class="leave-ui-card overflow-hidden mb-4">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light small text-uppercase text-muted">
+                    <tr>
+                        <th class="ps-4">Employee</th>
+                        <th>Type &amp; Joining</th>
+                        <th>Policy Balances (Available / Credited / Taken)</th>
+                        <th class="text-end pe-4">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (Model.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="4" class="text-center text-muted py-5">
+                                No active employees found for the selected filter.
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var emp in Model)
+                        {
+                            var policiesJson = System.Text.Json.JsonSerializer.Serialize(emp.Balances.Select(b => new
+                            {
+                                id = b.LeaveTypeId,
+                                name = b.LeaveTypeName,
+                                available = b.AvailableDays
+                            }));
+                            <tr>
+                                <td class="ps-4">
+                                    <div class="fw-bold text-dark">@emp.EmployeeName</div>
+                                    <div class="small text-muted">@emp.EmployeeCode &bull; @emp.Department</div>
+                                </td>
+                                <td>
+                                    <span class="badge rounded-pill @CategoryBadgeClass(emp.EmployeeCategory)">@emp.EmployeeCategory</span>
+                                    <div class="small text-muted mt-1">Joined: @emp.JoiningDate.ToString("dd MMM yyyy")</div>
+                                </td>
+                                <td>
+                                    @if (emp.Balances.Count == 0)
+                                    {
+                                        <span class="text-muted small">No active policies for @DomainStatusNames.GetShortCategoryLabel(emp.EmployeeCategory).</span>
+                                    }
+                                    else
+                                    {
+                                        <div class="d-flex flex-wrap gap-2">
+                                            @foreach (var b in emp.Balances)
+                                            {
+                                                <div class="border rounded-3 px-2 py-1 bg-light" style="min-width: 175px;">
+                                                    <div class="d-flex justify-content-between align-items-center gap-2">
+                                                        <span class="fw-bold small text-dark">@b.LeaveCode · @b.LeaveTypeName</span>
+                                                        @if (b.AutoAccrual && b.MonthlyAccrualRate > 0)
+                                                        {
+                                                            <span class="text-purple fw-semibold" style="font-size: 11px;">+@b.MonthlyAccrualRate.ToString("0.##")/mo</span>
+                                                        }
+                                                    </div>
+                                                    <div class="small mt-1">
+                                                        @if (b.IsUnlimited)
+                                                        {
+                                                            <span class="text-muted">Taken: <strong>@b.UsedDays.ToString("0.##") d</strong></span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="text-success fw-bold">@b.AvailableDays.ToString("0.##") d</span>
+                                                            <span class="text-muted" style="font-size: 11px;">
+                                                                avail (Accr: @((b.AccruedDays + b.CarriedForwardDays + b.ManualAdjustmentDays).ToString("0.##")) | Taken: @b.UsedDays.ToString("0.##"))
+                                                            </span>
+                                                        }
+                                                    </div>
+                                                </div>
+                                            }
+                                        </div>
+                                    }
+                                </td>
+                                <td class="text-end pe-4 text-nowrap">
+                                    @if (canEditLeave && emp.Balances.Count > 0)
+                                    {
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-purple fw-semibold btn-adjust-balance"
+                                                data-emp-id="@emp.EmployeeId"
+                                                data-emp-name="@emp.EmployeeName"
+                                                data-policies="@policiesJson">
+                                            <i class="fa-solid fa-sliders me-1"></i>Adjust (+/-)
+                                        </button>
+                                    }
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-secondary btn-view-ledger"
+                                            data-emp-id="@emp.EmployeeId"
+                                            data-emp-name="@emp.EmployeeName">
+                                        <i class="fa-solid fa-clock-rotate-left me-1"></i>Ledger
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+<!-- Transaction Ledger Section -->
+<div class="leave-ui-card overflow-hidden">
+    <div class="p-4 border-bottom d-flex justify-content-between align-items-center">
+        <div>
+            <h5 class="fw-bold mb-0"><i class="fa-solid fa-receipt text-purple me-2"></i>@(isEmployeeView ? "My Leave Balance Ledger" : "Recent Leave Accrual & Adjustment Ledger")</h5>
+            <p class="text-muted small mb-0">Chronological history of monthly additions (+), approved leave deductions (-), reversals, and adjustments.</p>
+        </div>
+        <span class="badge bg-light text-dark border">@transactions.Count Entries</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light small text-uppercase text-muted">
+                <tr>
+                    <th class="ps-4">Date</th>
+                    @if (!isEmployeeView)
+                    {
+                        <th>Employee</th>
+                    }
+                    <th>Leave Policy</th>
+                    <th>Activity</th>
+                    <th class="text-end">Change</th>
+                    <th class="text-end">Balance After</th>
+                    <th class="pe-4">Notes</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (transactions.Count == 0)
+                {
+                    <tr>
+                        <td colspan="@(isEmployeeView ? 6 : 7)" class="text-center text-muted py-4">
+                            No leave balance transactions recorded for @selectedYear yet.
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var tx in transactions)
+                    {
+                        bool isPositive = tx.DaysDelta >= 0m;
+                        var typeLabel = tx.TransactionType switch
+                        {
+                            DomainStatusNames.LeaveTxMonthlyAccrual => "Monthly Accrual",
+                            DomainStatusNames.LeaveTxCarryForward => "Carry Forward",
+                            DomainStatusNames.LeaveTxLeaveApproved => "Leave Taken",
+                            DomainStatusNames.LeaveTxLeaveReversed => "Leave Reversed",
+                            DomainStatusNames.LeaveTxManualIncrease => "Manual Increase",
+                            DomainStatusNames.LeaveTxManualDecrease => "Manual Deduction",
+                            _ => tx.TransactionType
+                        };
+                        var typeBadge = isPositive
+                            ? "bg-success-subtle text-success border border-success-subtle"
+                            : "bg-danger-subtle text-danger border border-danger-subtle";
+                        <tr>
+                            <td class="ps-4 text-nowrap small text-muted">@tx.CreatedAt.ToString("dd MMM yyyy, hh:mm tt")</td>
+                            @if (!isEmployeeView)
+                            {
+                                <td>
+                                    <div class="fw-semibold text-dark small">@(tx.Employee?.FullName ?? $"#{tx.EmployeeId}")</div>
+                                </td>
+                            }
+                            <td>
+                                <span class="badge bg-light text-dark border">@(tx.LeaveType?.EffectiveCode ?? "LV")</span>
+                                <span class="small fw-semibold">@(tx.LeaveType?.Name ?? "Leave")</span>
+                            </td>
+                            <td><span class="badge rounded-pill @typeBadge">@typeLabel</span></td>
+                            <td class="text-end fw-bold @(isPositive ? "text-success" : "text-danger")">
+                                @(isPositive ? "+" : "")@tx.DaysDelta.ToString("0.##") d
+                            </td>
+                            <td class="text-end fw-semibold text-dark">@tx.BalanceAfter.ToString("0.##") d</td>
+                            <td class="pe-4 small text-muted">@tx.Notes</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@if (!isEmployeeView && canEditLeave)
+{
+    <!-- Manual Adjust (+/-) Modal -->
+    <div class="modal fade" id="adjustBalanceModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 16px;">
+                <form asp-action="AdjustBalance" method="post">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="employeeId" id="adjEmpId" />
+                    <input type="hidden" name="category" value="@selectedCategory" />
+                    <input type="hidden" name="year" value="@selectedYear" />
+                    <div class="modal-header border-bottom">
+                        <h5 class="modal-title fw-bold">Adjust Leave Balance</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <div class="small text-muted">Employee</div>
+                            <div class="fw-bold fs-6" id="adjEmpName">-</div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold">Leave Policy</label>
+                            <select name="leaveTypeId" id="adjLeaveTypeSelect" class="form-select" required></select>
+                        </div>
+                        <div class="row g-2 mb-3">
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold">Action</label>
+                                <select name="direction" id="adjDirectionSelect" class="form-select">
+                                    <option value="increase">+ Increase (Credit)</option>
+                                    <option value="decrease">- Decrease (Deduct)</option>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold">Days</label>
+                                <input type="number" name="days" id="adjDaysInput" step="0.25" min="0.25" max="365" value="1" class="form-control" required />
+                            </div>
+                        </div>
+                        <div class="d-flex flex-wrap gap-1 mb-3">
+                            <button type="button" class="btn btn-outline-success btn-sm py-0 px-2 adj-chip" data-dir="increase" data-days="0.5">+0.5d</button>
+                            <button type="button" class="btn btn-outline-success btn-sm py-0 px-2 adj-chip" data-dir="increase" data-days="1">+1d</button>
+                            <button type="button" class="btn btn-outline-success btn-sm py-0 px-2 adj-chip" data-dir="increase" data-days="2">+2d</button>
+                            <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 adj-chip" data-dir="decrease" data-days="0.5">-0.5d</button>
+                            <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 adj-chip" data-dir="decrease" data-days="1">-1d</button>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold">Reason / Note</label>
+                            <input type="text" name="notes" class="form-control" placeholder="e.g. Compensatory off, monthly correction..." maxlength="250" />
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-purple">Apply Adjustment</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Employee Ledger Modal -->
+<div class="modal fade" id="employeeLedgerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 16px;">
+            <div class="modal-header border-bottom">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0" id="ledgerModalTitle">Employee Leave Ledger</h5>
+                    <div class="small text-muted" id="ledgerModalSubtitle">Loading...</div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-0">
+                <div id="ledgerModalBody" class="p-4 text-center text-muted">Loading transactions...</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    (function () {
+        const adjustModalEl = document.getElementById('adjustBalanceModal');
+        const adjustModal = adjustModalEl ? new bootstrap.Modal(adjustModalEl) : null;
+
+        document.querySelectorAll('.btn-adjust-balance').forEach(btn => {
+            btn.addEventListener('click', function () {
+                if (!adjustModal) return;
+                document.getElementById('adjEmpId').value = this.dataset.empId;
+                document.getElementById('adjEmpName').textContent = this.dataset.empName;
+                const select = document.getElementById('adjLeaveTypeSelect');
+                const policies = JSON.parse(this.dataset.policies || '[]');
+                select.innerHTML = policies.map(p =>
+                    `<option value="${p.id}">${p.name} (Current: ${Number(p.available).toFixed(2)} d)</option>`
+                ).join('');
+                adjustModal.show();
+            });
+        });
+
+        document.querySelectorAll('.adj-chip').forEach(chip => {
+            chip.addEventListener('click', function () {
+                document.getElementById('adjDirectionSelect').value = this.dataset.dir;
+                document.getElementById('adjDaysInput').value = this.dataset.days;
+            });
+        });
+
+        const ledgerModalEl = document.getElementById('employeeLedgerModal');
+        const ledgerModal = ledgerModalEl ? new bootstrap.Modal(ledgerModalEl) : null;
+
+        function esc(s) {
+            return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        document.querySelectorAll('.btn-view-ledger').forEach(btn => {
+            btn.addEventListener('click', function () {
+                if (!ledgerModal) return;
+                const empId = this.dataset.empId;
+                const empName = this.dataset.empName;
+                document.getElementById('ledgerModalTitle').textContent = `Leave Ledger · ${empName}`;
+                document.getElementById('ledgerModalSubtitle').textContent = 'Loading history...';
+                document.getElementById('ledgerModalBody').innerHTML = '<div class="p-4 text-center text-muted">Loading...</div>';
+                ledgerModal.show();
+
+                fetch(`/LeaveBalance/EmployeeLedger?employeeId=${encodeURIComponent(empId)}&year=@selectedYear`, { credentials: 'same-origin' })
+                    .then(r => r.ok ? r.json() : null)
+                    .then(data => {
+                        if (!data) {
+                            document.getElementById('ledgerModalBody').innerHTML = '<div class="p-4 text-center text-danger">Unable to load ledger.</div>';
+                            return;
+                        }
+                        document.getElementById('ledgerModalSubtitle').textContent = `${data.employeeCode} · ${data.category}`;
+                        const items = Array.isArray(data.items) ? data.items : [];
+                        if (items.length === 0) {
+                            document.getElementById('ledgerModalBody').innerHTML = '<div class="p-4 text-center text-muted">No transactions recorded yet for this year.</div>';
+                            return;
+                        }
+                        const rows = items.map(t => {
+                            const pos = Number(t.delta) >= 0;
+                            const deltaStr = `${pos ? '+' : ''}${Number(t.delta).toFixed(2)} d`;
+                            return `<tr>
+                                <td class="ps-3 small text-muted text-nowrap">${esc(t.createdAt)}</td>
+                                <td><span class="badge bg-light text-dark border">${esc(t.leaveCode)}</span> ${esc(t.leaveType)}</td>
+                                <td class="fw-bold ${pos ? 'text-success' : 'text-danger'}">${deltaStr}</td>
+                                <td class="fw-semibold">${Number(t.balanceAfter).toFixed(2)} d</td>
+                                <td class="pe-3 small text-muted">${esc(t.notes)}</td>
+                            </tr>`;
+                        }).join('');
+                        document.getElementById('ledgerModalBody').innerHTML =
+                            `<div class="table-responsive"><table class="table table-hover align-middle mb-0">
+                                <thead class="table-light small"><tr><th class="ps-3">Date</th><th>Policy</th><th>Change</th><th>Balance</th><th class="pe-3">Notes</th></tr></thead>
+                                <tbody>${rows}</tbody>
+                            </table></div>`;
+                    })
+                    .catch(() => {
+                        document.getElementById('ledgerModalBody').innerHTML = '<div class="p-4 text-center text-danger">Error loading ledger.</div>';
+                    });
+            });
+        });
+    })();
+</script>
+}

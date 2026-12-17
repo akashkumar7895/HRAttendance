@@ -6,6 +6,7 @@ public interface IUnitOfWork : IDisposable
     IAttendanceRepository Attendances { get; }
     ILeaveRequestRepository LeaveRequests { get; }
     ILeaveTypeRepository LeaveTypes { get; }
+    ILeaveBalanceRepository LeaveBalances { get; }
     IPayrollRepository Payrolls { get; }
     IAppraisalNotificationRepository AppraisalNotifications { get; }
     IPerformanceAppraisalRepository PerformanceAppraisals { get; }
