@@ -1,4 +1,5 @@
 @model IEnumerable<Employee>
+@using HRAttendanceMVC.Domain.Enums
 @using HRAttendanceMVC.Domain.Helpers
 @{
     ViewData["Title"] = "Employees";
@@ -7,11 +8,18 @@
     int archivedCount = ViewBag.ArchivedCount ?? (Model?.Count(x => !x.IsActive) ?? 0);
     var returnUrl = Context.Request.Path + Context.Request.QueryString;
     bool canEditEmployees = PermissionConstants.HasEditPermission(User, PermissionConstants.Employees);
+    var employeeList = Model?.ToList() ?? new List<Employee>();
+    var departments = employeeList
+        .Select(e => e.Department?.Trim())
+        .Where(d => !string.IsNullOrWhiteSpace(d))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .OrderBy(d => d)
+        .ToList();
 
     var gridFields = new (string Key, string Label, bool DefaultVisible)[]
     {
         ("code", "Code", true),
-        ("serial", "Serial No.", true),
+        ("serial", "Serial No.", false),
         ("name", "Name", true),
         ("email", "Email", true),
         ("phone", "Phone", false),
@@ -19,7 +27,7 @@
         ("designation", "Designation", true),
         ("category", "Category", true),
         ("joining", "Joining Date", true),
-        ("lastAppraisal", "Last Appraisal", true),
+        ("lastAppraisal", "Last Appraisal", false),
         ("appraisalDate", "Appraisal Date", true),
         ("status", "Status", true)
     };
@@ -65,7 +73,137 @@
         overflow: hidden;
         text-overflow: ellipsis;
     }
+
+    /* Compact Employee List Toolbar & Reduced Horizontal Scroll */
+    .emp-toolbar-card {
+        position: sticky;
+        top: 8px;
+        z-index: 20;
+        border: 1px solid #e5e7eb;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.98);
+        backdrop-filter: blur(6px);
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+    }
+    #employeeGridTable {
+        font-size: 0.815rem;
+    }
+    #employeeGridTable th,
+    #employeeGridTable td {
+        padding: 0.45rem 0.45rem;
+        vertical-align: middle;
+    }
+    #employeeGridTable thead th {
+        background-color: #f8f9fc;
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: #495057;
+        border-bottom: 1px solid #e5e7eb;
+    }
+    .emp-wrap-col {
+        max-width: 135px;
+        white-space: normal;
+        word-break: break-word;
+        line-height: 1.28;
+    }
+    .emp-email-col {
+        max-width: 155px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.28;
+    }
+    .emp-action-col {
+        white-space: nowrap;
+    }
+    .emp-action-btn {
+        font-size: 0.74rem;
+        padding: 0.2rem 0.45rem;
+        line-height: 1.2;
+        white-space: nowrap;
+    }
+    .emp-pagination-bar {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.75rem 1rem;
+        background: #f8f9fc;
+        border-top: 1px solid #e9ecef;
+    }
+    .emp-pagination .page-link {
+        color: #6b21a8;
+        border-color: #e5e7eb;
+        font-size: 0.82rem;
+        padding: 0.3rem 0.6rem;
+    }
+    .emp-pagination .page-item.active .page-link {
+        background-color: #7c3aed;
+        border-color: #7c3aed;
+        color: #ffffff;
+    }
+    .emp-pagination .page-item.disabled .page-link {
+        color: #9ca3af;
+    }
+
+    /* Unified full-box hover & focus for Search bar and Page # Go group */
+    .emp-unified-group {
+        border: 1px solid #d1d5db;
+        border-radius: 8px;
+        background-color: #ffffff;
+        overflow: hidden;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .emp-unified-group:hover {
+        border-color: #9602cb;
+        box-shadow: 0 0 0 0.15rem rgba(150, 2, 203, 0.12);
+    }
+    .emp-unified-group:focus-within {
+        border-color: #7c3aed;
+        box-shadow: 0 0 0 0.2rem rgba(124, 58, 237, 0.2);
+    }
+    .emp-unified-group .input-group-text,
+    .emp-unified-group .form-control,
+    .emp-unified-group .btn {
+        border: 0 !important;
+        box-shadow: none !important;
+        background-color: transparent !important;
+    }
+    .emp-unified-group .emp-jump-btn {
+        border-left: 1px solid #e5e7eb !important;
+        background-color: #f8f9fc !important;
+        color: #4b5563;
+        font-weight: 600;
+        transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .emp-unified-group .emp-jump-btn:hover {
+        background-color: #7c3aed !important;
+        color: #ffffff !important;
+    }
+    .emp-unified-group .emp-clear-btn {
+        color: #6b7280;
+    }
+    .emp-unified-group .emp-clear-btn:hover {
+        color: #dc2626;
+        background-color: #fef2f2 !important;
+    }
+    .emp-toolbar-select {
+        border-color: #d1d5db;
+        border-radius: 8px !important;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .emp-toolbar-select:hover {
+        border-color: #9602cb;
+        box-shadow: 0 0 0 0.15rem rgba(150, 2, 203, 0.12);
+    }
+    .emp-toolbar-select:focus {
+        border-color: #7c3aed;
+        box-shadow: 0 0 0 0.2rem rgba(124, 58, 237, 0.2);
+    }
 </style>
+
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
     <div>
         <h2 class="mb-1">Employees</h2>
@@ -123,145 +261,255 @@
     </div>
 </div>
 
-<div class="table-responsive card">
-    <table class="table table-hover align-middle mb-0" id="employeeGridTable">
-        <thead class="text-nowrap">
-            <tr>
-                <th data-col="code">Code</th>
-                <th data-col="serial">Serial No.</th>
-                <th data-col="name">Name</th>
-                <th data-col="email">Email</th>
-                <th data-col="phone" class="d-none">Phone</th>
-                <th data-col="department">Department</th>
-                <th data-col="designation">Designation</th>
-                <th data-col="category">Category</th>
-                <th data-col="joining">Joining Date</th>
-                <th data-col="lastAppraisal">Last Appraisal</th>
-                <th data-col="appraisalDate">Appraisal Date</th>
-                <th data-col="status">Status</th>
-                <th data-col="action">Action</th>
-            </tr>
-        </thead>
-        <tbody>
-            @if (!(Model?.Any() ?? false))
-            {
-                <tr>
-                    <td id="empEmptyCell" colspan="12" class="text-center text-muted py-4">
-                        @(showArchived ? "No archived / inactive employees found." : "No active employees found.")
-                    </td>
-                </tr>
-            }
-            else
-            {
-                @foreach (var x in Model)
+<!-- Search, Quick Filter & Top Pagination Bar -->
+<div class="emp-toolbar-card p-3 mb-3" id="empSearchToolbar">
+    <div class="row g-2 align-items-center">
+        <div class="col-12 col-md-5 col-lg-4">
+            <div class="input-group input-group-sm emp-unified-group">
+                <span class="input-group-text text-muted">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                </span>
+                <input type="text"
+                       id="empSearchInput"
+                       class="form-control"
+                       placeholder="Search name, code, email, dept... (Press /)"
+                       aria-label="Search employees" />
+                <button type="button" id="btnClearEmpSearch" class="btn emp-clear-btn d-none" title="Clear search">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+        </div>
+        <div class="col-6 col-md-3 col-lg-2">
+            <select id="empCategoryFilter" class="form-select form-select-sm emp-toolbar-select" aria-label="Filter by category">
+                <option value="">All Categories</option>
+                @foreach (var cat in DomainStatusNames.EmployeeCategories)
                 {
-                    var anchorDate = (x.LastAppraisalDate ?? x.JoiningDate).Date;
-                    var daysSinceAnchor = (HRAttendanceMVC.Domain.Helpers.TimeHelper.Today - anchorDate).Days;
-                    var nextAppraisal = (x.NextAppraisalDate ?? anchorDate.AddDays(365)).Date;
-                    bool isAppraisalDue = x.IsActive && HRAttendanceMVC.Domain.Helpers.TimeHelper.Today >= nextAppraisal;
+                    <option value="@cat">@DomainStatusNames.GetShortCategoryLabel(cat)</option>
+                }
+            </select>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+            <select id="empDepartmentFilter" class="form-select form-select-sm emp-toolbar-select" aria-label="Filter by department">
+                <option value="">All Departments</option>
+                @foreach (var dept in departments)
+                {
+                    <option value="@dept">@dept</option>
+                }
+            </select>
+        </div>
+        <div class="col-12 col-lg-4 d-flex flex-wrap justify-content-lg-end align-items-center gap-2">
+            <div class="d-flex align-items-center gap-1">
+                <label for="empPageSizeSelect" class="small text-muted mb-0 text-nowrap">Rows:</label>
+                <select id="empPageSizeSelect" class="form-select form-select-sm emp-toolbar-select" style="width: auto;">
+                    <option value="10" selected>10</option>
+                    <option value="25">25</option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                    <option value="0">All</option>
+                </select>
+            </div>
+            <span id="empTopRangeInfo" class="badge bg-light text-dark border fw-semibold text-nowrap">0–0 of 0</span>
+            <div class="btn-group btn-group-sm" role="group" aria-label="Top Pagination">
+                <button type="button" class="btn btn-outline-secondary" id="btnTopFirst" title="First page">
+                    <i class="fa-solid fa-angles-left"></i>
+                </button>
+                <button type="button" class="btn btn-outline-secondary" id="btnTopPrev" title="Previous page">
+                    <i class="fa-solid fa-chevron-left"></i>
+                </button>
+                <span class="btn btn-light border disabled text-dark fw-semibold px-2" id="empTopPageBadge">1 / 1</span>
+                <button type="button" class="btn btn-outline-secondary" id="btnTopNext" title="Next page">
+                    <i class="fa-solid fa-chevron-right"></i>
+                </button>
+                <button type="button" class="btn btn-outline-secondary" id="btnTopLast" title="Last page">
+                    <i class="fa-solid fa-angles-right"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0" id="employeeGridTable">
+            <thead class="text-nowrap">
+                <tr>
+                    <th data-col="code">Code</th>
+                    <th data-col="serial" class="d-none">Serial No.</th>
+                    <th data-col="name">Name</th>
+                    <th data-col="email">Email</th>
+                    <th data-col="phone" class="d-none">Phone</th>
+                    <th data-col="department">Department</th>
+                    <th data-col="designation">Designation</th>
+                    <th data-col="category">Category</th>
+                    <th data-col="joining">Joining Date</th>
+                    <th data-col="lastAppraisal" class="d-none">Last Appraisal</th>
+                    <th data-col="appraisalDate">Appraisal Date</th>
+                    <th data-col="status">Status</th>
+                    <th data-col="action">Action</th>
+                </tr>
+            </thead>
+            <tbody id="employeeTableBody">
+                @if (!employeeList.Any())
+                {
                     <tr>
-                        <td data-col="code">@x.EmployeeCode</td>
-                        <td data-col="serial">@(string.IsNullOrWhiteSpace(x.EmployeeSerialNumber) ? "-" : x.EmployeeSerialNumber)</td>
-                        <td data-col="name">@x.FullName</td>
-                        <td data-col="email">@x.Email</td>
-                        <td data-col="phone" class="d-none">@(string.IsNullOrWhiteSpace(x.Phone) ? "-" : x.Phone)</td>
-                        <td data-col="department">@x.Department</td>
-                        <td data-col="designation">@x.Designation</td>
-                        <td data-col="category"><span class="badge bg-light text-dark border">@x.EmployeeCategory</span></td>
-                        <td data-col="joining">
-                            @x.JoiningDate.ToString("dd-MM-yyyy")
-                            @if (x.IsActive && daysSinceAnchor >= 365)
-                            {
-                                <div class="mt-1">
-                                    <span class="badge bg-warning-subtle text-dark border border-warning-subtle" style="font-size: 10px;" title="Eligible for 365-day appraisal notification">
-                                        @(daysSinceAnchor / 365) Yr+ (@daysSinceAnchor d)
-                                    </span>
-                                </div>
-                            }
-                        </td>
-                        <td data-col="lastAppraisal" class="text-nowrap">
-                            @(x.LastAppraisalDate.HasValue ? x.LastAppraisalDate.Value.ToString("dd-MM-yyyy") : "-")
-                        </td>
-                        <td data-col="appraisalDate" class="text-nowrap">
-                            <span class="fw-semibold @(isAppraisalDue ? "text-danger" : "text-dark")">@nextAppraisal.ToString("dd-MM-yyyy")</span>
-                            @if (isAppraisalDue)
-                            {
-                                <span class="badge bg-danger ms-1" style="font-size: 10px;">Due</span>
-                            }
-                            @if (canEditEmployees && x.IsActive)
-                            {
-                                <div class="d-flex gap-1 mt-1">
-                                    <form asp-action="AdjustAppraisalDate" asp-route-id="@x.Id" method="post" class="d-inline">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="daysDelta" value="-7" />
-                                        <input type="hidden" name="returnUrl" value="@returnUrl" />
-                                        <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 10px;" title="Decrease appraisal date by 7 days">-7d</button>
-                                    </form>
-                                    <form asp-action="AdjustAppraisalDate" asp-route-id="@x.Id" method="post" class="d-inline">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="daysDelta" value="-1" />
-                                        <input type="hidden" name="returnUrl" value="@returnUrl" />
-                                        <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 10px;" title="Decrease appraisal date by 1 day">-1d</button>
-                                    </form>
-                                    <form asp-action="AdjustAppraisalDate" asp-route-id="@x.Id" method="post" class="d-inline">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="daysDelta" value="1" />
-                                        <input type="hidden" name="returnUrl" value="@returnUrl" />
-                                        <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 10px;" title="Increase appraisal date by 1 day">+1d</button>
-                                    </form>
-                                    <form asp-action="AdjustAppraisalDate" asp-route-id="@x.Id" method="post" class="d-inline">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="daysDelta" value="7" />
-                                        <input type="hidden" name="returnUrl" value="@returnUrl" />
-                                        <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 10px;" title="Increase appraisal date by 7 days">+7d</button>
-                                    </form>
-                                </div>
-                            }
-                        </td>
-                        <td data-col="status">
-                            <span class="badge @(x.IsActive ? "bg-success" : "bg-secondary")">
-                                @(x.IsActive ? "Active" : "Inactive")
-                            </span>
-                        </td>
-                        <td data-col="action" class="text-nowrap">
-                            @if (canEditEmployees)
-                            {
-                                <a class="btn btn-sm btn-outline-primary" asp-action="Edit" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl">Edit</a>
-                                @if (x.IsActive)
-                                {
-                                    <form asp-action="Deactivate" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl" method="post" class="d-inline" onsubmit="return confirm('Deactivate and archive this employee? Past attendance, leave, and payroll records will stay safe.');">
-                                        @Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-warning">Deactivate</button>
-                                    </form>
-                                }
-                                else
-                                {
-                                    <form asp-action="Activate" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl" method="post" class="d-inline" onsubmit="return confirm('Restore this employee to the Active List?');">
-                                        @Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-success">Activate</button>
-                                    </form>
-                                }
-                                <form asp-action="Delete" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl" method="post" class="d-inline" onsubmit="return confirm('Delete this employee and any linked attendance, leave, and payroll records? Use Deactivate to preserve history.');">
-                                    @Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-danger">Delete</button>
-                                </form>
-                            }
-                            else
-                            {
-                                <span class="badge bg-light text-secondary border">Read Only</span>
-                            }
+                        <td id="empEmptyCell" colspan="10" class="text-center text-muted py-4">
+                            @(showArchived ? "No archived / inactive employees found." : "No active employees found.")
                         </td>
                     </tr>
                 }
-            }
-        </tbody>
-    </table>
+                else
+                {
+                    @foreach (var x in employeeList)
+                    {
+                        var anchorDate = (x.LastAppraisalDate ?? x.JoiningDate).Date;
+                        var daysSinceAnchor = (HRAttendanceMVC.Domain.Helpers.TimeHelper.Today - anchorDate).Days;
+                        var nextAppraisal = (x.NextAppraisalDate ?? anchorDate.AddDays(365)).Date;
+                        bool isAppraisalDue = x.IsActive && HRAttendanceMVC.Domain.Helpers.TimeHelper.Today >= nextAppraisal;
+                        var empCatCls = x.EmployeeCategory switch
+                        {
+                            DomainStatusNames.EmployeeCategoryPermanent => "bg-success-subtle text-success border border-success-subtle",
+                            DomainStatusNames.EmployeeCategoryProbational => "badge-probational",
+                            DomainStatusNames.EmployeeCategoryContractual => "bg-warning-subtle text-warning-emphasis border border-warning-subtle",
+                            DomainStatusNames.EmployeeCategoryUnderTraining => "bg-info-subtle text-info-emphasis border border-info-subtle",
+                            _ => "bg-light text-dark border"
+                        };
+                        var searchBlob = $"{x.EmployeeCode} {x.EmployeeSerialNumber} {x.FullName} {x.Email} {x.Phone} {x.Department} {x.Designation} {x.EmployeeCategory}".ToLowerInvariant();
+                        <tr class="emp-data-row"
+                            data-search="@searchBlob"
+                            data-category="@x.EmployeeCategory"
+                            data-department="@x.Department">
+                            <td data-col="code" class="text-nowrap fw-semibold">@x.EmployeeCode</td>
+                            <td data-col="serial" class="d-none text-nowrap">@(string.IsNullOrWhiteSpace(x.EmployeeSerialNumber) ? "-" : x.EmployeeSerialNumber)</td>
+                            <td data-col="name" class="emp-wrap-col fw-semibold text-dark">@x.FullName</td>
+                            <td data-col="email" class="emp-email-col text-muted">@x.Email</td>
+                            <td data-col="phone" class="d-none text-nowrap">@(string.IsNullOrWhiteSpace(x.Phone) ? "-" : x.Phone)</td>
+                            <td data-col="department" class="emp-wrap-col">@x.Department</td>
+                            <td data-col="designation" class="emp-wrap-col">@x.Designation</td>
+                            <td data-col="category" class="text-nowrap">
+                                <span class="badge rounded-pill @empCatCls" title="@x.EmployeeCategory">@DomainStatusNames.GetShortCategoryLabel(x.EmployeeCategory)</span>
+                            </td>
+                            <td data-col="joining" class="text-nowrap">
+                                @x.JoiningDate.ToString("dd-MM-yyyy")
+                                @if (x.IsActive && daysSinceAnchor >= 365)
+                                {
+                                    <div class="mt-1">
+                                        <span class="badge bg-warning-subtle text-dark border border-warning-subtle" style="font-size: 10px;" title="Eligible for 365-day appraisal notification">
+                                            @(daysSinceAnchor / 365) Yr+ (@daysSinceAnchor d)
+                                        </span>
+                                    </div>
+                                }
+                            </td>
+                            <td data-col="lastAppraisal" class="d-none text-nowrap">
+                                @(x.LastAppraisalDate.HasValue ? x.LastAppraisalDate.Value.ToString("dd-MM-yyyy") : "-")
+                            </td>
+                            <td data-col="appraisalDate" class="text-nowrap">
+                                <span class="fw-semibold @(isAppraisalDue ? "text-danger" : "text-dark")">@nextAppraisal.ToString("dd-MM-yyyy")</span>
+                                @if (isAppraisalDue)
+                                {
+                                    <span class="badge bg-danger ms-1" style="font-size: 10px;">Due</span>
+                                }
+                                @if (canEditEmployees && x.IsActive)
+                                {
+                                    <div class="d-flex gap-1 mt-1">
+                                        <form asp-action="AdjustAppraisalDate" asp-route-id="@x.Id" method="post" class="d-inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="daysDelta" value="-7" />
+                                            <input type="hidden" name="returnUrl" value="@returnUrl" class="emp-return-url-input" />
+                                            <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 10px;" title="Decrease appraisal date by 7 days">-7d</button>
+                                        </form>
+                                        <form asp-action="AdjustAppraisalDate" asp-route-id="@x.Id" method="post" class="d-inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="daysDelta" value="-1" />
+                                            <input type="hidden" name="returnUrl" value="@returnUrl" class="emp-return-url-input" />
+                                            <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 10px;" title="Decrease appraisal date by 1 day">-1d</button>
+                                        </form>
+                                        <form asp-action="AdjustAppraisalDate" asp-route-id="@x.Id" method="post" class="d-inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="daysDelta" value="1" />
+                                            <input type="hidden" name="returnUrl" value="@returnUrl" class="emp-return-url-input" />
+                                            <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 10px;" title="Increase appraisal date by 1 day">+1d</button>
+                                        </form>
+                                        <form asp-action="AdjustAppraisalDate" asp-route-id="@x.Id" method="post" class="d-inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="daysDelta" value="7" />
+                                            <input type="hidden" name="returnUrl" value="@returnUrl" class="emp-return-url-input" />
+                                            <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 10px;" title="Increase appraisal date by 7 days">+7d</button>
+                                        </form>
+                                    </div>
+                                }
+                            </td>
+                            <td data-col="status" class="text-nowrap">
+                                <span class="badge @(x.IsActive ? "bg-success" : "bg-secondary")">
+                                    @(x.IsActive ? "Active" : "Inactive")
+                                </span>
+                            </td>
+                            <td data-col="action" class="emp-action-col">
+                                @if (canEditEmployees)
+                                {
+                                    <div class="d-inline-flex flex-nowrap align-items-center gap-1">
+                                        <a class="btn btn-outline-primary emp-action-btn emp-edit-link" asp-action="Edit" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl">Edit</a>
+                                        @if (x.IsActive)
+                                        {
+                                            <form asp-action="Deactivate" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl" method="post" class="d-inline emp-return-url-form" onsubmit="return confirm('Deactivate and archive this employee? Past attendance, leave, and payroll records will stay safe.');">
+                                                @Html.AntiForgeryToken()<button class="btn btn-outline-warning emp-action-btn">Deactivate</button>
+                                            </form>
+                                        }
+                                        else
+                                        {
+                                            <form asp-action="Activate" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl" method="post" class="d-inline emp-return-url-form" onsubmit="return confirm('Restore this employee to the Active List?');">
+                                                @Html.AntiForgeryToken()<button class="btn btn-outline-success emp-action-btn">Activate</button>
+                                            </form>
+                                        }
+                                        <form asp-action="Delete" asp-route-id="@x.Id" asp-route-returnUrl="@returnUrl" method="post" class="d-inline emp-return-url-form" onsubmit="return confirm('Delete this employee and any linked attendance, leave, and payroll records? Use Deactivate to preserve history.');">
+                                            @Html.AntiForgeryToken()<button class="btn btn-outline-danger emp-action-btn">Delete</button>
+                                        </form>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-light text-secondary border">Read Only</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    <tr id="empNoMatchRow" class="d-none">
+                        <td id="empNoMatchCell" colspan="10" class="text-center text-muted py-4">
+                            <div class="mb-2">No employees match your current search or filter.</div>
+                            <button type="button" id="btnResetEmpFilters" class="btn btn-sm btn-outline-primary">Reset Search &amp; Filters</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Bottom Pagination Bar (Always visible outside horizontal table scroll) -->
+    @if (employeeList.Any())
+    {
+        <div class="emp-pagination-bar" id="empBottomPaginationBar">
+            <div class="small text-muted" id="empBottomSummary">Showing 0 to 0 of 0 employees</div>
+
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <nav aria-label="Employee list pagination">
+                    <ul class="pagination pagination-sm mb-0 emp-pagination" id="empPaginationList"></ul>
+                </nav>
+                <div class="input-group input-group-sm emp-unified-group" style="width: 118px;">
+                    <input type="number" id="empJumpPageInput" min="1" class="form-control" placeholder="Page #" aria-label="Jump to page" />
+                    <button type="button" id="btnEmpJumpPage" class="btn emp-jump-btn">Go</button>
+                </div>
+            </div>
+        </div>
+    }
 </div>
 
 @section Scripts {
 <script>
     (function () {
-        const storageKey = 'hr_emp_grid_cols_v1';
+        const storageKey = 'hr_emp_grid_cols_v2';
         const checkboxes = Array.from(document.querySelectorAll('.emp-col-toggle'));
         const countEl = document.getElementById('empColCount');
         const emptyCell = document.getElementById('empEmptyCell');
+        const noMatchCell = document.getElementById('empNoMatchCell');
         const table = document.getElementById('employeeGridTable');
         const compactKeys = new Set(['code', 'name', 'department', 'designation', 'joining', 'appraisalDate', 'status']);
 
@@ -281,6 +529,7 @@
 
             if (countEl) countEl.textContent = String(selectedCount);
             if (emptyCell) emptyCell.setAttribute('colspan', String(selectedCount + 1));
+            if (noMatchCell) noMatchCell.setAttribute('colspan', String(selectedCount + 1));
 
             if (save) {
                 try {
@@ -342,6 +591,324 @@
                 applyVisibility(currentSet, true);
             });
         }
+
+        // ---- Search, Filter & Pagination ----
+        const rows = Array.from(document.querySelectorAll('#employeeTableBody tr.emp-data-row'));
+        const searchInput = document.getElementById('empSearchInput');
+        const clearSearchBtn = document.getElementById('btnClearEmpSearch');
+        const catSelect = document.getElementById('empCategoryFilter');
+        const deptSelect = document.getElementById('empDepartmentFilter');
+        const pageSizeSelect = document.getElementById('empPageSizeSelect');
+        const topRangeInfo = document.getElementById('empTopRangeInfo');
+        const topPageBadge = document.getElementById('empTopPageBadge');
+        const btnTopFirst = document.getElementById('btnTopFirst');
+        const btnTopPrev = document.getElementById('btnTopPrev');
+        const btnTopNext = document.getElementById('btnTopNext');
+        const btnTopLast = document.getElementById('btnTopLast');
+        const searchToolbar = document.getElementById('empSearchToolbar');
+        const bottomSummary = document.getElementById('empBottomSummary');
+        const paginationList = document.getElementById('empPaginationList');
+        const noMatchRow = document.getElementById('empNoMatchRow');
+        const resetFiltersBtn = document.getElementById('btnResetEmpFilters');
+        const jumpInput = document.getElementById('empJumpPageInput');
+        const jumpBtn = document.getElementById('btnEmpJumpPage');
+
+        const pageSizeStorageKey = 'hr_emp_page_size_v1';
+        let currentPage = 1;
+        let pageSize = 10;
+
+        // Restore URL state (so returning from Edit/Adjust/Deactivate keeps page & search)
+        const urlParams = new URLSearchParams(window.location.search);
+        if (searchInput && urlParams.has('q')) searchInput.value = urlParams.get('q') || '';
+        if (catSelect && urlParams.has('cat')) catSelect.value = urlParams.get('cat') || '';
+        if (deptSelect && urlParams.has('dept')) deptSelect.value = urlParams.get('dept') || '';
+        if (urlParams.has('page')) {
+            const p = parseInt(urlParams.get('page') || '1', 10);
+            if (!isNaN(p) && p >= 1) currentPage = p;
+        }
+        try {
+            const savedSize = urlParams.get('pageSize') || localStorage.getItem(pageSizeStorageKey);
+            if (savedSize !== null && pageSizeSelect) {
+                const parsedSize = parseInt(savedSize, 10);
+                if ([0, 10, 25, 50, 100].includes(parsedSize)) {
+                    pageSize = parsedSize;
+                    pageSizeSelect.value = String(parsedSize);
+                }
+            }
+        } catch { }
+
+        function syncReturnUrls() {
+            const params = new URLSearchParams(window.location.search);
+            const q = searchInput ? searchInput.value.trim() : '';
+            const cat = catSelect ? catSelect.value : '';
+            const dept = deptSelect ? deptSelect.value : '';
+
+            if (q) params.set('q', q); else params.delete('q');
+            if (cat) params.set('cat', cat); else params.delete('cat');
+            if (dept) params.set('dept', dept); else params.delete('dept');
+            if (currentPage > 1) params.set('page', String(currentPage)); else params.delete('page');
+            if (pageSize !== 10) params.set('pageSize', String(pageSize)); else params.delete('pageSize');
+
+            const qs = params.toString();
+            const fullReturnUrl = window.location.pathname + (qs ? '?' + qs : '');
+            try {
+                window.history.replaceState(null, '', fullReturnUrl);
+            } catch { }
+
+            document.querySelectorAll('.emp-return-url-input').forEach(inp => { inp.value = fullReturnUrl; });
+            document.querySelectorAll('.emp-edit-link').forEach(a => {
+                try {
+                    const u = new URL(a.href, window.location.origin);
+                    u.searchParams.set('returnUrl', fullReturnUrl);
+                    a.href = u.pathname + u.search;
+                } catch { }
+            });
+            document.querySelectorAll('.emp-return-url-form').forEach(f => {
+                try {
+                    const u = new URL(f.action, window.location.origin);
+                    u.searchParams.set('returnUrl', fullReturnUrl);
+                    f.action = u.pathname + u.search;
+                } catch { }
+            });
+        }
+
+        function createPageItem(label, targetPage, disabled, active) {
+            const li = document.createElement('li');
+            li.className = 'page-item' + (disabled ? ' disabled' : '') + (active ? ' active' : '');
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'page-link';
+            btn.textContent = label;
+            if (!disabled && !active) {
+                btn.addEventListener('click', function () {
+                    currentPage = targetPage;
+                    renderTable();
+                    if (searchToolbar) {
+                        searchToolbar.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }
+                });
+            }
+            li.appendChild(btn);
+            return li;
+        }
+
+        function renderPaginationNumbers(totalPages) {
+            if (!paginationList) return;
+            paginationList.innerHTML = '';
+
+            paginationList.appendChild(createPageItem('«', 1, currentPage <= 1, false));
+            paginationList.appendChild(createPageItem('‹ Prev', currentPage - 1, currentPage <= 1, false));
+
+            const windowRadius = 2;
+            const startPage = Math.max(1, currentPage - windowRadius);
+            const endPage = Math.min(totalPages, currentPage + windowRadius);
+
+            if (startPage > 1) {
+                paginationList.appendChild(createPageItem('1', 1, false, currentPage === 1));
+                if (startPage > 2) {
+                    const dots = document.createElement('li');
+                    dots.className = 'page-item disabled';
+                    dots.innerHTML = '<span class="page-link">…</span>';
+                    paginationList.appendChild(dots);
+                }
+            }
+
+            for (let p = startPage; p <= endPage; p++) {
+                paginationList.appendChild(createPageItem(String(p), p, false, p === currentPage));
+            }
+
+            if (endPage < totalPages) {
+                if (endPage < totalPages - 1) {
+                    const dots = document.createElement('li');
+                    dots.className = 'page-item disabled';
+                    dots.innerHTML = '<span class="page-link">…</span>';
+                    paginationList.appendChild(dots);
+                }
+                paginationList.appendChild(createPageItem(String(totalPages), totalPages, false, currentPage === totalPages));
+            }
+
+            paginationList.appendChild(createPageItem('Next ›', currentPage + 1, currentPage >= totalPages, false));
+            paginationList.appendChild(createPageItem('»', totalPages, currentPage >= totalPages, false));
+        }
+
+        function renderTable() {
+            if (rows.length === 0) {
+                if (topRangeInfo) topRangeInfo.textContent = '0–0 of 0';
+                if (topPageBadge) topPageBadge.textContent = '1 / 1';
+                if (btnTopFirst) btnTopFirst.disabled = true;
+                if (btnTopPrev) btnTopPrev.disabled = true;
+                if (btnTopNext) btnTopNext.disabled = true;
+                if (btnTopLast) btnTopLast.disabled = true;
+                return;
+            }
+
+            const q = searchInput ? searchInput.value.trim().toLowerCase() : '';
+            const cat = catSelect ? catSelect.value : '';
+            const dept = deptSelect ? deptSelect.value : '';
+
+            if (clearSearchBtn) {
+                clearSearchBtn.classList.toggle('d-none', q.length === 0);
+            }
+
+            const matched = rows.filter(row => {
+                const hay = row.dataset.search || '';
+                const rCat = row.dataset.category || '';
+                const rDept = row.dataset.department || '';
+                if (q && !hay.includes(q)) return false;
+                if (cat && rCat.toLowerCase() !== cat.toLowerCase()) return false;
+                if (dept && rDept.toLowerCase() !== dept.toLowerCase()) return false;
+                return true;
+            });
+
+            const totalMatched = matched.length;
+            const effectiveSize = pageSize === 0 ? Math.max(1, totalMatched) : pageSize;
+            const totalPages = Math.max(1, Math.ceil(totalMatched / effectiveSize));
+            if (currentPage > totalPages) currentPage = totalPages;
+            if (currentPage < 1) currentPage = 1;
+
+            const startIdx = totalMatched === 0 ? 0 : (currentPage - 1) * effectiveSize;
+            const endIdx = Math.min(totalMatched, startIdx + effectiveSize);
+            const pageSet = new Set(matched.slice(startIdx, endIdx));
+
+            rows.forEach(row => {
+                row.classList.toggle('d-none', !pageSet.has(row));
+            });
+
+            if (noMatchRow) {
+                noMatchRow.classList.toggle('d-none', totalMatched > 0);
+            }
+
+            const displayFrom = totalMatched === 0 ? 0 : startIdx + 1;
+            if (topRangeInfo) {
+                topRangeInfo.textContent = `${displayFrom}–${endIdx} of ${totalMatched}`;
+            }
+            if (topPageBadge) {
+                topPageBadge.textContent = `${currentPage} / ${totalPages}`;
+            }
+            if (btnTopFirst) btnTopFirst.disabled = currentPage <= 1;
+            if (btnTopPrev) btnTopPrev.disabled = currentPage <= 1;
+            if (btnTopNext) btnTopNext.disabled = currentPage >= totalPages;
+            if (btnTopLast) {
+                btnTopLast.disabled = currentPage >= totalPages;
+                btnTopLast.dataset.totalPages = String(totalPages);
+            }
+
+            if (bottomSummary) {
+                const filteredNote = totalMatched < rows.length ? ` (filtered from ${rows.length} total)` : '';
+                bottomSummary.textContent = `Showing ${displayFrom} to ${endIdx} of ${totalMatched} employees${filteredNote}`;
+            }
+            if (jumpInput) {
+                jumpInput.max = String(totalPages);
+            }
+
+            renderPaginationNumbers(totalPages);
+            syncReturnUrls();
+        }
+
+        if (searchInput) {
+            searchInput.addEventListener('input', function () {
+                currentPage = 1;
+                renderTable();
+            });
+        }
+        if (clearSearchBtn && searchInput) {
+            clearSearchBtn.addEventListener('click', function () {
+                searchInput.value = '';
+                currentPage = 1;
+                renderTable();
+                searchInput.focus();
+            });
+        }
+        if (catSelect) {
+            catSelect.addEventListener('change', function () {
+                currentPage = 1;
+                renderTable();
+            });
+        }
+        if (deptSelect) {
+            deptSelect.addEventListener('change', function () {
+                currentPage = 1;
+                renderTable();
+            });
+        }
+        if (pageSizeSelect) {
+            pageSizeSelect.addEventListener('change', function () {
+                pageSize = parseInt(this.value, 10) || 0;
+                try {
+                    localStorage.setItem(pageSizeStorageKey, String(pageSize));
+                } catch { }
+                currentPage = 1;
+                renderTable();
+            });
+        }
+        if (btnTopFirst) {
+            btnTopFirst.addEventListener('click', function () {
+                if (currentPage > 1) {
+                    currentPage = 1;
+                    renderTable();
+                }
+            });
+        }
+        if (btnTopPrev) {
+            btnTopPrev.addEventListener('click', function () {
+                if (currentPage > 1) {
+                    currentPage--;
+                    renderTable();
+                }
+            });
+        }
+        if (btnTopNext) {
+            btnTopNext.addEventListener('click', function () {
+                currentPage++;
+                renderTable();
+            });
+        }
+        if (btnTopLast) {
+            btnTopLast.addEventListener('click', function () {
+                const tp = parseInt(this.dataset.totalPages || '1', 10) || 1;
+                if (currentPage < tp) {
+                    currentPage = tp;
+                    renderTable();
+                }
+            });
+        }
+        document.addEventListener('keydown', function (e) {
+            if (e.key === '/' && searchInput && document.activeElement !== searchInput) {
+                const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+                if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
+                    e.preventDefault();
+                    searchInput.focus();
+                    searchInput.select();
+                }
+            }
+        });
+        if (jumpBtn && jumpInput) {
+            const doJump = function () {
+                const val = parseInt(jumpInput.value, 10);
+                if (!isNaN(val) && val >= 1) {
+                    currentPage = val;
+                    renderTable();
+                }
+            };
+            jumpBtn.addEventListener('click', doJump);
+            jumpInput.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    doJump();
+                }
+            });
+        }
+        if (resetFiltersBtn) {
+            resetFiltersBtn.addEventListener('click', function () {
+                if (searchInput) searchInput.value = '';
+                if (catSelect) catSelect.value = '';
+                if (deptSelect) deptSelect.value = '';
+                currentPage = 1;
+                renderTable();
+            });
+        }
+
+        renderTable();
     })();
 </script>
 }
