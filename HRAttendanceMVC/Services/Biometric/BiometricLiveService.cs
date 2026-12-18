@@ -890,8 +890,13 @@ public sealed class BiometricLiveService
                         existing.CheckInSource = DomainStatusNames.SourceBiometric;
                         existing.Status = DomainStatusNames.AttendancePresent;
                         existing.DeviceId = deviceLabel;
-                        if (string.IsNullOrEmpty(existing.PunchSource))
+                        if (string.IsNullOrEmpty(existing.PunchSource) || existing.PunchSource == "System Auto")
                             existing.PunchSource = DomainStatusNames.SourceBiometric;
+                        if (!string.IsNullOrWhiteSpace(existing.Remarks)
+                            && existing.Remarks.StartsWith("Auto-marked Absent", StringComparison.OrdinalIgnoreCase))
+                        {
+                            existing.Remarks = "Biometric Punch";
+                        }
                         rowDirty = true;
                     }
                     else if (firstBioTime < existing.CheckIn.Value)

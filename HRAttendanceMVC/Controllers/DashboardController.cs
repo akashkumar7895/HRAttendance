@@ -18,6 +18,7 @@ public class DashboardController : Controller
     private readonly BiometricLiveService? _biometricService;
     private readonly IServiceProvider? _serviceProvider;
     private readonly IAppraisalNotificationService? _appraisalService;
+    private readonly TimeProvider _timeProvider;
 
     public DashboardController(
         IDashboardService dashboardService,
@@ -25,7 +26,8 @@ public class DashboardController : Controller
         AppDbContext? db = null,
         BiometricLiveService? biometricService = null,
         IServiceProvider? serviceProvider = null,
-        IAppraisalNotificationService? appraisalService = null)
+        IAppraisalNotificationService? appraisalService = null,
+        TimeProvider? timeProvider = null)
     {
         _dashboardService = dashboardService;
         _employeeService = employeeService;
@@ -33,6 +35,7 @@ public class DashboardController : Controller
         _biometricService = biometricService;
         _serviceProvider = serviceProvider;
         _appraisalService = appraisalService;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     private async Task EnrichEmployeeDesktopSummaryAsync(HRAttendanceMVC.Application.DTOs.EmployeeDashboardDto? dto)
@@ -97,10 +100,118 @@ public class DashboardController : Controller
                 }
             }
 
+            var nowIst = TimeHelper.NowFrom(_timeProvider);
+            HashSet<int>? hrScopeIds = null;
+            if (_db != null && orgId.HasValue && orgId.Value > 0)
+            {
+                hrScopeIds = await AttendanceAbsenceTracker.ResolveOrgHrIdsForHrAsync(_db, orgId.Value);
+                var officeEndTime = await AttendanceAbsenceTracker.GetOfficeEndTimeAsync(_db);
+                var reconcileStart = new DateTime(nowIst.Year, nowIst.Month, 1).AddMonths(-1);
+                await AttendanceAbsenceTracker.ReconcileMissingAbsencesAsync(
+                    _db,
+                    reconcileStart,
+                    nowIst.Date,
+                    nowIst,
+                    officeEndTime,
+                    hrScopeIds: hrScopeIds);
+            }
+
             var summary = await _dashboardService.GetDashboardSummaryAsync(orgId);
-            ViewBag.Employees = summary.ActiveEmployees;
-            ViewBag.TodayPresent = summary.TodayPresent;
-            ViewBag.TodayAbsent = Math.Max(0, summary.ActiveEmployees - summary.TodayPresent);
+            int viewEmployees = summary.ActiveEmployees;
+            int viewTodayPresent = summary.TodayPresent;
+            int viewTodayAbsent = summary.TodayAbsent;
+            int viewMonthAbsent = summary.MonthAbsentCount;
+            var recentAbsences = summary.RecentAbsences;
+
+            if (_db != null && hrScopeIds != null && hrScopeIds.Count > 0)
+            {
+                var today = nowIst.Date;
+                var monthStart = new DateTime(today.Year, today.Month, 1);
+
+                var scopedActiveEmps = await _db.Employees.AsNoTracking()
+                    .Where(e => e.IsActive && hrScopeIds.Contains(e.HrUserId))
+                    .Select(e => new { e.Id, e.JoiningDate })
+                    .ToListAsync();
+
+                var scopedEmpIds = scopedActiveEmps.Select(e => e.Id).ToList();
+                var todayLogs = await _db.Attendances.AsNoTracking()
+                    .Where(a => scopedEmpIds.Contains(a.EmployeeId)
+                        && a.AttendanceDate >= today
+                        && a.AttendanceDate < today.AddDays(1))
+                    .Select(a => new { a.EmployeeId, a.Status })
+                    .ToListAsync();
+
+                var approvedTodayLeaveEmpIds = (await _db.LeaveRequests.AsNoTracking()
+                    .Where(l => scopedEmpIds.Contains(l.EmployeeId)
+                        && l.Status == HRAttendanceMVC.Domain.Enums.DomainStatusNames.LeaveApproved
+                        && l.FromDate < today.AddDays(1)
+                        && l.ToDate >= today)
+                    .Select(l => l.EmployeeId)
+                    .Distinct()
+                    .ToListAsync()).ToHashSet();
+
+                bool isTodayHoliday = today.DayOfWeek == DayOfWeek.Sunday
+                    || await _db.CompanyEvents.AsNoTracking().AnyAsync(ev =>
+                        ev.EventType == "Holiday"
+                        && ev.EventDate >= today
+                        && ev.EventDate < today.AddDays(1)
+                        && (!ev.HrUserId.HasValue || hrScopeIds.Contains(ev.HrUserId.Value)));
+
+                var presentSet = todayLogs
+                    .Where(x => x.Status == HRAttendanceMVC.Domain.Enums.DomainStatusNames.AttendancePresent
+                        || x.Status == HRAttendanceMVC.Domain.Enums.DomainStatusNames.AttendanceHalfDay
+                        || x.Status == HRAttendanceMVC.Domain.Enums.DomainStatusNames.AttendanceWfh)
+                    .Select(x => x.EmployeeId)
+                    .ToHashSet();
+
+                var explicitAbsentSet = todayLogs
+                    .Where(x => x.Status == HRAttendanceMVC.Domain.Enums.DomainStatusNames.AttendanceAbsent)
+                    .Select(x => x.EmployeeId)
+                    .ToHashSet();
+
+                var onLeaveSet = todayLogs
+                    .Where(x => x.Status == HRAttendanceMVC.Domain.Enums.DomainStatusNames.AttendanceLeave
+                        || x.Status == "On Leave")
+                    .Select(x => x.EmployeeId)
+                    .ToHashSet();
+
+                viewEmployees = scopedActiveEmps.Count;
+                viewTodayPresent = presentSet.Count;
+                if (isTodayHoliday)
+                {
+                    viewTodayAbsent = explicitAbsentSet.Count;
+                }
+                else
+                {
+                    viewTodayAbsent = scopedActiveEmps.Count(e =>
+                        explicitAbsentSet.Contains(e.Id)
+                        || (e.JoiningDate.Date <= today
+                            && !presentSet.Contains(e.Id)
+                            && !onLeaveSet.Contains(e.Id)
+                            && !approvedTodayLeaveEmpIds.Contains(e.Id)));
+                }
+
+                viewMonthAbsent = await _db.Attendances.AsNoTracking()
+                    .CountAsync(a => scopedEmpIds.Contains(a.EmployeeId)
+                        && a.Status == HRAttendanceMVC.Domain.Enums.DomainStatusNames.AttendanceAbsent
+                        && a.AttendanceDate >= monthStart
+                        && a.AttendanceDate < today.AddDays(1));
+
+                recentAbsences = await _db.Attendances.AsNoTracking()
+                    .Include(a => a.Employee)
+                    .Where(a => scopedEmpIds.Contains(a.EmployeeId)
+                        && a.Status == HRAttendanceMVC.Domain.Enums.DomainStatusNames.AttendanceAbsent)
+                    .OrderByDescending(a => a.AttendanceDate)
+                    .ThenBy(a => a.Employee != null ? a.Employee.FirstName : "")
+                    .Take(10)
+                    .ToListAsync();
+            }
+
+            ViewBag.Employees = viewEmployees;
+            ViewBag.TodayPresent = viewTodayPresent;
+            ViewBag.TodayAbsent = viewTodayAbsent;
+            ViewBag.MonthAbsentCount = viewMonthAbsent;
+            ViewBag.HrRecentAbsences = recentAbsences;
             ViewBag.PendingLeaves = summary.PendingLeaves;
             ViewBag.TotalLeaveTypes = summary.TotalLeaveTypes;
             var hrEmpDto = User.IsInRole("HR") && !string.IsNullOrWhiteSpace(userEmail)
@@ -148,17 +259,33 @@ public class DashboardController : Controller
             var bioOrgId = PermissionConstants.GetOrganizationScopeId(User) ?? 0;
             if (_db != null && !string.IsNullOrWhiteSpace(userEmail))
             {
-                var empHrId = await _db.Employees.AsNoTracking()
+                var empInfo = await _db.Employees.AsNoTracking()
                     .Where(e => e.Email.ToLower() == userEmail.Trim().ToLower())
                     .OrderByDescending(e => e.IsActive)
-                    .Select(e => (int?)e.HrUserId)
+                    .Select(e => new { e.Id, e.HrUserId })
                     .FirstOrDefaultAsync();
-                if (empHrId.HasValue && empHrId.Value > 0)
+                if (empInfo != null && empInfo.HrUserId > 0)
                 {
-                    bioOrgId = await OrganizationAttendancePolicyHelper.ResolveOrgAdminUserIdAsync(_db, empHrId.Value);
+                    bioOrgId = await OrganizationAttendancePolicyHelper.ResolveOrgAdminUserIdAsync(_db, empInfo.HrUserId);
+                }
+                if (_biometricService != null && _serviceProvider != null && bioOrgId > 0)
+                {
+                    await _biometricService.SyncOrgPendingToAttendanceDbAsync(bioOrgId, _serviceProvider);
+                }
+                if (empInfo != null)
+                {
+                    var nowIst = TimeHelper.NowFrom(_timeProvider);
+                    var officeEndTime = await AttendanceAbsenceTracker.GetOfficeEndTimeAsync(_db);
+                    await AttendanceAbsenceTracker.ReconcileMissingAbsencesAsync(
+                        _db,
+                        new DateTime(nowIst.Year, nowIst.Month, 1).AddMonths(-1),
+                        nowIst.Date,
+                        nowIst,
+                        officeEndTime,
+                        employeeId: empInfo.Id);
                 }
             }
-            if (_biometricService != null && _serviceProvider != null && bioOrgId > 0)
+            else if (_biometricService != null && _serviceProvider != null && bioOrgId > 0)
             {
                 await _biometricService.SyncOrgPendingToAttendanceDbAsync(bioOrgId, _serviceProvider);
             }
@@ -174,6 +301,7 @@ public class DashboardController : Controller
                 ViewBag.Employees = empData.Employee.IsActive ? 1 : 0;
                 ViewBag.TodayPresent = isPresentToday ? 1 : 0;
                 ViewBag.TodayAbsent = empData.TodayAttendanceStatus == "Absent" ? 1 : 0;
+                ViewBag.MonthAbsentCount = empData.MonthAbsentDays;
                 ViewBag.PendingLeaves = empData.PendingLeavesCount;
                 ViewBag.TotalLeaveTypes = await _dashboardService.GetLeaveTypeCountForHrAsync(empData.Employee.HrUserId);
                 ViewBag.EmployeeData = empData;

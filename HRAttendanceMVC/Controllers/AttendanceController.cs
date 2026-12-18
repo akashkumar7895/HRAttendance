@@ -223,16 +223,6 @@ public class AttendanceController : Controller
             }
         }
 
-        var query = _db.Attendances
-            .Include(x => x.Employee)
-            .AsNoTracking()
-            .Where(x => x.AttendanceDate >= MinAttendanceDate);
-
-        if (isPreFormationRequest)
-        {
-            query = query.Where(_ => false);
-        }
-
         HashSet<int> allowedHrIds = new();
         int? myEmpId = null;
 
@@ -251,18 +241,62 @@ public class AttendanceController : Controller
                 ViewBag.AbsentCount = 0;
                 return View(new List<Attendance>());
             }
-            query = query.Where(x => x.EmployeeId == myEmpId.Value);
         }
         else if (!IsSuperAdmin && (User.IsInRole("HR") || User.IsInRole("Admin")))
         {
             allowedHrIds = await GetAllowedHrScopeIdsAsync();
+            if (mine)
+            {
+                myEmpId = await GetMyEmployeeIdAsync();
+            }
+        }
+
+        var officeEndTime = await GetOfficeEndTimeAsync();
+        if (!isPreFormationRequest)
+        {
+            var periodStart = date.HasValue
+                ? date.Value.Date
+                : (selectedMonth == 0
+                    ? new DateTime(selectedYear, 1, 1)
+                    : new DateTime(selectedYear, selectedMonth, 1));
+            var periodEnd = date.HasValue
+                ? date.Value.Date
+                : (selectedMonth == 0
+                    ? new DateTime(selectedYear, 12, 31)
+                    : periodStart.AddMonths(1).AddDays(-1));
+
+            await AttendanceAbsenceTracker.ReconcileMissingAbsencesAsync(
+                _db,
+                periodStart,
+                periodEnd,
+                TimeHelper.NowFrom(_timeProvider),
+                officeEndTime,
+                hrScopeIds: (IsEmployeeRole || mine || IsSuperAdmin) ? null : allowedHrIds,
+                employeeId: (IsEmployeeRole || mine) ? myEmpId : null);
+        }
+
+        var query = _db.Attendances
+            .Include(x => x.Employee)
+            .AsNoTracking()
+            .Where(x => x.AttendanceDate >= MinAttendanceDate);
+
+        if (isPreFormationRequest)
+        {
+            query = query.Where(_ => false);
+        }
+
+        if (IsEmployeeRole)
+        {
+            query = query.Where(x => x.EmployeeId == myEmpId!.Value);
+        }
+        else if (!IsSuperAdmin && (User.IsInRole("HR") || User.IsInRole("Admin")))
+        {
             if (allowedHrIds.Count > 0)
             {
                 query = query.Where(x => x.Employee != null && allowedHrIds.Contains(x.Employee.HrUserId));
             }
             if (mine)
             {
-                myEmpId = await GetMyEmployeeIdAsync();
                 query = myEmpId.HasValue
                     ? query.Where(x => x.EmployeeId == myEmpId.Value)
                     : query.Where(_ => false);
@@ -392,7 +426,7 @@ public class AttendanceController : Controller
             .ToDictionaryAsync(x => x.Date, x => (x.Present, x.Absent));
 
         ViewBag.DailyCounts = dailyCounts;
-        ViewBag.OfficeEndTime = await GetOfficeEndTimeAsync();
+        ViewBag.OfficeEndTime = officeEndTime;
         ViewBag.ServerNow = TimeHelper.NowFrom(_timeProvider);
         ViewBag.EditedOnly = editedOnly;
         ViewBag.EmployeeEditedCount = list.Count(x => x.IsEditedByEmployee);
@@ -659,6 +693,29 @@ public class AttendanceController : Controller
         }
         var endExclusive = end.AddDays(1);
 
+        int? exportMyId = null;
+        HashSet<int>? exportHrIds = null;
+        if (IsEmployeeRole)
+        {
+            exportMyId = await GetMyEmployeeIdAsync();
+        }
+        else if (!IsSuperAdmin)
+        {
+            exportHrIds = await GetAllowedHrScopeIdsAsync();
+        }
+
+        if (!IsEmployeeRole || exportMyId.HasValue)
+        {
+            await AttendanceAbsenceTracker.ReconcileMissingAbsencesAsync(
+                _db,
+                start,
+                end,
+                TimeHelper.NowFrom(_timeProvider),
+                await GetOfficeEndTimeAsync(),
+                hrScopeIds: exportHrIds,
+                employeeId: exportMyId);
+        }
+
         var query = _db.Attendances
             .Include(x => x.Employee)
             .AsNoTracking()
@@ -668,22 +725,20 @@ public class AttendanceController : Controller
 
         if (IsEmployeeRole)
         {
-            var myId = await GetMyEmployeeIdAsync();
-            if (!myId.HasValue)
+            if (!exportMyId.HasValue)
             {
                 query = query.Where(_ => false);
             }
             else
             {
-                query = query.Where(x => x.EmployeeId == myId.Value);
+                query = query.Where(x => x.EmployeeId == exportMyId.Value);
             }
         }
         else if (!IsSuperAdmin)
         {
-            var allowedHrIds = await GetAllowedHrScopeIdsAsync();
-            if (allowedHrIds.Count > 0)
+            if (exportHrIds != null && exportHrIds.Count > 0)
             {
-                query = query.Where(x => x.Employee != null && allowedHrIds.Contains(x.Employee.HrUserId));
+                query = query.Where(x => x.Employee != null && exportHrIds.Contains(x.Employee.HrUserId));
             }
         }
 

@@ -21,10 +21,13 @@ public class EmployeeDashboardDto
     public int? TodayAttendanceId { get; set; }
     public string? Remarks { get; set; }
     public int TotalPresentDays { get; set; }
+    public int TotalAbsentDays { get; set; }
+    public int MonthAbsentDays { get; set; }
     public int PendingLeavesCount { get; set; }
     public int ApprovedLeavesCount { get; set; }
     public int RejectedLeavesCount { get; set; }
     public IReadOnlyList<Attendance> RecentAttendances { get; set; } = new List<Attendance>();
+    public IReadOnlyList<Attendance> RecentAbsentAttendances { get; set; } = new List<Attendance>();
     public IReadOnlyList<LeaveRequest> RecentLeaves { get; set; } = new List<LeaveRequest>();
     public IReadOnlyList<Payroll> RecentPayrolls { get; set; } = new List<Payroll>();
 

@@ -51,7 +51,7 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
 
                 <div>
                     <h3>@ViewBag.Employees</h3>
-                    <p>Active Employees</p>
+                    <p>Active Employee</p>
                 </div>
 
             </a>
@@ -321,14 +321,42 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
                             </div>
 
                             <!-- Status Badge & Remarks -->
+                            @{
+                                bool isTodayAbsentStatus = string.Equals(empDto.TodayAttendanceStatus, "Absent", StringComparison.OrdinalIgnoreCase);
+                                bool isTodayOnLeaveStatus = string.Equals(empDto.TodayAttendanceStatus, "On Leave", StringComparison.OrdinalIgnoreCase);
+                                string statusBadgeClass = isTodayAbsentStatus
+                                    ? "bg-danger text-white"
+                                    : (isTodayOnLeaveStatus
+                                        ? "bg-secondary text-white"
+                                        : (empDto.IsPunchedOut
+                                            ? "bg-info text-dark"
+                                            : (empDto.IsOnBreak
+                                                ? "bg-warning text-dark"
+                                                : (empDto.IsPunchedIn ? "bg-success text-white" : "bg-secondary text-white"))));
+                                string statusIconClass = isTodayAbsentStatus
+                                    ? "fa-user-xmark"
+                                    : (isTodayOnLeaveStatus
+                                        ? "fa-calendar-minus"
+                                        : (empDto.IsPunchedOut
+                                            ? "fa-circle-check"
+                                            : (empDto.IsOnBreak
+                                                ? "fa-pause"
+                                                : (empDto.IsPunchedIn ? "fa-circle-play" : "fa-circle-dot"))));
+                                string statusLabel = isTodayAbsentStatus
+                                    ? "Absent"
+                                    : (isTodayOnLeaveStatus
+                                        ? "On Leave"
+                                        : (empDto.IsPunchedOut
+                                            ? "Completed for Today"
+                                            : (empDto.IsOnBreak
+                                                ? "On Break"
+                                                : (empDto.IsPunchedIn ? "Punched In / Working" : "Not Punched In"))));
+                            }
                             <div class="mt-3 d-flex flex-wrap align-items-center gap-2">
                                 <span class="small text-muted fw-semibold">Today's Status:</span>
-                                <span id="punchStatusBadge" class="badge rounded-pill px-3 py-2 fs-7 
-                                    @(empDto.IsPunchedOut ? "bg-info text-dark" : (empDto.IsOnBreak ? "bg-warning text-dark" : (empDto.IsPunchedIn ? "bg-success text-white" : "bg-secondary text-white")))">
-                                    <i id="punchStatusIcon" class="fa-solid @(empDto.IsPunchedOut ? "fa-circle-check" : (empDto.IsOnBreak ? "fa-pause" : (empDto.IsPunchedIn ? "fa-circle-play" : "fa-circle-dot"))) me-1"></i>
-                                    <span id="punchStatusText">
-                                        @(empDto.IsPunchedOut ? "Completed for Today" : (empDto.IsOnBreak ? "On Break" : (empDto.IsPunchedIn ? "Punched In / Working" : "Not Punched In")))
-                                    </span>
+                                <span id="punchStatusBadge" class="badge rounded-pill px-3 py-2 fs-7 @statusBadgeClass">
+                                    <i id="punchStatusIcon" class="fa-solid @statusIconClass me-1"></i>
+                                    <span id="punchStatusText">@statusLabel</span>
                                 </span>
 
                                 @if (!string.IsNullOrEmpty(empDto.Remarks))
@@ -600,8 +628,167 @@ href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
         </section>
     }
 
+    @if ((User.IsInRole("Admin") || User.IsInRole("HR")) && HRAttendanceMVC.Domain.Helpers.PermissionConstants.HasReadPermission(User, HRAttendanceMVC.Domain.Helpers.PermissionConstants.Attendance))
+    {
+        var hrRecentAbsences = ViewBag.HrRecentAbsences as IReadOnlyList<HRAttendanceMVC.Domain.Enities.Attendance>
+            ?? new List<HRAttendanceMVC.Domain.Enities.Attendance>();
+        int hrMonthAbsentCount = ViewBag.MonthAbsentCount ?? 0;
+
+        <section class="mb-4" id="hrAbsenceSummarySection">
+            <div class="card border-0 shadow-sm" style="border-radius: 16px; overflow: hidden;">
+                <div class="card-header bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="avatar-circle" style="width: 42px; height: 42px; background: #fef2f2;">
+                            <i class="fa-solid fa-user-xmark fs-5 text-danger"></i>
+                        </div>
+                        <div>
+                            <h5 class="mb-0 fw-bold">
+                                Employee Absence Summary
+                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-2">Today Absent: @ViewBag.TodayAbsent</span>
+                                <span class="badge bg-light text-dark border ms-1">This Month: @hrMonthAbsentCount</span>
+                            </h5>
+                            <p class="text-muted mb-0 small">Track which employees were absent and on which dates</p>
+                        </div>
+                    </div>
+                    <a asp-controller="Attendance" asp-action="Index" asp-route-status="Absent" class="btn btn-sm btn-outline-danger fw-semibold">
+                        <i class="fa-solid fa-calendar-xmark me-1"></i>View All Absent Records
+                    </a>
+                </div>
+                @if (hrRecentAbsences.Count == 0)
+                {
+                    <div class="card-body text-center py-4 text-muted small">
+                        <i class="fa-solid fa-circle-check text-success fs-4 d-block mb-1"></i>
+                        No employee absent records found in recent history.
+                    </div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover table-sm align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="ps-4">Employee</th>
+                                    <th>Department</th>
+                                    <th>Absent Date</th>
+                                    <th>Status</th>
+                                    <th>Remarks</th>
+                                    <th class="text-end pe-4">History</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var abs in hrRecentAbsences)
+                                {
+                                    <tr>
+                                        <td class="ps-4">
+                                            <div class="fw-semibold text-dark">@(abs.Employee?.FullName?.Trim() ?? $"Employee #{abs.EmployeeId}")</div>
+                                            @if (!string.IsNullOrWhiteSpace(abs.Employee?.EmployeeCode))
+                                            {
+                                                <span class="badge bg-light text-secondary border" style="font-size: 10px;">@abs.Employee.EmployeeCode</span>
+                                            }
+                                        </td>
+                                        <td class="text-muted small">@(abs.Employee?.Department ?? "-")</td>
+                                        <td>
+                                            <span class="fw-semibold text-dark">@abs.AttendanceDate.ToString("dd-MM-yyyy")</span>
+                                            <span class="text-muted small ms-1">(@abs.AttendanceDate.ToString("ddd"))</span>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-danger text-white">@abs.Status</span>
+                                        </td>
+                                        <td class="text-muted small">@(string.IsNullOrWhiteSpace(abs.Remarks) ? "-" : abs.Remarks)</td>
+                                        <td class="text-end pe-4">
+                                            <a asp-controller="Attendance"
+                                               asp-action="Index"
+                                               asp-route-date="@abs.AttendanceDate.ToString("yyyy-MM-dd")"
+                                               asp-route-status="Absent"
+                                               class="btn btn-sm btn-outline-primary">
+                                                View Date
+                                            </a>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+
     @if (User.IsInRole("Employee") && empDto != null && empDto.IsFound)
     {
+        <section class="mb-4" id="employeeAbsenceSummarySection">
+            <div class="card border-0 shadow-sm" style="border-radius: 16px; overflow: hidden;">
+                <div class="card-header bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="avatar-circle" style="width: 42px; height: 42px; background: #fef2f2;">
+                            <i class="fa-solid fa-calendar-xmark fs-5 text-danger"></i>
+                        </div>
+                        <div>
+                            <h4 class="mb-0 fw-bold">
+                                My Attendance &amp; Absence History
+                            </h4>
+                            <p class="text-muted mb-0 small">
+                                Present: <strong class="text-success">@empDto.TotalPresentDays</strong>
+                                &bull; Absent (This Month): <strong class="text-danger">@empDto.MonthAbsentDays</strong>
+                                &bull; Total Absent: <strong class="text-danger">@empDto.TotalAbsentDays</strong>
+                            </p>
+                        </div>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <a asp-controller="Attendance" asp-action="Index" asp-route-status="Absent" class="btn btn-sm btn-outline-danger fw-semibold">
+                            <i class="fa-solid fa-user-xmark me-1"></i>Absent Days
+                        </a>
+                        <a asp-controller="Attendance" asp-action="Index" class="btn btn-sm btn-outline-primary fw-semibold">
+                            <i class="fa-solid fa-calendar-check me-1"></i>Full Attendance
+                        </a>
+                    </div>
+                </div>
+                @if (empDto.RecentAbsentAttendances.Count == 0)
+                {
+                    <div class="card-body text-center py-4 text-muted small">
+                        <i class="fa-solid fa-circle-check text-success fs-4 d-block mb-1"></i>
+                        No absent days recorded.
+                    </div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover table-sm align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="ps-4">Absent Date</th>
+                                    <th>Day</th>
+                                    <th>Status</th>
+                                    <th>Remarks</th>
+                                    <th class="text-end pe-4">Details</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var abs in empDto.RecentAbsentAttendances)
+                                {
+                                    <tr>
+                                        <td class="ps-4 fw-semibold text-dark">@abs.AttendanceDate.ToString("dd-MM-yyyy")</td>
+                                        <td class="text-muted small">@abs.AttendanceDate.ToString("dddd")</td>
+                                        <td><span class="badge bg-danger text-white">@abs.Status</span></td>
+                                        <td class="text-muted small">@(string.IsNullOrWhiteSpace(abs.Remarks) ? "-" : abs.Remarks)</td>
+                                        <td class="text-end pe-4">
+                                            <a asp-controller="Attendance"
+                                               asp-action="Index"
+                                               asp-route-date="@abs.AttendanceDate.ToString("yyyy-MM-dd")"
+                                               asp-route-status="Absent"
+                                               class="btn btn-sm btn-outline-primary">
+                                                View
+                                            </a>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </section>
+
         <section class="my-payslips-section mb-4" id="myPayslipsSection">
             <div class="card border-0 shadow-sm" style="border-radius: 16px; overflow: hidden;">
                 <div class="card-header bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">

@@ -25,12 +25,36 @@ public class DashboardService : IDashboardService
         var pendingLeaves = await _unitOfWork.LeaveRequests.GetPendingCountAsync(hrUserId);
         var totalLeaveTypes = await _unitOfWork.LeaveTypes.GetCountAsync(hrUserId);
 
+        var recentLogs = await _unitOfWork.Attendances.GetAllWithEmployeeAsync(null, hrUserId, 500);
+        var monthStart = new DateTime(today.Year, today.Month, 1);
+        var monthAbsences = recentLogs
+            .Where(a => a.Status == DomainStatusNames.AttendanceAbsent
+                && a.AttendanceDate.Date >= monthStart
+                && a.AttendanceDate.Date <= today)
+            .OrderByDescending(a => a.AttendanceDate)
+            .ToList();
+        var recentAbsences = recentLogs
+            .Where(a => a.Status == DomainStatusNames.AttendanceAbsent)
+            .OrderByDescending(a => a.AttendanceDate)
+            .Take(10)
+            .ToList();
+
+        var todayAbsentExplicit = recentLogs.Count(a => a.AttendanceDate.Date == today && a.Status == DomainStatusNames.AttendanceAbsent);
+        var todayOnLeave = recentLogs.Count(a => a.AttendanceDate.Date == today
+            && (a.Status == DomainStatusNames.AttendanceLeave || a.Status == "On Leave"));
+        var todayAbsent = today.DayOfWeek == DayOfWeek.Sunday
+            ? todayAbsentExplicit
+            : Math.Max(todayAbsentExplicit, Math.Max(0, activeEmployees - todayPresent - todayOnLeave));
+
         return new DashboardSummaryDto
         {
             ActiveEmployees = activeEmployees,
             TodayPresent = todayPresent,
+            TodayAbsent = todayAbsent,
+            MonthAbsentCount = monthAbsences.Count,
             PendingLeaves = pendingLeaves,
-            TotalLeaveTypes = totalLeaveTypes
+            TotalLeaveTypes = totalLeaveTypes,
+            RecentAbsences = recentAbsences
         };
     }
 
@@ -91,10 +115,19 @@ public class DashboardService : IDashboardService
             FormattedWorkingDuration = workDuration,
             Remarks = todayAtt?.Remarks,
             TotalPresentDays = attendances.Count(x => x.Status == DomainStatusNames.AttendancePresent),
+            TotalAbsentDays = attendances.Count(x => x.Status == DomainStatusNames.AttendanceAbsent),
+            MonthAbsentDays = attendances.Count(x => x.Status == DomainStatusNames.AttendanceAbsent
+                && x.AttendanceDate.Year == today.Year
+                && x.AttendanceDate.Month == today.Month),
             PendingLeavesCount = leaveRequests.Count(x => x.Status == DomainStatusNames.LeavePending),
             ApprovedLeavesCount = leaveRequests.Count(x => x.Status == DomainStatusNames.LeaveApproved),
             RejectedLeavesCount = leaveRequests.Count(x => x.Status == DomainStatusNames.LeaveRejected),
             RecentAttendances = attendances.OrderByDescending(x => x.AttendanceDate).Take(5).ToList(),
+            RecentAbsentAttendances = attendances
+                .Where(x => x.Status == DomainStatusNames.AttendanceAbsent)
+                .OrderByDescending(x => x.AttendanceDate)
+                .Take(10)
+                .ToList(),
             RecentLeaves = leaveRequests.Take(5).ToList(),
             RecentPayrolls = payrolls.Take(12).ToList()
         };

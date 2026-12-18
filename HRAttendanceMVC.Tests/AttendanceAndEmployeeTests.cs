@@ -1531,6 +1531,169 @@ public class AttendanceAndEmployeeTests
         Assert.False(db.Payrolls.Any(p => p.EmployeeId == empToArchive.Id));
     }
 
+    [Fact]
+    public async Task AbsenceTracking_ShowsAbsentDateInAttendanceHistoryAndDashboard_ForBothHrAndEmployee_RespectingLeaveHolidayAndSunday()
+    {
+        using var db = TestDbFactory.CreateInMemoryContext();
+        var admin = TestDbFactory.CreateUser("admin.abs@test.local", DomainStatusNames.RoleAdmin);
+        var empUser = TestDbFactory.CreateUser("emp.abs@test.local", DomainStatusNames.RoleEmployee);
+        db.Users.AddRange(admin, empUser);
+        await db.SaveChangesAsync();
+        empUser.OrganizationAdminId = admin.Id;
+        await db.SaveChangesAsync();
+
+        var empAbsent = new Employee
+        {
+            EmployeeCode = "ABS01",
+            FirstName = "Karan",
+            LastName = "Verma",
+            Email = "emp.abs@test.local",
+            Department = "IT",
+            Designation = "Developer",
+            JoiningDate = new DateTime(2026, 12, 1),
+            HrUserId = admin.Id,
+            IsActive = true
+        };
+        var empPresent = new Employee
+        {
+            EmployeeCode = "PRS01",
+            FirstName = "Meera",
+            LastName = "Nair",
+            Email = "meera.abs@test.local",
+            Department = "HR",
+            Designation = "Coordinator",
+            JoiningDate = new DateTime(2026, 12, 1),
+            HrUserId = admin.Id,
+            IsActive = true
+        };
+        var leaveType = new LeaveType
+        {
+            Name = "Casual Leave",
+            Code = "CL",
+            EmployeeCategory = DomainStatusNames.EmployeeCategoryPermanent,
+            HrUserId = admin.Id
+        };
+        db.Employees.AddRange(empAbsent, empPresent);
+        db.LeaveTypes.Add(leaveType);
+        await db.SaveChangesAsync();
+
+        // Org started tracking on 2026-12-01; Karan was Present on 2026-12-01, missed 2026-12-02 (Wednesday),
+        // had Approved Leave on 2026-12-03, Official Holiday on 2026-12-04, Present on 2026-12-05, Sunday 2026-12-06.
+        // Present today (2026-12-07 10:30 IST): Meera punched in, Karan has NOT punched in today yet (before cutoff).
+        db.Attendances.AddRange(
+            new Attendance { EmployeeId = empAbsent.Id, AttendanceDate = new DateTime(2026, 12, 1), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 30, 0) },
+            new Attendance { EmployeeId = empPresent.Id, AttendanceDate = new DateTime(2026, 12, 1), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 30, 0) },
+            new Attendance { EmployeeId = empPresent.Id, AttendanceDate = new DateTime(2026, 12, 2), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 30, 0) },
+            new Attendance { EmployeeId = empPresent.Id, AttendanceDate = new DateTime(2026, 12, 3), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 30, 0) },
+            new Attendance { EmployeeId = empAbsent.Id, AttendanceDate = new DateTime(2026, 12, 5), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 30, 0) },
+            new Attendance { EmployeeId = empPresent.Id, AttendanceDate = new DateTime(2026, 12, 5), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 30, 0) },
+            new Attendance { EmployeeId = empPresent.Id, AttendanceDate = new DateTime(2026, 12, 7), Status = DomainStatusNames.AttendancePresent, CheckIn = new TimeSpan(9, 30, 0) }
+        );
+        db.LeaveRequests.Add(new LeaveRequest
+        {
+            EmployeeId = empAbsent.Id,
+            LeaveTypeId = leaveType.Id,
+            FromDate = new DateTime(2026, 12, 3),
+            ToDate = new DateTime(2026, 12, 3),
+            Status = DomainStatusNames.LeaveApproved,
+            Reason = "Personal"
+        });
+        db.CompanyEvents.Add(new CompanyEvent
+        {
+            Title = "Founder Day Holiday",
+            EventDate = new DateTime(2026, 12, 4),
+            EventType = "Holiday",
+            HrUserId = admin.Id
+        });
+        await db.SaveChangesAsync();
+
+        // 2026-12-07 05:00 UTC == 10:30 IST (before 18:30 cutoff)
+        var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 7, 5, 0, 0, TimeSpan.Zero));
+        var uow = new UnitOfWork(db);
+        var dashService = new DashboardService(uow, fakeTime);
+        var empService = new EmployeeService(uow);
+
+        // 1. HR Dashboard reflects Absent count & 02-12-2026 absent date
+        var hrDash = new HRAttendanceMVC.Controllers.DashboardController(dashService, empService, db, timeProvider: fakeTime);
+        hrDash.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
+        {
+            HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+                {
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, admin.Id.ToString()),
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Email, admin.Email),
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, DomainStatusNames.RoleAdmin),
+                    new System.Security.Claims.Claim("OrgId", admin.Id.ToString())
+                }, "TestAuth"))
+            }
+        };
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await hrDash.Index());
+        Assert.Equal(1, (int)hrDash.ViewBag.TodayAbsent);
+        Assert.Equal(1, (int)hrDash.ViewBag.MonthAbsentCount);
+        var hrRecentAbsences = Assert.IsAssignableFrom<IReadOnlyList<Attendance>>(hrDash.ViewBag.HrRecentAbsences);
+        Assert.Single(hrRecentAbsences);
+        Assert.Equal(new DateTime(2026, 12, 2), hrRecentAbsences[0].AttendanceDate.Date);
+        Assert.Equal(empAbsent.Id, hrRecentAbsences[0].EmployeeId);
+        Assert.Equal(DomainStatusNames.AttendanceAbsent, hrRecentAbsences[0].Status);
+
+        // 2. Employee Dashboard shows Karan's 02-12-2026 absent record (not 03-12 leave, 04-12 holiday, or 06-12 Sunday)
+        var empDash = new HRAttendanceMVC.Controllers.DashboardController(dashService, empService, db, timeProvider: fakeTime);
+        empDash.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
+        {
+            HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+                {
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, empUser.Id.ToString()),
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Email, empUser.Email),
+                    new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, DomainStatusNames.RoleEmployee),
+                    new System.Security.Claims.Claim("OrgId", admin.Id.ToString())
+                }, "TestAuth"))
+            }
+        };
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await empDash.Index());
+        var empDto = Assert.IsType<HRAttendanceMVC.Application.DTOs.EmployeeDashboardDto>(empDash.ViewBag.EmployeeData);
+        Assert.Equal(1, empDto.MonthAbsentDays);
+        Assert.Equal(1, empDto.TotalAbsentDays);
+        Assert.Single(empDto.RecentAbsentAttendances);
+        Assert.Equal(new DateTime(2026, 12, 2), empDto.RecentAbsentAttendances[0].AttendanceDate.Date);
+
+        // 3. Both HR and Employee see 02-12-2026 Absent in Attendance History (including exact date & status filters)
+        var hrAttCtrl = CreateAttendanceController(db, fakeTime, admin.Id, admin.Email, DomainStatusNames.RoleAdmin, admin.Id);
+        var hrHistView = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(
+            await hrAttCtrl.Index(new DateTime(2026, 12, 2), null, null, null, DomainStatusNames.AttendanceAbsent));
+        var hrHistRows = Assert.IsAssignableFrom<IEnumerable<Attendance>>(hrHistView.Model).ToList();
+        Assert.Single(hrHistRows);
+        Assert.Equal(empAbsent.Id, hrHistRows[0].EmployeeId);
+        Assert.Equal(new DateTime(2026, 12, 2), hrHistRows[0].AttendanceDate.Date);
+        Assert.Equal(DomainStatusNames.AttendanceAbsent, hrHistRows[0].Status);
+        Assert.Equal(1, (int)hrAttCtrl.ViewBag.AbsentCount);
+
+        var empAttCtrl = CreateAttendanceController(db, fakeTime, empUser.Id, empUser.Email, DomainStatusNames.RoleEmployee, admin.Id);
+        var empHistView = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(
+            await empAttCtrl.Index(null, 12, 2026, null, DomainStatusNames.AttendanceAbsent));
+        var empHistRows = Assert.IsAssignableFrom<IEnumerable<Attendance>>(empHistView.Model).ToList();
+        Assert.Single(empHistRows);
+        Assert.Equal(new DateTime(2026, 12, 2), empHistRows[0].AttendanceDate.Date);
+        Assert.Equal(1, (int)empAttCtrl.ViewBag.AbsentCount);
+
+        // 4. After shift cutoff (2026-12-07 19:00 IST == 13:30 UTC), Karan is also marked Absent for today on Dashboard & History
+        fakeTime.Advance(TimeSpan.FromHours(8.5));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(await empDash.Index());
+        var empDtoAfterShift = Assert.IsType<HRAttendanceMVC.Application.DTOs.EmployeeDashboardDto>(empDash.ViewBag.EmployeeData);
+        Assert.Equal(DomainStatusNames.AttendanceAbsent, empDtoAfterShift.TodayAttendanceStatus);
+        Assert.Equal(1, (int)empDash.ViewBag.TodayAbsent);
+        Assert.Equal(2, empDtoAfterShift.MonthAbsentDays);
+
+        // 5. If Karan punches in later on 2026-12-07, the auto-absent record heals to Present cleanly
+        var attService = new AttendanceService(uow, fakeTime);
+        var latePunch = await attService.PunchInAsync(empAbsent.Id, "Late evening login");
+        Assert.True(latePunch.Success);
+        Assert.Equal(DomainStatusNames.AttendancePresent, latePunch.Data!.Status);
+        Assert.Equal("Late evening login", latePunch.Data.Remarks);
+    }
+
     private static HRAttendanceMVC.Controllers.AttendanceController CreateAttendanceController(
         HRAttendanceMVC.Infrastructure.Data.AppDbContext db,
         FakeTimeProvider fakeTime,

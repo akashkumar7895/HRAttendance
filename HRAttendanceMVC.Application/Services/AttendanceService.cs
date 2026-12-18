@@ -141,11 +141,20 @@ public class AttendanceService : IAttendanceService
             existing.CheckIn = nowTime;
             existing.Status = DomainStatusNames.AttendancePresent;
             existing.CheckInSource = punchSource;
-            if (string.IsNullOrEmpty(existing.PunchSource)) existing.PunchSource = punchSource;
+            if (string.IsNullOrEmpty(existing.PunchSource) || existing.PunchSource == "System Auto")
+                existing.PunchSource = punchSource;
 
             if (!string.IsNullOrWhiteSpace(remarks))
             {
-                existing.Remarks = string.IsNullOrWhiteSpace(existing.Remarks) ? remarks : $"{existing.Remarks} | {remarks}";
+                existing.Remarks = string.IsNullOrWhiteSpace(existing.Remarks)
+                    || existing.Remarks.StartsWith("Auto-marked Absent", StringComparison.OrdinalIgnoreCase)
+                    ? remarks
+                    : $"{existing.Remarks} | {remarks}";
+            }
+            else if (!string.IsNullOrWhiteSpace(existing.Remarks)
+                && existing.Remarks.StartsWith("Auto-marked Absent", StringComparison.OrdinalIgnoreCase))
+            {
+                existing.Remarks = punchSource == DomainStatusNames.SourceBiometric ? "Biometric Punch" : "1-Click Punch In";
             }
 
             _unitOfWork.Attendances.Update(existing);
@@ -327,7 +336,13 @@ public class AttendanceService : IAttendanceService
                 existing.CheckInSource = DomainStatusNames.SourceBiometric;
                 existing.DeviceId = deviceId ?? "Realtime-WiFi";
                 existing.Status = DomainStatusNames.AttendancePresent;
-                if (string.IsNullOrEmpty(existing.PunchSource)) existing.PunchSource = DomainStatusNames.SourceBiometric;
+                if (string.IsNullOrEmpty(existing.PunchSource) || existing.PunchSource == "System Auto")
+                    existing.PunchSource = DomainStatusNames.SourceBiometric;
+                if (!string.IsNullOrWhiteSpace(existing.Remarks)
+                    && existing.Remarks.StartsWith("Auto-marked Absent", StringComparison.OrdinalIgnoreCase))
+                {
+                    existing.Remarks = "Realtime Biometric Punch";
+                }
             }
             else
             {
