@@ -351,19 +351,48 @@ public class AttendanceController : Controller
             .ThenBy(x => x.Employee != null ? x.Employee.FirstName : "")
             .ToListAsync();
 
-        if (!isPreFormationRequest && machineOnlyRows.Count > 0)
+        var pendingTodayAbsents = new List<Attendance>();
+        var nowIst = TimeHelper.NowFrom(_timeProvider);
+        bool periodIncludesToday = !isPreFormationRequest
+            && !editedOnly
+            && !IsEmployeeRole
+            && !mine
+            && nowIst.TimeOfDay <= officeEndTime
+            && (date.HasValue
+                ? date.Value.Date == nowIst.Date
+                : (selectedYear == nowIst.Year && (selectedMonth == 0 || selectedMonth == nowIst.Month)));
+
+        if (periodIncludesToday)
         {
-            IEnumerable<Attendance> filteredMachine = machineOnlyRows;
+            var rawTodayPending = await AttendanceAbsenceTracker.GetTodayPendingAbsentsAsync(
+                _db,
+                nowIst.Date,
+                hrScopeIds: IsSuperAdmin ? null : allowedHrIds,
+                excludedEmployeeIds: machineOnlyRows.Where(m => m.EmployeeId > 0 && m.AttendanceDate.Date == nowIst.Date).Select(m => m.EmployeeId));
+
+            foreach (var item in rawTodayPending)
+            {
+                if (!list.Any(existing => existing.EmployeeId == item.EmployeeId && existing.AttendanceDate.Date == nowIst.Date))
+                {
+                    pendingTodayAbsents.Add(item);
+                }
+            }
+        }
+
+        if (!isPreFormationRequest && (machineOnlyRows.Count > 0 || pendingTodayAbsents.Count > 0))
+        {
+            IEnumerable<Attendance> extraRows = machineOnlyRows.Concat(pendingTodayAbsents);
             if (!string.IsNullOrWhiteSpace(status))
             {
-                filteredMachine = filteredMachine.Where(x => string.Equals(x.Status, status, StringComparison.OrdinalIgnoreCase));
+                extraRows = extraRows.Where(x => string.Equals(x.Status, status, StringComparison.OrdinalIgnoreCase));
             }
             if (!string.IsNullOrWhiteSpace(search))
             {
                 var term = search.Trim().ToLower();
-                filteredMachine = filteredMachine.Where(x =>
+                extraRows = extraRows.Where(x =>
                     (x.Employee != null && (
                         ($"{x.Employee.FirstName} {x.Employee.LastName}").ToLower().Contains(term) ||
+                        x.Employee.EmployeeCode.ToLower().Contains(term) ||
                         (!string.IsNullOrWhiteSpace(x.Employee.EmployeeSerialNumber) && x.Employee.EmployeeSerialNumber.ToLower().Contains(term)) ||
                         x.Employee.Department.ToLower().Contains(term)
                     )) ||
@@ -371,7 +400,7 @@ public class AttendanceController : Controller
                     (x.Remarks != null && x.Remarks.ToLower().Contains(term)));
             }
 
-            list.AddRange(filteredMachine);
+            list.AddRange(extraRows);
             list = list
                 .OrderByDescending(x => x.AttendanceDate)
                 .ThenBy(x => x.Employee != null ? x.Employee.FirstName : "")
@@ -424,6 +453,18 @@ public class AttendanceController : Controller
                 Absent = g.Count(x => x.Status == "Absent")
             })
             .ToDictionaryAsync(x => x.Date, x => (x.Present, x.Absent));
+
+        if (pendingTodayAbsents.Count > 0)
+        {
+            if (dailyCounts.TryGetValue(nowIst.Date, out var cur))
+            {
+                dailyCounts[nowIst.Date] = (cur.Present, cur.Absent + pendingTodayAbsents.Count);
+            }
+            else
+            {
+                dailyCounts[nowIst.Date] = (0, pendingTodayAbsents.Count);
+            }
+        }
 
         ViewBag.DailyCounts = dailyCounts;
         ViewBag.OfficeEndTime = officeEndTime;

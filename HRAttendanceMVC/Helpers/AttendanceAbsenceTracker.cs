@@ -239,4 +239,108 @@ public static class AttendanceAbsenceTracker
             return 0;
         }
     }
+
+    /// <summary>
+    /// Returns in-memory virtual Absent rows for today (prior to office shift cutoff)
+    /// for active employees who have not punched in yet and are not on approved leave or holiday.
+    /// </summary>
+    public static async Task<List<Attendance>> GetTodayPendingAbsentsAsync(
+        AppDbContext? db,
+        DateTime today,
+        HashSet<int>? hrScopeIds = null,
+        IEnumerable<int>? excludedEmployeeIds = null,
+        CancellationToken ct = default)
+    {
+        var result = new List<Attendance>();
+        if (db == null) return result;
+
+        today = today.Date;
+        if (today < MinAttendanceDate || today.DayOfWeek == DayOfWeek.Sunday)
+        {
+            return result;
+        }
+
+        var tomorrow = today.AddDays(1);
+        var empQuery = db.Employees.AsNoTracking()
+            .Where(e => e.IsActive && e.JoiningDate < tomorrow);
+
+        if (hrScopeIds != null && hrScopeIds.Count > 0)
+        {
+            empQuery = empQuery.Where(e => hrScopeIds.Contains(e.HrUserId));
+        }
+
+        var employees = await empQuery
+            .OrderBy(e => e.FirstName)
+            .ToListAsync(ct);
+
+        if (employees.Count == 0) return result;
+
+        var empIds = employees.Select(e => e.Id).ToList();
+        var allHrIds = employees.Select(e => e.HrUserId).Distinct().ToHashSet();
+        if (hrScopeIds != null)
+        {
+            foreach (var hid in hrScopeIds) allHrIds.Add(hid);
+        }
+
+        bool isHoliday = await db.CompanyEvents.AsNoTracking()
+            .AnyAsync(ev => ev.EventType == "Holiday"
+                && ev.EventDate >= today
+                && ev.EventDate < tomorrow
+                && (!ev.HrUserId.HasValue || allHrIds.Contains(ev.HrUserId.Value)), ct);
+        if (isHoliday) return result;
+
+        var recordedEmpIds = (await db.Attendances.AsNoTracking()
+            .Where(a => empIds.Contains(a.EmployeeId) && a.AttendanceDate >= today && a.AttendanceDate < tomorrow)
+            .Select(a => a.EmployeeId)
+            .Distinct()
+            .ToListAsync(ct)).ToHashSet();
+
+        if (excludedEmployeeIds != null)
+        {
+            foreach (var eid in excludedEmployeeIds) recordedEmpIds.Add(eid);
+        }
+
+        var approvedLeaveEmpIds = (await db.LeaveRequests.AsNoTracking()
+            .Where(l => empIds.Contains(l.EmployeeId)
+                && l.Status == DomainStatusNames.LeaveApproved
+                && l.FromDate < tomorrow
+                && l.ToDate >= today)
+            .Select(l => l.EmployeeId)
+            .Distinct()
+            .ToListAsync(ct)).ToHashSet();
+
+        var desktopEmpIds = new HashSet<int>();
+        try
+        {
+            var dList = await db.DesktopWorkLogs.AsNoTracking()
+                .Where(w => empIds.Contains(w.EmployeeId) && w.WorkDate >= today && w.WorkDate < tomorrow)
+                .Select(w => w.EmployeeId)
+                .Distinct()
+                .ToListAsync(ct);
+            foreach (var eid in dList) desktopEmpIds.Add(eid);
+        }
+        catch
+        {
+            // DesktopWorkLogs table may not exist yet on minimal schemas
+        }
+
+        foreach (var emp in employees)
+        {
+            if (recordedEmpIds.Contains(emp.Id)) continue;
+            if (approvedLeaveEmpIds.Contains(emp.Id)) continue;
+            if (desktopEmpIds.Contains(emp.Id)) continue;
+
+            result.Add(new Attendance
+            {
+                EmployeeId = emp.Id,
+                Employee = emp,
+                AttendanceDate = today,
+                Status = DomainStatusNames.AttendanceAbsent,
+                PunchSource = "System Auto",
+                Remarks = "Not punched in yet (Today)"
+            });
+        }
+
+        return result;
+    }
 }

@@ -1659,8 +1659,17 @@ public class AttendanceAndEmployeeTests
         Assert.Single(empDto.RecentAbsentAttendances);
         Assert.Equal(new DateTime(2026, 12, 2), empDto.RecentAbsentAttendances[0].AttendanceDate.Date);
 
-        // 3. Both HR and Employee see 02-12-2026 Absent in Attendance History (including exact date & status filters)
+        // 3. Both HR and Employee see 02-12-2026 Absent in Attendance History (including exact date & status filters),
+        // and clicking "Today Absent" on Dashboard (2026-12-07 before cutoff) also shows Karan in Attendance History
         var hrAttCtrl = CreateAttendanceController(db, fakeTime, admin.Id, admin.Email, DomainStatusNames.RoleAdmin, admin.Id);
+        var hrTodayAbsentView = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(
+            await hrAttCtrl.Index(new DateTime(2026, 12, 7), null, null, null, DomainStatusNames.AttendanceAbsent));
+        var hrTodayAbsentRows = Assert.IsAssignableFrom<IEnumerable<Attendance>>(hrTodayAbsentView.Model).ToList();
+        Assert.Single(hrTodayAbsentRows);
+        Assert.Equal(empAbsent.Id, hrTodayAbsentRows[0].EmployeeId);
+        Assert.Equal(new DateTime(2026, 12, 7), hrTodayAbsentRows[0].AttendanceDate.Date);
+        Assert.Equal(1, (int)hrAttCtrl.ViewBag.AbsentCount);
+
         var hrHistView = Assert.IsType<Microsoft.AspNetCore.Mvc.ViewResult>(
             await hrAttCtrl.Index(new DateTime(2026, 12, 2), null, null, null, DomainStatusNames.AttendanceAbsent));
         var hrHistRows = Assert.IsAssignableFrom<IEnumerable<Attendance>>(hrHistView.Model).ToList();

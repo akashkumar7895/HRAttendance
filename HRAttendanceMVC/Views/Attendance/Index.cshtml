@@ -633,6 +633,23 @@
                                                     <span class="badge bg-light text-secondary border">Read Only</span>
                                                 }
                                             }
+                                            else if (punchSrc == "System Auto")
+                                            {
+                                                @if (canEditAttendance && x.EmployeeId > 0)
+                                                {
+                                                    <a class="btn btn-sm btn-outline-primary"
+                                                       asp-action="Create"
+                                                       asp-route-employeeId="@x.EmployeeId">
+                                                        Mark Attendance
+                                                    </a>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                                                        Not Punched
+                                                    </span>
+                                                }
+                                            }
                                             else
                                             {
                                                 <span class="badge bg-light text-secondary border" title="Synced from Biometric Machine">
